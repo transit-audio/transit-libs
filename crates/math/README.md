@@ -10,3 +10,6 @@ It uses `no_std`, requires no heap, and forbids unsafe code in the crate.
 The goal is reproducible results for identical inputs under the default IEEE floating-point
 environment. Accuracy and bitwise reproducibility are separate properties.
 The [import checklist](../../docs/math-import.md) describes how to verify both.
+
+Read the [architecture decisions](docs/adr/README.md) for the numerical contracts,
+their rationale and the original regression tests.
