@@ -1,0 +1,12 @@
+# Repository decisions
+
+These approved decisions govern all domains. Implementation and qualification
+are tracked separately in the [import checklist](../math-import.md).
+
+1. [Domains and packages](0001-domains.md)
+2. [Dependency direction](0002-dependencies.md)
+3. [Compatibility and releases](0003-releases.md)
+4. [Automated and consumer verification](0004-verification.md)
+5. [Extraction and reconciliation](0005-extraction.md)
+
+See also [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

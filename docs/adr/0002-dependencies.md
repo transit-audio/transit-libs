@@ -1,0 +1,16 @@
+# 0002 · Dependency direction
+
+A trigonometry consumer should never resolve a transform or audio library.
+Allow only the following initial production edges.
+
+| Package | Direct dependency |
+| --- | --- |
+| transit-math-portable | libm =0.2.16 with defaults |
+| transit-math-fft | transit-math-portable |
+| transit-audio-gain | transit-math-portable |
+
+Use a compatible registry version alongside internal development paths.
+Keep tools private. Optional features must obey the same direction. Build
+dependencies require explicit review for host-dependent behavior. Inspect
+resolved graphs across targets and features, including unified backend features.
+Reopen before adding an edge or changing a feature that affects resolution.

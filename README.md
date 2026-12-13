@@ -1,22 +1,21 @@
 # Transit Libraries
 
-Portable Rust libraries developed for [Transit](https://github.com/transit-audio/transit).
-Each library should work in a project that has no DAW, audio engine, UI, or Transit session model.
+Independent Rust libraries originating in [Transit](https://github.com/transit-audio/transit).
+Choose the capability you need. No application, project model or UI is required.
 
-## First library
+| Domain | Package | Use it for |
+| --- | --- | --- |
+| [Math](crates/math/README.md) | `transit-math-portable` | Reproducible scalar functions and constants |
+| Math | `transit-math-fft` | Real and complex transforms with caller-owned storage |
+| [Audio](crates/audio/README.md) | `transit-audio-gain` | Amplitude ratios, decibels and stereo pan laws |
 
-[transit-math](crates/math/README.md) is in preparation. The implementation still lives
-[in Transit](https://github.com/transit-audio/transit/tree/95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math).
-This repository has no installable crate yet.
+Each package starts at 0.1.0 and evolves independently. The initial extraction targets
+Rust 1.90 and edition 2024. Publication is pending separate approval.
 
-The first import will bring over the numerical tests, reference generators and benchmarks
-with the code. See the [import checklist](docs/math-import.md) for compatibility criteria.
-
-See [Contributing](CONTRIBUTING.md) for the review and testing process.
+Read the [numerical contract](docs/architecture/numerics.md), [migration map](docs/migrations/transit-math.md)
+and [contribution guide](CONTRIBUTING.md).
 
 ## License
 
-You may use this repository under either the [MIT license](LICENSE-MIT) or the
-[Apache License, Version 2.0](LICENSE-APACHE), at your option.
-
-SPDX license expression `MIT OR Apache-2.0`. Contributions submitted for inclusion are offered under the same terms.
+Choose the [MIT license](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE).
+Contributions use the same terms (`MIT OR Apache-2.0`). See [NOTICE](NOTICE).
