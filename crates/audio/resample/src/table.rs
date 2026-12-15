@@ -97,8 +97,9 @@ impl<'a> SincTable<'a> {
     #[inline]
     pub(crate) fn split(&self, u: f64) -> (usize, f32) {
         let v = u * PHASES as f64;
-        let i = v as usize;
-        (i, (v - i as f64) as f32)
+        // v is below 8192, so a signed 32-bit conversion is exact for its integer part.
+        let i = v as i32;
+        (i as usize, (v - f64::from(i)) as f32)
     }
 
     /// `T[i] + f·D[i]` in `f32`.

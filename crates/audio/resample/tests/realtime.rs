@@ -54,9 +54,12 @@ impl Frames for Counting {
     }
 
     fn sample(&self, channel: usize, frame: i64) -> f32 {
+        assert_eq!(channel, self.calls.get() % 2);
         if channel == 0 {
             assert!(frame > self.last.get(), "frame {frame} asked twice or out of order");
             self.last.set(frame);
+        } else {
+            assert_eq!(frame, self.last.get());
         }
         self.calls.set(self.calls.get() + 1);
         1.0
@@ -69,8 +72,9 @@ fn one_frame_reads_a_bounded_ascending_tap_set() {
     let t = &SincTable::prepare(&mut values, &mut deltas);
     for q in [1.0 / 32.0, 0.5, 1.0, 1.000_001, 1.5, 2.0, 4.0, 16.47, MAX_RATE] {
         let m = q.max(1.0);
-        for j in 0..50 {
-            let x = 123.0 + f64::from(j) * 0.173;
+        for j in 0..100 {
+            let base = if j < 50 { 123.0 } else { 1024.0 };
+            let x = base + f64::from(j % 50) * 0.173;
             let src = Counting { calls: Cell::new(0), last: Cell::new(i64::MIN) };
             let mut out = [0.0f32; 2];
             read_frame(t, &src, x, q, &mut out);

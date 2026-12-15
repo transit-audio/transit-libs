@@ -5,7 +5,7 @@
 
 mod common;
 
-use transit_audio_resample::{Interleaved, PHASES, SincTable, TABLE_LEN, direct, read, read_frame, taps};
+use transit_audio_resample::{Frames, Interleaved, MAX_POSITION, PHASES, SincTable, TABLE_LEN, direct, read, read_frame, taps};
 
 #[test]
 fn the_table_holds_exactly_one_at_zero_and_zero_at_every_other_integer() {
@@ -158,7 +158,7 @@ fn the_reader_matches_a_reference_that_sums_the_exact_kernel() {
 }
 
 /// Decision 8.3 written out literally, tap by tap, from the published tables: the reference the
-/// crate's read (whose q <= 1 path reads the table at a fixed stride) must equal bit for bit.
+/// crate's read must equal bit for bit.
 fn literal_8_3(t: &SincTable, src: &[f32], channels: usize, x: f64, q: f64) -> Vec<f32> {
     let (tv, dv) = (t.values(), t.deltas());
     let m = if q > 1.0 { q } else { 1.0 };
@@ -233,6 +233,73 @@ fn read_frame_is_decision_8_3_bit_for_bit() {
         }
     }
     println!("near zero: {crafted} crafted and {} searched positions", near.len() - crafted);
+}
+
+#[test]
+fn stride_boundaries_match_literal_division_on_both_sides_of_zero() {
+    // Supply nonzero samples even at negative positions and near the position limit.
+    struct Periodic(Vec<f32>);
+    impl Frames for Periodic {
+        fn channels(&self) -> usize {
+            1
+        }
+        fn sample(&self, _: usize, frame: i64) -> f32 {
+            self.0[frame.rem_euclid(self.0.len() as i64) as usize]
+        }
+    }
+    let src = Periodic(common::noise(81, 1031));
+    let mut values = [0.; TABLE_LEN];
+    let mut deltas = [0.; TABLE_LEN];
+    let table = SincTable::prepare(&mut values, &mut deltas);
+    for rate in [1.0_f64, 2., 4., 8., 16., 32.] {
+        let edge = 16. * rate;
+        for q in [rate.next_down(), rate, rate.next_up()] {
+            for p in [edge.next_down(), edge, edge.next_up(), edge + 0.123456789, MAX_POSITION - 0.25, MAX_POSITION] {
+                for x in [p, -p] {
+                    let mut want = 0.0_f32;
+                    for k in taps(x, q) {
+                        want += src.sample(0, k) * table.coefficient((x - k as f64).abs() / q.max(1.));
+                    }
+                    if q > 1. {
+                        want *= (1. / q) as f32;
+                    }
+                    let mut out = [f32::NAN];
+                    read_frame(&table, &src, x, q, &mut out);
+                    assert_eq!(out[0].to_bits(), want.to_bits(), "x = {x}, q = {q}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn stereo_and_generic_accumulation_agree_for_partial_outputs_and_special_samples() {
+    let mut values = [0.; TABLE_LEN];
+    let mut deltas = [0.; TABLE_LEN];
+    let table = SincTable::prepare(&mut values, &mut deltas);
+    let mut data = common::noise(71, 3 * 2048);
+    for sample in [-0., f32::from_bits(1), f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+        data[3 * 1024] = sample;
+        let src = Interleaved::new(&data, 3);
+        for q in [0.5, 1., 1.5, 2., 8., 16., 16.47, 32.] {
+            for x in [1024., 1024.123, 1024. + q] {
+                let mut pair = [0.; 2];
+                let mut all = [0.; 3];
+                read_frame(&table, &src, x, q, &mut pair);
+                read_frame(&table, &src, x, q, &mut all);
+                let reference = literal_8_3(&table, &data, 3, x, q);
+                for (ch, &expected) in reference.iter().enumerate() {
+                    for actual in [all.get(ch), pair.get(ch)].into_iter().flatten() {
+                        if expected.is_nan() {
+                            assert!(actual.is_nan());
+                        } else {
+                            assert_eq!(actual.to_bits(), expected.to_bits());
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The f32 fraction decision 8.3 forms for one tap at q <= 1: `512·|x − k| − floor(512·|x − k|)`.

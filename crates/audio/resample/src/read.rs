@@ -207,60 +207,70 @@ pub fn read_frame<S: Frames + ?Sized>(table: &SincTable, src: &S, x: f64, q: f64
     if n == 0 || range.is_empty() {
         return;
     }
-    let mut tap = |k: i64, c: f32| {
-        for (ch, acc) in out.iter_mut().enumerate() {
-            *acc += src.sample(ch, k) * c;
-        }
-    };
-    if q > 1.0 || !stride_exact(x) {
-        // Decision 8.3 tap by tap: `u = |x − k| / max(1, q)` formed in f64 for every tap.
-        for k in range {
-            tap(k, table.coefficient(tap_u(x, k, q)));
-        }
-        if q > 1.0 {
-            let scale = (1.0 / q) as f32;
-            for acc in out.iter_mut() {
-                *acc *= scale;
-            }
-        }
+    // Keep stereo sums local while preserving the source's frame and channel order.
+    if let [left, right] = out {
+        let mut l = 0.0;
+        let mut r = 0.0;
+        accumulate(table, x, q, range, |k, c| {
+            l += src.sample(0, k) * c;
+            r += src.sample(1, k) * c;
+        });
+        *left = l;
+        *right = r;
     } else {
-        // q <= 1 and 16 <= |x| <= 2^50 (see `stride_exact`): every `x − k` is exact, so `512·u` differs
-        // from tap to tap by exact multiples of 512 and every tap on one side of x shares the fraction
-        // `512·u − floor(512·u)` bit for bit. The coefficients are then table reads at a fixed stride of
-        // 512, the same values `SincTable::coefficient` gives tap by tap (pinned by
-        // `read_frame_is_decision_8_3_bit_for_bit`).
-        let below = m64::floor(x) as i64;
-        let (mut i, f) = table.split(x - range.start as f64);
-        for k in range.start..=below {
-            tap(k, table.at(i, f));
-            i = i.wrapping_sub(PHASES);
-        }
-        if below + 1 < range.end {
-            let (mut i, f) = table.split((below + 1) as f64 - x);
-            for k in below + 1..range.end {
-                tap(k, table.at(i, f));
-                i += PHASES;
+        accumulate(table, x, q, range, |k, c| {
+            for (ch, acc) in out.iter_mut().enumerate() {
+                *acc += src.sample(ch, k) * c;
             }
+        });
+    }
+    if q > 1.0 {
+        let scale = (1.0 / q) as f32;
+        for acc in out.iter_mut() {
+            *acc *= scale;
         }
     }
 }
 
-/// Whether the q <= 1 fixed-stride evaluation equals decision 8.3's per-tap arithmetic at `x`.
-///
-/// Proof. At q <= 1 every tap has `|x − k| < 16`. Let `x` lie in `[2^E, 2^(E+1))` in magnitude, so `x` is
-/// a multiple of `ulp(x) = 2^(E−52)`. (1) When `|x| >= 16`, `E >= 4`. (2) When `|x| <= 2^50` (the reader's
-/// domain, `accepts`), `ulp(x) <= 2^-2`, so every integer `k` is also a multiple of `ulp(x)`; this is the
-/// second condition, and it fails from `|x| >= 2^53`, where `ulp(x) > 1`. Then `x − k` is a multiple of
-/// `2^(E−52)` with magnitude below `16 <= 2^E`, so it fits in 53 significant bits and the subtraction is
-/// exact. `512·(x − k)` is exact (a power of two), its floor is exact, and `v − floor(v)` is exact
-/// (both lie in one binade step below 1), so the fraction is the same real number for every tap on one
-/// side. Below 16 the subtraction can round (for example `12 − x` with x in [2, 4) and a full 52-bit
-/// fraction), the per-tap fractions differ in their last bits, and after rounding to f32 they can
-/// differ by one ulp; the per-tap path is used there.
+#[inline(always)]
+fn accumulate(table: &SincTable, x: f64, q: f64, range: Range<i64>, mut tap: impl FnMut(i64, f32)) {
+    let m = q.max(1.0);
+    if let Some(step) = table_stride(x, m) {
+        let below = m64::floor(x) as i64;
+        let (mut i, f) = table.split((x - range.start as f64) / m);
+        for k in range.start..below + 1 {
+            tap(k, table.at(i, f));
+            i = i.wrapping_sub(step);
+        }
+        if below + 1 < range.end {
+            let (mut i, f) = table.split(((below + 1) as f64 - x) / m);
+            for k in below + 1..range.end {
+                tap(k, table.at(i, f));
+                i += step;
+            }
+        }
+    } else {
+        for k in range {
+            // The tap range already guarantees a finite distance in [0, 16).
+            let (i, f) = table.split(tap_u(x, k, q));
+            tap(k, table.at(i, f));
+        }
+    }
+}
+
+/// For m = max(1, q) and accepted positions with |x| >= 16m,
+/// every distance |x - k| < 16m fits exactly on x's binary64 grid. Integers
+/// lie on that grid because |x| <= 2^50. Scaling by a power of two is exact,
+/// so consecutive table coordinates on each side differ by exactly 512/m.
+/// Their fractional parts therefore round to the same f32. Near zero the
+/// subtraction can round differently at each tap, requiring the literal loop.
 #[inline]
-fn stride_exact(x: f64) -> bool {
-    let a = if x < 0.0 { -x } else { x };
-    a >= ZERO_CROSSINGS as f64 && a <= MAX_POSITION
+fn table_stride(x: f64, m: f64) -> Option<usize> {
+    if x.abs() < ZERO_CROSSINGS as f64 * m {
+        return None;
+    }
+    let rate = m as u32;
+    if rate.is_power_of_two() && m == f64::from(rate) { Some(PHASES >> rate.trailing_zeros()) } else { None }
 }
 
 /// One channel's output at source position `x` and rate `q` over a mono slice: [`read_frame`] with

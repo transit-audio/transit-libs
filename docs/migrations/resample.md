@@ -57,6 +57,9 @@ acceptance test also refines the source decision's known worst points.
 
 ## Cost
 
+These figures cover the initial extraction. See the
+[follow-up measurements](resample-performance.md) for the optimized reader.
+
 Windows build 26300, Ryzen 9 5900X, Rust 1.99.1 MSVC, release defaults,
 no custom CPU flags. The [benchmark](../../crates/audio/resample/examples/reader_bench.rs)
 reads 48,000 interleaved stereo frames starting at 1024.25 with step q.
