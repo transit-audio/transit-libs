@@ -3,7 +3,8 @@
 Compared with the extracted reader at `047c2ed`, the
 [fixed strides and stereo accumulators](../../crates/audio/resample/docs/adr/0002-strides.md)
 reduced median time in all four paired runs at each of nine rates.
-The largest improvement was at 32×. The 16.47× case remains over budget.
+The largest improvement was at 32×. The initial 16.47× case exceeded budget.
+See the [stereo clip measurements](#stereo-clip-measurements) for the batched reader.
 
 ## Stereo timings
 
@@ -108,3 +109,90 @@ source-order executable. The Rust 1.90 Windows reader release suite and
 Windows unpacked archive and isolated consumer tests passed. The separate
 probe checks a known allocation and free before enforcing zero allocations,
 reallocations and frees during table preparation and reading.
+
+## Stereo clip measurements
+
+Run the [paired benchmark](../../crates/audio/resample/examples/reader_bench.rs)
+with the default features and release profile.
+
+~~~sh
+cargo run --release --locked -p transit-audio-resample --example reader_bench
+~~~
+
+Both paths read 48,000 stereo frames at the positions above. The reader
+writes each frame to a buffer. The clip path adds the frame to an existing
+stereo bus initialized to (0.125, −0.25), with linear gain 0.75 and 100 ms
+linear fades at both ends. Before timing, check both channels bit for bit
+against the buffered reads with an independently calculated envelope.
+Exclude table setup, bus reset and validation. Alternate which path runs
+first across five pairs. This models one in-memory clip. It excludes disk
+access, scheduling, automation and the rest of the Transit engine.
+
+Median of three series of five runs per path on the same host and toolchain
+as above, using the reader at `6aef351`. All values are ns per output frame.
+The 48 kHz budget is `max(1, q / 2)` percent of one core. Positive margin
+in the benchmark means time remaining. Each column has its own median.
+Timing noise can make the mixed path appear faster. Subtracting these
+medians cannot reliably isolate the cost of the envelope and bus addition.
+
+| Rate | Budget | Windows read | Windows clip | WSL read | WSL clip |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 | 208.3 | 113.6 | 113.2 | 95.5 | 97.2 |
+| 48000 / 44100 | 208.3 | 213.4 | 212.8 | 151.4 | 152.6 |
+| 1.0594630943592953 | 208.3 | 223.1 | 219.7 | 138.9 | 162.2 |
+| 2 | 208.3 | 182.7 | 185.1 | 144.8 | 150.2 |
+| 3.95 | 411.5 | 611.9 | 558.1 | 488.6 | 465.9 |
+| 4 | 416.7 | 299.3 | 295.4 | 257.4 | 262.5 |
+| 4.01 | 417.7 | 491.7 | 509.9 | 465.4 | 442.1 |
+| 8.70748299319728 | 907.0 | 1144.2 | 1197.0 | 834.0 | 814.5 |
+| 16.47 | 1715.6 | 1783.0 | 1816.6 | 1522.4 | 1468.3 |
+| 31.99 | 3332.3 | 3188.4 | 3129.2 | 2940.1 | 3030.9 |
+| 32 | 3333.3 | 1129.1 | 1204.4 | 1365.2 | 1359.0 |
+
+At 3.95× all six clip medians exceeded budget. At 4× all six fit.
+At 4.01× five exceeded budget. The 3.95× kernel falls just below the
+[128-tap cutoff](../../crates/audio/resample/docs/adr/0003-fractional-distances.md).
+Test a lower cutoff against the current reader with paired runs. That
+experiment alone cannot address 4.01× or 16.47×, which already batch
+distances. At 16.47× the Windows clip took 1,798–1,868 ns and the WSL
+clip took 1,442–1,765 ns. Keep timing out of CI assertions.
+
+### Source indexing experiment
+
+A temporary consumer compared the clip path above with a caller-defined
+`Frames` implementation over the same memory. Use `data.as_chunks::<2>().0`
+to borrow complete stereo frames. Return two channels. In an inline
+`sample`, convert the frame with `usize::try_from`, then use `get` for the
+frame and channel, falling back to zero. This lets the compiler see the
+fixed channel count without changing sample order or coefficient math.
+
+Warm up once, then alternate order over ten pairs per rate. Compare both
+mixed channels by bits after each pair. All 11 rates matched across three
+series per OS. Each entry below is the median of the three percentage
+changes in clip time relative to `Interleaved` within each series. Negative
+means faster. Workspace tests ran concurrently, so use these comparisons
+to choose experiments and repeat under controlled load before adoption.
+
+| Rate | Windows | WSL |
+| ---: | ---: | ---: |
+| 3.95 | −3.4% | −5.1% |
+| 4.01 | −7.8% | −11.1% |
+| 8.70748299319728 | −12.7% | −8.0% |
+| 16.47 | −7.9% | −8.5% |
+| 31.99 | −14.3% | −11.6% |
+
+The fixed-width view improved every series at 4.01×, 8.7075×, 16.47× and
+31.99×. At 3.95× one Windows series slowed by 4.6%. Investigate source
+indexing and the distance cutoff separately. No production API changed.
+
+### Benchmark verification
+
+Ran the [workspace commands](../../AGENTS.md#local-verification),
+`cargo test -p transit-audio-resample --locked` and `python tools/consumers.py`
+with Rust 1.99.1 and default features on `x86_64-pc-windows-msvc` and
+`x86_64-unknown-linux-gnu` under WSL. Both passed 67 workspace tests in
+each profile plus the allocation probe, 18 separate reader tests and the
+archive and consumer checks. WSL used `python3` with the Python 3.12
+`tomllib` module on its import path after Python 3.10 lacked the module.
+The exhaustive gain survey and FFT pin printer stayed ignored.
+`thumbv7em-none-eabihf` was compile-only. No macOS benchmark was run.
