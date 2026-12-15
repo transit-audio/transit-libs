@@ -1,5 +1,8 @@
 # Fractional reader performance · 2026-12-15
 
+The [controlled rerun](#controlled-rerun) supersedes the earlier budget
+conclusions. The 5900X measurements below remain historical comparisons.
+
 Compared with the extracted reader at `047c2ed`, the
 [fixed strides and stereo accumulators](../../crates/audio/resample/docs/adr/0002-strides.md)
 reduced median time in all four paired runs at each of nine rates.
@@ -274,3 +277,57 @@ in debug and release with the same 426,192 cases and 16,386 table words
 as the fractional follow-up. Also compared 100,000 deterministic stereo
 positions from −300 to 2300 with rates sampled across [0, 32). Both
 the dynamic and paired paths matched the captured sample bits.
+
+## Controlled rerun
+
+The Ryzen 9 5900X had no recorded total load in the original comparisons.
+The independent review observed 90–95% CPU on that host later. That could
+explain the misses, but different hosts and builds cannot establish cause.
+
+On a Ryzen 5 5600X, run the Windows build 26300 MSVC and Ubuntu 24.04
+WSL2 GNU binaries sequentially. Both target x86-64 with Rust 1.99.1,
+release defaults, default features and no custom CPU flags. Use the
+[benchmark](../../crates/audio/resample/examples/reader_bench.rs) with
+the reader at `cbe85f9` (base) and the [shared helper](../../crates/audio/resample/docs/adr/0005-tap-distance.md)
+(shared). For each, run the example with and without `-- --interleaved`.
+Warm up both paths and alternate timing order across nine trials each.
+Run three series, reversing or rotating the four executable and layout
+combinations. Keep compilation and tests off the build host during timing.
+
+The [per-run results](resample-controlled.csv) give minimum, median and
+median absolute deviation (MAD) in ns per frame, with rates rounded to
+four decimal places for display. Each row repeats the CPU samples for
+the entire invocation. Sample the Windows host's total processor time
+every second, including for WSL. Two readings before each invocation
+were 0–4%. During execution, including the benchmark, the Windows median
+was 13% (2–32%) and the WSL median was 12% (2–27%). These are low-load
+starts on shared hardware, not continuous CPU isolation.
+
+All candidate clip medians fit the modeled budget. Values below are
+medians of three clip medians, pairs / dynamic, in ns per stereo frame.
+
+| Rate | Budget | Windows | WSL |
+| ---: | ---: | ---: | ---: |
+| 0.5 | 208.3 | 90.3 / 80.8 | 84.4 / 92.4 |
+| 48000 / 44100 | 208.3 | 95.0 / 124.1 | 92.8 / 105.4 |
+| 1.95 | 208.3 | 154.9 / 168.3 | 151.2 / 168.8 |
+| 1.999 | 208.3 | 156.7 / 167.1 | 154.4 / 170.8 |
+| 3.95 | 411.5 | 288.1 / 309.8 | 279.1 / 312.0 |
+| 8.70748299319728 | 907.0 | 607.0 / 805.4 | 595.1 / 665.9 |
+| 16.47 | 1715.6 | 1130.6 / 1181.3 | 1112.9 / 1217.7 |
+| 32 | 3333.3 | 1019.8 / 961.4 | 1020.7 / 998.0 |
+
+The example favored dynamic indexing in all three Windows series at
+0.5× and 32×. WSL agreed at 32× and favored pairs at 0.5×. A separate
+consumer linked both readers and rotated the four combinations within
+one process for 24 trials after warmup. It compared every mixed frame
+by bits at 0.5, 1.95, 2, 4, 8, 16 and 32×. All matched. At 32× it
+favored pairs on Windows (891.4 / 1144.4) and WSL (948.3 / 1230.3).
+Host load started at 0–1% and ranged from 7–20% and 0–32% respectively.
+The interface ranking depends on the compiled caller.
+
+Across all example rates and layouts, the largest median increase from
+sharing the formula was 3.2% at 8× on Windows pairs. WSL showed 0.8%
+there. In the separate consumer some small differences changed direction
+and WSL pairs at 8× rose from 280.5 to 294.0 ns. No broad slowdown was
+observed. These measurements cannot establish identical timing.

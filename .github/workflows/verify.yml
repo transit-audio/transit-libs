@@ -35,6 +35,7 @@ jobs:
       - run: cargo test -p transit-math-fft --locked
       - run: cargo test -p transit-audio-gain --locked
       - run: cargo test -p transit-audio-resample --locked --release
+      - run: cargo test -p transit-audio-resample --example reader_bench --locked
       - run: python tools/consumers.py
       - if: github.event_name == 'workflow_dispatch'
         run: cargo test --release -p transit-audio-gain --locked --test near_tie -- --ignored --nocapture

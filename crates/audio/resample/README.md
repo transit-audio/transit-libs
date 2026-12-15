@@ -24,9 +24,16 @@ read_frame(&table, stereo, 1.0, 1.0, &mut frame);
 assert_eq!(frame, [0.25, -0.5]);
 ~~~
 
-Use a slice of `[f32; 2]` for known stereo or `Interleaved` for a channel
-count determined at runtime. A trailing unpaired sample stays in the
-remainder. Both sources return zero for missing frames and channels.
+For stereo, both a slice of `[f32; 2]` and `Interleaved` borrow the same
+samples without copying. A trailing unpaired sample stays in the remainder.
+Both sources return zero for missing frames and channels. Use `Interleaved`
+when the channel count is determined at runtime.
+
+Performance depends on the rate and target. Compare both layouts with
+`cargo run --release --example reader_bench` and repeat with
+`-- --interleaved`. The example reports minimum, median and median
+absolute deviation in ns per output frame. Margin is the clip budget
+minus the median clip time. Record CPU load before and during each run.
 
 Prepare both arrays once outside processing. Reserve 65,544 bytes in caller
 storage. Avoid stack placement on small devices. The view borrows both arrays

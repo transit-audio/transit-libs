@@ -273,6 +273,24 @@ fn stride_boundaries_match_literal_division_on_both_sides_of_zero() {
 }
 
 #[test]
+fn negative_zero_position_matches_literal_fractional_reads() {
+    let mut values = [0.; TABLE_LEN];
+    let mut deltas = [0.; TABLE_LEN];
+    let table = SincTable::prepare(&mut values, &mut deltas);
+    let data = common::noise(33, 256);
+    let src = Interleaved::new(&data, 2);
+    for q in [0.75, 1.25, 1.95] {
+        let want = literal_8_3(&table, &data, 2, -0.0, q);
+        let mut dynamic = [0.; 2];
+        let mut stereo = [0.; 2];
+        read_frame(&table, &src, -0.0, q, &mut dynamic);
+        read_frame(&table, data.as_chunks::<2>().0, -0.0, q, &mut stereo);
+        assert_eq!(dynamic.map(f32::to_bits), [want[0].to_bits(), want[1].to_bits()]);
+        assert_eq!(stereo.map(f32::to_bits), dynamic.map(f32::to_bits));
+    }
+}
+
+#[test]
 fn stereo_slice_keeps_only_complete_frames_and_preserves_sample_bits() {
     let data = [-0.0, f32::from_bits(1), f32::INFINITY, f32::NAN, 42.0];
     let stereo = data.as_chunks::<2>().0;

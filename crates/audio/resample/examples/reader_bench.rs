@@ -8,7 +8,16 @@ use std::time::Instant;
 use transit_audio_resample::{Frames, Interleaved, SincTable, read_frame};
 
 const RATE: usize = 48_000;
-const RUNS: usize = 5;
+const RUNS: usize = 9;
+
+// Median absolute deviation keeps a single preemption from dominating the spread.
+fn summary(mut samples: [f64; RUNS]) -> (f64, f64, f64) {
+    samples.sort_by(f64::total_cmp);
+    let median = samples[RUNS / 2];
+    let mut deviations = samples.map(|v| (v - median).abs());
+    deviations.sort_by(f64::total_cmp);
+    (samples[0], median, deviations[RUNS / 2])
+}
 
 fn noise(n: usize) -> Vec<f32> {
     let mut s: u32 = 0x1234_5678;
@@ -66,9 +75,32 @@ fn bench(table: &SincTable<'_>, src: &(impl Frames + ?Sized)) {
     let initial = vec![[0.125, -0.25]; RATE];
     let mut read = initial.clone();
     let mut mix = initial.clone();
-    println!("Stereo, {RATE} Hz, median of {RUNS} pairs, ns/output frame");
-    println!("     rate      read      clip    budget    margin");
-    for q in [0.5, 48_000.0 / 44_100.0, 1.059_463_094_359_295_3, 1.5, 1.95, 2.0, 2.01, 3.95, 4.0, 4.01, 8.707_482_993_197_28, 16.47, 31.99, 32.0] {
+    println!("Stereo, {RATE} Hz, {RUNS} pairs, ns/output frame. MAD = median absolute deviation.");
+    println!("     rate  read min    median       MAD  clip min    median       MAD    budget    margin");
+    let rates = [
+        0.5,
+        48_000.0 / 44_100.0,
+        1.059_463_094_359_295_3,
+        1.5,
+        1.95,
+        1.999,
+        2.0,
+        2.01,
+        2.5,
+        2.99,
+        3.01,
+        3.5,
+        3.95,
+        4.0,
+        4.01,
+        8.0,
+        8.707_482_993_197_28,
+        16.0,
+        16.47,
+        31.99,
+        32.0,
+    ];
+    for q in rates {
         // Warm both paths and verify both channels outside the timed region.
         mix.copy_from_slice(&initial);
         render::<false>(table, src, q, &mut read);
@@ -91,10 +123,14 @@ fn bench(table: &SincTable<'_>, src: &(impl Frames + ?Sized)) {
                 reads[i] = time::<false>(table, src, q, &initial, &mut read);
             }
         }
-        reads.sort_by(f64::total_cmp);
-        clips.sort_by(f64::total_cmp);
+        let (rmin, read, rmad) = summary(reads);
+        let (cmin, clip, cmad) = summary(clips);
         let budget = (q / 2.0).max(1.0) * 1e7 / RATE as f64;
-        let clip = clips[RUNS / 2];
-        println!("{q:9.4} {:9.1} {clip:9.1} {budget:9.1} {:+9.1}", reads[RUNS / 2], budget - clip);
+        println!("{q:9.4} {rmin:9.1} {read:9.1} {rmad:9.1} {cmin:9.1} {clip:9.1} {cmad:9.1} {budget:9.1} {:+9.1}", budget - clip);
     }
+}
+
+#[test]
+fn summary_resists_a_slow_outlier() {
+    assert_eq!(summary([14., 11., 10., 12., 9., 11., 12., 8., 500.]), (8., 11., 1.));
 }

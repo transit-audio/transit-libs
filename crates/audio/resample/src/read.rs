@@ -165,10 +165,8 @@ pub fn direct(x: f64, q: f64) -> Option<i64> {
 }
 
 #[inline]
-fn tap_u(x: f64, k: i64, q: f64) -> f64 {
-    let d = x - k as f64;
-    let d = if d < 0.0 { -d } else { d };
-    if q > 1.0 { d / q } else { d }
+fn tap_u(x: f64, frame: f64, scale: f64) -> f64 {
+    (x - frame).abs() / scale
 }
 
 /// The frames the reader reads for one output sample at position `x` and rate `q` (decision 8.3):
@@ -179,6 +177,7 @@ pub fn taps(x: f64, q: f64) -> Range<i64> {
     if !accepts(x, q) {
         return 0..0;
     }
+    let m = q.max(1.0);
     let r = reach(q);
     let limit = ZERO_CROSSINGS as f64;
     // Candidates two past the reach on each side, then trimmed by the exact test. The test is monotone
@@ -187,13 +186,13 @@ pub fn taps(x: f64, q: f64) -> Range<i64> {
     let mut first = m64::floor(x - r) as i64 - 1;
     let mut last = m64::ceil(x + r) as i64 + 1;
     for _ in 0..4 {
-        if tap_u(x, first, q) < limit {
+        if tap_u(x, first as f64, m) < limit {
             break;
         }
         first += 1;
     }
     for _ in 0..4 {
-        if tap_u(x, last, q) < limit {
+        if tap_u(x, last as f64, m) < limit {
             break;
         }
         last -= 1;
@@ -270,7 +269,7 @@ fn accumulate(table: &SincTable, x: f64, q: f64, mut range: Range<i64>, mut tap:
         while range.start + GROUP as i64 <= range.end {
             // All frame indices are exact binary64 integers, even at MAX_POSITION.
             let first = range.start as f64;
-            let distances: [f64; GROUP] = core::array::from_fn(|j| (x - (first + j as f64)).abs() / m);
+            let distances: [f64; GROUP] = core::array::from_fn(|j| tap_u(x, first + j as f64, m));
             for (i, f) in distances.map(|u| table.split(u)) {
                 tap(range.start, table.at(i, f));
                 range.start += 1;
@@ -278,7 +277,7 @@ fn accumulate(table: &SincTable, x: f64, q: f64, mut range: Range<i64>, mut tap:
         }
         for k in range {
             // The tap range already guarantees a finite distance in [0, 16).
-            let (i, f) = table.split((x - k as f64).abs() / m);
+            let (i, f) = table.split(tap_u(x, k as f64, m));
             tap(k, table.at(i, f));
         }
     }
