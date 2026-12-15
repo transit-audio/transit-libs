@@ -13,7 +13,17 @@ use transit_audio_resample::{Frames, Interleaved, MAX_RATE, SincTable, direct, h
 #[global_allocator]
 static ALLOC: &StatsAlloc<std::alloc::System> = &INSTRUMENTED_SYSTEM;
 
-#[test]
+// Run without libtest so only this thread can affect the process-wide counter.
+fn main() {
+    let control = Region::new(ALLOC);
+    drop(std::hint::black_box(vec![0_u8; 64]));
+    let stats = control.change();
+    assert!(stats.allocations > 0 && stats.deallocations > 0, "inactive allocation probe: {stats:?}");
+
+    reading_does_not_allocate();
+    one_frame_reads_a_bounded_ascending_tap_set();
+}
+
 fn reading_does_not_allocate() {
     let mut values = [0.; transit_audio_resample::TABLE_LEN];
     let mut deltas = [0.; transit_audio_resample::TABLE_LEN];
@@ -38,7 +48,6 @@ fn reading_does_not_allocate() {
     };
     let stats = region.change();
     assert!(sum.is_finite());
-    one_frame_reads_a_bounded_ascending_tap_set();
     assert!(stats.allocations == 0 && stats.deallocations == 0 && stats.reallocations == 0, "{stats:?}");
 }
 

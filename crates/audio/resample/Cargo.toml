@@ -16,3 +16,8 @@ transit-math-portable.workspace = true
 
 [dev-dependencies]
 stats_alloc = "0.1.10"
+
+# The allocator counts every thread in this process, including libtest workers.
+[[test]]
+name = "realtime"
+harness = false
