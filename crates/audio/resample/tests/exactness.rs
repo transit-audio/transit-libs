@@ -273,16 +273,31 @@ fn stride_boundaries_match_literal_division_on_both_sides_of_zero() {
 }
 
 #[test]
-fn fractional_batches_match_literal_taps_across_cutoff_and_all_tails() {
+fn stereo_slice_keeps_only_complete_frames_and_preserves_sample_bits() {
+    let data = [-0.0, f32::from_bits(1), f32::INFINITY, f32::NAN, 42.0];
+    let stereo = data.as_chunks::<2>().0;
+    assert_eq!(stereo.channels(), 2);
+    assert_eq!(stereo.sample(0, 0).to_bits(), (-0.0f32).to_bits());
+    assert_eq!(stereo.sample(1, 0).to_bits(), 1);
+    assert_eq!(stereo.sample(0, 1), f32::INFINITY);
+    assert!(stereo.sample(1, 1).is_nan());
+    for (ch, frame) in [(0, -1), (0, 2), (1, i64::MAX), (2, 0), (usize::MAX, 1)] {
+        assert_eq!(stereo.sample(ch, frame).to_bits(), 0);
+    }
+}
+
+#[test]
+fn fractional_batches_match_literal_taps_across_short_kernels_and_all_tails() {
     let mut values = [0.; TABLE_LEN];
     let mut deltas = [0.; TABLE_LEN];
     let table = SincTable::prepare(&mut values, &mut deltas);
     let data = common::noise(87, 2048 * 2);
     let src = Interleaved::new(&data, 2);
-    for count in 126..=144 {
+    let stereo = data.as_chunks::<2>().0;
+    for count in 32..=144 {
         let rate = f64::from(count) / 32.;
         // A quarter-frame offset excludes ties at both ends. Avoid the
-        // fixed-stride path at rate 4 by using its binary64 neighbors.
+        // exact rates 1, 2 and 4 by using binary64 neighbors.
         for q in [rate.next_down(), rate.next_up()] {
             for x in [0.25, -0.25, 1024.25, 2047.75] {
                 assert_eq!(taps(x, q).count(), count as usize);
@@ -290,6 +305,9 @@ fn fractional_batches_match_literal_taps_across_cutoff_and_all_tails() {
                 let mut out = [f32::NAN; 2];
                 read_frame(&table, &src, x, q, &mut out);
                 assert_eq!(out.map(f32::to_bits), [want[0].to_bits(), want[1].to_bits()], "x={x}, q={q}");
+                let mut pair = [f32::NAN; 2];
+                read_frame(&table, stereo, x, q, &mut pair);
+                assert_eq!(pair.map(f32::to_bits), out.map(f32::to_bits), "x={x}, q={q}");
             }
         }
     }

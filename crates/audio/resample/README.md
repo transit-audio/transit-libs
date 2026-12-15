@@ -4,7 +4,7 @@ Read fractional positions from mono, planar or interleaved audio. For a
 48 kHz source played at 44.1 kHz, compute each position from its output index.
 
 ~~~rust
-use transit_audio_resample::{SincTable, TABLE_LEN, read};
+use transit_audio_resample::{SincTable, TABLE_LEN, read, read_frame};
 
 let mut values = [0.0; TABLE_LEN];
 let mut deltas = [0.0; TABLE_LEN];
@@ -14,7 +14,19 @@ let rate = 48_000.0 / 44_100.0;
 let output: [f32; 4] = core::array::from_fn(|i| read(&table, &input, i as f64 * rate, rate));
 assert!(output.iter().all(|sample| sample.is_finite()));
 assert_eq!(read(&table, &input, 1.0, 1.0), 0.25);
+
+// Borrow complete left/right pairs without copying the samples.
+let samples = [1.0, -1.0, 0.25, -0.5];
+let (stereo, remainder) = samples.as_chunks::<2>();
+assert!(remainder.is_empty());
+let mut frame = [0.0; 2];
+read_frame(&table, stereo, 1.0, 1.0, &mut frame);
+assert_eq!(frame, [0.25, -0.5]);
 ~~~
+
+Use a slice of `[f32; 2]` for known stereo or `Interleaved` for a channel
+count determined at runtime. A trailing unpaired sample stays in the
+remainder. Both sources return zero for missing frames and channels.
 
 Prepare both arrays once outside processing. Reserve 65,544 bytes in caller
 storage. Avoid stack placement on small devices. The view borrows both arrays

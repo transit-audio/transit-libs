@@ -94,6 +94,20 @@ impl Frames for Interleaved<'_> {
     }
 }
 
+/// Stereo frames in left, right order. For a flat stereo buffer use
+/// `samples.as_chunks::<2>().0` to borrow the complete frames.
+impl Frames for [[f32; 2]] {
+    fn channels(&self) -> usize {
+        2
+    }
+
+    #[inline]
+    fn sample(&self, channel: usize, frame: i64) -> f32 {
+        let Ok(index) = usize::try_from(frame) else { return 0.0 };
+        self.get(index).and_then(|pair| pair.get(channel)).copied().unwrap_or(0.0)
+    }
+}
+
 /// One borrowed slice per channel (planar), each with frame 0 at index 0; a shorter channel reads 0
 /// past its end.
 #[derive(Debug, Clone, Copy)]
@@ -250,18 +264,16 @@ fn accumulate(table: &SincTable, x: f64, q: f64, mut range: Range<i64>, mut tap:
             }
         }
     } else {
-        // Evaluate independent distances together on long kernels. Keep source
-        // accesses and accumulation scalar, in ascending order (reader ADR 0003).
-        if range.end - range.start >= 128 {
-            const GROUP: usize = 8;
-            while range.start + GROUP as i64 <= range.end {
-                // All frame indices are exact binary64 integers, even at MAX_POSITION.
-                let first = range.start as f64;
-                let distances: [f64; GROUP] = core::array::from_fn(|j| (x - (first + j as f64)).abs() / m);
-                for (i, f) in distances.map(|u| table.split(u)) {
-                    tap(range.start, table.at(i, f));
-                    range.start += 1;
-                }
+        // Batch independent distances but keep source access and accumulation
+        // in ascending order, including the scalar tail (reader ADRs 0003 and 0004).
+        const GROUP: usize = 8;
+        while range.start + GROUP as i64 <= range.end {
+            // All frame indices are exact binary64 integers, even at MAX_POSITION.
+            let first = range.start as f64;
+            let distances: [f64; GROUP] = core::array::from_fn(|j| (x - (first + j as f64)).abs() / m);
+            for (i, f) in distances.map(|u| table.split(u)) {
+                tap(range.start, table.at(i, f));
+                range.start += 1;
             }
         }
         for k in range {

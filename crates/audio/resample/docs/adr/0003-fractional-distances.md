@@ -26,3 +26,5 @@ the scalar loop below 128 taps. Check every remainder, the cutoff, both
 signs, position limits and rate neighbors against direct evaluation.
 Revisit if the accepted domain, arithmetic, stack budget or performance
 on supported targets changes.
+
+[0004](0004-stereo-cutoff.md) supersedes the 128-tap cutoff.

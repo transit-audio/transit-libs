@@ -196,3 +196,81 @@ archive and consumer checks. WSL used `python3` with the Python 3.12
 `tomllib` module on its import path after Python 3.10 lacked the module.
 The exhaustive gain survey and FFT pin printer stayed ignored.
 `thumbv7em-none-eabihf` was compile-only. No macOS benchmark was run.
+
+## Stereo slices and short fractional reads
+
+[Reader decision 0004](../../crates/audio/resample/docs/adr/0004-stereo-cutoff.md)
+removes the 128-tap cutoff and adds a direct `Frames` implementation for
+stereo slices. The [example](../../crates/audio/resample/examples/reader_bench.rs)
+now measures pairs by default. Append `-- --interleaved` to the command
+above for the runtime channel count.
+
+A temporary consumer linked the baseline at `7042ccc` and the candidate.
+Use the same host, compilers, release defaults and 48,000-frame clip as
+above. Compare three paths in one process.
+
+1. Baseline with `Interleaved` and the 128-tap cutoff.
+2. Candidate with `Interleaved` and no cutoff.
+3. Candidate with the same buffer borrowed as stereo pairs.
+
+Warm each path once per rate. Run all six permutations of the three paths
+and compare both mixed channels by bits after each round. Every frame
+matched. Take the mean of the middle two times per path, then the median
+of three such series. No workspace tests ran during these timings.
+Each OS column gives **baseline / dynamic / pairs** in ns per output
+frame. The budget applies to one clip at 48 kHz.
+
+| Rate | Budget | Windows | Linux under WSL |
+| ---: | ---: | ---: | ---: |
+| 0.5 | 208.3 | 115.2 / 115.9 / 101.7 | 108.8 / 108.9 / 95.8 |
+| 48000 / 44100 | 208.3 | 225.2 / 193.0 / 155.6 | 201.9 / 157.6 / 123.8 |
+| 1.0594630943592953 | 208.3 | 209.3 / 170.8 / 132.3 | 183.2 / 138.7 / 114.3 |
+| 1.95 | 208.3 | 339.0 / 273.0 / 218.1 | 314.5 / 260.2 / 210.8 |
+| 2.0 | 208.3 | 173.7 / 169.0 / 162.1 | 173.4 / 167.5 / 156.4 |
+| 2.01 | 209.4 | 306.2 / 239.6 / 204.3 | 298.0 / 260.7 / 197.7 |
+| 2.5 | 260.4 | 388.9 / 281.2 / 264.3 | 392.0 / 276.3 / 235.8 |
+| 2.99 | 311.5 | 493.9 / 378.1 / 324.8 | 477.5 / 363.4 / 302.1 |
+| 3.01 | 313.5 | 480.8 / 375.4 / 330.1 | 491.3 / 358.9 / 298.1 |
+| 3.5 | 364.6 | 546.9 / 407.5 / 332.6 | 561.7 / 397.6 / 316.9 |
+| 3.95 | 411.5 | 602.6 / 495.7 / 386.7 | 625.3 / 425.8 / 357.7 |
+| 4.0 | 416.7 | 320.0 / 310.7 / 287.9 | 295.2 / 292.1 / 268.0 |
+| 4.01 | 417.7 | 504.5 / 498.2 / 416.6 | 411.4 / 436.9 / 353.9 |
+| 8.70748299319728 | 907.0 | 1253.5 / 1226.4 / 980.8 | 904.2 / 870.8 / 754.0 |
+| 16.47 | 1715.6 | 1864.2 / 1896.2 / 1622.2 | 1670.7 / 1626.3 / 1505.5 |
+| 31.99 | 3332.3 | 3466.9 / 3574.4 / 2862.1 | 3069.6 / 3128.3 / 2626.4 |
+| 32.0 | 3333.3 | 1860.9 / 1863.3 / 1510.6 | 1621.8 / 1739.1 / 1464.7 |
+
+At 3.95× a preliminary 64-tap cutoff reduced the dynamic median from
+634.4 to 474.5 ns on Windows and 656.1 to 445.1 ns on Linux. It left
+1.95× scalar. In a separate comparison with the 64-tap build, batching
+all complete groups reduced the dynamic 1.95× median from 343.7 to
+285.1 ns on Windows and 320.4 to 224.6 ns on Linux.
+
+With pairs, 16.47× fit in all six final series. At 3.95× one Windows
+series reached 428.9 ns. The 1.95× median exceeded budget on both systems.
+Windows also exceeded budget at 2.5×, 2.99×, 3.01× and 8.7075×.
+Small margins on a shared host do not establish a deadline guarantee.
+For dynamic input above four, the same tap loop runs in both versions.
+Timings varied in either direction, including a 6.8% median increase
+across the three Linux comparisons at 32×. Three further series with
+the same Linux binary measured −3.2%, 0.0% and +3.8% there. The stereo
+view was 12.8–18.7% faster than baseline in those three series.
+
+### Stereo verification
+
+Repeated the [workspace commands](../../AGENTS.md#local-verification)
+and `python tools/consumers.py` in the same environments as the benchmark
+verification above. Ran `cargo test -p transit-audio-resample --locked`
+and the same command with `--release`. Both systems passed 68 workspace
+tests and 19 package tests per profile, plus the standalone allocation
+and source-order probe. The gain exhaustive survey and FFT pin printer
+remained ignored. The Windows Rust 1.90.0 package release tests and
+workspace all-target check also passed. Rust 1.99.1 compiled workspace
+libraries for `thumbv7em-none-eabihf`, `aarch64-apple-darwin` and
+`wasm32-unknown-unknown` without executing on those targets.
+
+On Windows, repeated the [captured reader comparison](resample.md)
+in debug and release with the same 426,192 cases and 16,386 table words
+as the fractional follow-up. Also compared 100,000 deterministic stereo
+positions from −300 to 2300 with rates sampled across [0, 32). Both
+the dynamic and paired paths matched the captured sample bits.

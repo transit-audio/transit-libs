@@ -29,7 +29,8 @@ fn reading_does_not_allocate() {
     let mut deltas = [0.; transit_audio_resample::TABLE_LEN];
     let src = common::noise(5, 2 * 8192);
     let s = Interleaved::new(&src, 2);
-    let rates = [1.0 / 32.0, 0.5, 0.918_75, 1.0, 1.088_4, 1.5, 2.0, 4.0, 16.47, MAX_RATE, 0.0, f64::NAN, 64.0];
+    let stereo = src.as_chunks::<2>().0;
+    let rates = [1.0 / 32.0, 0.5, 0.918_75, 1.0, 1.088_4, 1.5, 2.0, 2.01, 3.95, 4.0, 16.47, MAX_RATE, 0.0, f64::NAN, 64.0];
     let region = Region::new(ALLOC);
     let sum = {
         let t = &SincTable::prepare(&mut values, &mut deltas);
@@ -39,6 +40,8 @@ fn reading_does_not_allocate() {
             for j in 0..64 {
                 let x = 4000.0 + f64::from(j) * 0.37;
                 read_frame(t, &s, x, q, &mut out);
+                sum += out[0] + out[1];
+                read_frame(t, stereo, x, q, &mut out);
                 sum += out[0] + out[1];
                 sum += direct(x, q).map_or(0.0, |k| k as f32);
                 sum += halo(q) as f32;
@@ -79,7 +82,7 @@ fn one_frame_reads_a_bounded_ascending_tap_set() {
     let mut values = [0.; transit_audio_resample::TABLE_LEN];
     let mut deltas = [0.; transit_audio_resample::TABLE_LEN];
     let t = &SincTable::prepare(&mut values, &mut deltas);
-    for q in [1.0 / 32.0, 0.5, 1.0, 1.000_001, 1.5, 2.0, 4.0, 16.47, MAX_RATE] {
+    for q in [1.0 / 32.0, 0.5, 1.0, 1.000_001, 1.5, 2.0, 2.01, 3.95, 4.0, 16.47, MAX_RATE] {
         let m = q.max(1.0);
         for j in 0..100 {
             let base = if j < 50 { 123.0 } else { 1024.0 };
