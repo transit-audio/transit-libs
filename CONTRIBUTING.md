@@ -23,4 +23,18 @@ Before every push, review the diff in a fresh context, try to disprove the
 change and resolve blocking findings. Check CI after pushing. A passing build
 does not authorize publication.
 
+## Dependency updates
+
+[Dependabot](.github/dependabot.yml) checks Cargo dependencies and GitHub
+Actions on Mondays. Review each proposed update before merging. For Cargo,
+inspect the lockfile, features, licenses and affected callers. Regenerate the
+[dependency diagrams](docs/architecture/dependencies.md) with
+`python tools/dependency_graph.py` and include the resulting changes in the PR.
+
+A version proposal can fail CI until the graph and approved versions match.
+For libm, follow the [portable arithmetic decision](crates/math/portable/docs/adr/0001-portable-arithmetic.md).
+Keep the exact pin. Review numerical evidence before changing the version
+checks in `tools/check.py` and `tools/consumers.py`. Run the
+[workspace checks](AGENTS.md) and `python tools/consumers.py` before merging.
+
 By contributing you agree to license your work under MIT OR Apache-2.0.
