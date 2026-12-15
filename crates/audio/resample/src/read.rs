@@ -233,7 +233,7 @@ pub fn read_frame<S: Frames + ?Sized>(table: &SincTable, src: &S, x: f64, q: f64
 }
 
 #[inline(always)]
-fn accumulate(table: &SincTable, x: f64, q: f64, range: Range<i64>, mut tap: impl FnMut(i64, f32)) {
+fn accumulate(table: &SincTable, x: f64, q: f64, mut range: Range<i64>, mut tap: impl FnMut(i64, f32)) {
     let m = q.max(1.0);
     if let Some(step) = table_stride(x, m) {
         let below = m64::floor(x) as i64;
@@ -250,9 +250,23 @@ fn accumulate(table: &SincTable, x: f64, q: f64, range: Range<i64>, mut tap: imp
             }
         }
     } else {
+        // Evaluate independent distances together on long kernels. Keep source
+        // accesses and accumulation scalar, in ascending order (reader ADR 0003).
+        if range.end - range.start >= 128 {
+            const GROUP: usize = 8;
+            while range.start + GROUP as i64 <= range.end {
+                // All frame indices are exact binary64 integers, even at MAX_POSITION.
+                let first = range.start as f64;
+                let distances: [f64; GROUP] = core::array::from_fn(|j| (x - (first + j as f64)).abs() / m);
+                for (i, f) in distances.map(|u| table.split(u)) {
+                    tap(range.start, table.at(i, f));
+                    range.start += 1;
+                }
+            }
+        }
         for k in range {
             // The tap range already guarantees a finite distance in [0, 16).
-            let (i, f) = table.split(tap_u(x, k, q));
+            let (i, f) = table.split((x - k as f64).abs() / m);
             tap(k, table.at(i, f));
         }
     }

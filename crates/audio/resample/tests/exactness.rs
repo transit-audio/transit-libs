@@ -273,6 +273,29 @@ fn stride_boundaries_match_literal_division_on_both_sides_of_zero() {
 }
 
 #[test]
+fn fractional_batches_match_literal_taps_across_cutoff_and_all_tails() {
+    let mut values = [0.; TABLE_LEN];
+    let mut deltas = [0.; TABLE_LEN];
+    let table = SincTable::prepare(&mut values, &mut deltas);
+    let data = common::noise(87, 2048 * 2);
+    let src = Interleaved::new(&data, 2);
+    for count in 126..=144 {
+        let rate = f64::from(count) / 32.;
+        // A quarter-frame offset excludes ties at both ends. Avoid the
+        // fixed-stride path at rate 4 by using its binary64 neighbors.
+        for q in [rate.next_down(), rate.next_up()] {
+            for x in [0.25, -0.25, 1024.25, 2047.75] {
+                assert_eq!(taps(x, q).count(), count as usize);
+                let want = literal_8_3(&table, &data, 2, x, q);
+                let mut out = [f32::NAN; 2];
+                read_frame(&table, &src, x, q, &mut out);
+                assert_eq!(out.map(f32::to_bits), [want[0].to_bits(), want[1].to_bits()], "x={x}, q={q}");
+            }
+        }
+    }
+}
+
+#[test]
 fn stereo_and_generic_accumulation_agree_for_partial_outputs_and_special_samples() {
     let mut values = [0.; TABLE_LEN];
     let mut deltas = [0.; TABLE_LEN];
