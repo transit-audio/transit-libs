@@ -1,4 +1,7 @@
 """Test actual Cargo archives and version-only consumers outside the checkout."""
+import argparse
+
+import credits
 import hashlib
 import json
 import os
@@ -8,8 +11,6 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
-
-import credits
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
@@ -26,7 +27,7 @@ def cargo(directory, *args, output=False):
                           check=True, stdout=subprocess.PIPE if output else None).stdout
 
 
-def verify(tmp):
+def verify(tmp, selected=None):
     vendor = tmp / "vendor"
     cargo(ROOT, "vendor", "--locked", str(vendor), output=True)
     cargo(ROOT, "package", "--workspace", "--no-verify", "--allow-dirty",
@@ -63,7 +64,11 @@ def verify(tmp):
         }))
         packages[name] = (version, dest)
 
+    if selected and not set(selected) <= packages.keys():
+        raise ValueError(f"unknown packages: {set(selected) - packages.keys()}")
     for name, (version, dest) in packages.items():
+        if selected and name not in selected:
+            continue
         # Keep generated lockfiles out of the immutable directory source.
         test = tmp / (name + "-tests")
         with tarfile.open(ROOT / "target/package" / (dest.name + ".crate")) as tar:
@@ -115,8 +120,13 @@ fn decades() {
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--workspace", action="store_true", help="test all packages (default)")
+    group.add_argument("-p", "--package", action="append", help="test just this package, repeatable")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory).resolve()
         if tmp.is_relative_to(ROOT):
             raise ValueError("set TMPDIR outside the repository")
-        verify(tmp)
+        verify(tmp, args.package)

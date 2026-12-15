@@ -23,6 +23,19 @@ Before every push, review the diff in a fresh context, try to disprove the
 change and resolve blocking findings. Check CI after pushing. A passing build
 does not authorize publication.
 
+## CI scope
+
+On branches and pull requests, CI tests changed crates and their transitive
+consumers across all six compiler and OS combinations. Package documentation
+counts as a change. Repository Markdown alone runs policy checks. Shared
+inputs, main and manual runs use the full workspace. See the
+[selection decision](docs/adr/0008-affected-crates.md).
+
+Run `python tools/test_affected.py` to check selection. To test a single
+unpacked package and isolated consumer, use
+`python tools/consumers.py -p transit-audio-gain`. Repeat `-p` for more
+packages. The default still tests all packages.
+
 ## Dependency updates
 
 [Dependabot](.github/dependabot.yml) checks Cargo dependencies and GitHub
