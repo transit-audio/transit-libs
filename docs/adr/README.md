@@ -8,5 +8,7 @@ are tracked separately in the [import checklist](../math-import.md).
 3. [Compatibility and releases](0003-releases.md)
 4. [Automated and consumer verification](0004-verification.md)
 5. [Extraction and reconciliation](0005-extraction.md)
+6. [Fractional audio reads](0006-resample.md)
+7. [Source credit in distributed archives](0007-source-credit.md)
 
 See also [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

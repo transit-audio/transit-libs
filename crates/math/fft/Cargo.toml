@@ -1,0 +1,23 @@
+[package]
+name = "transit-math-fft"
+version = "0.1.0"
+description = "Deterministic real and complex radix-2 transforms with caller-owned buffers"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+transit-math-portable.workspace = true
+
+[dev-dependencies]
+rustfft = "6.4.1"
+stats_alloc = "0.1.10"
+
+[[bench]]
+name = "fft"
+harness = false

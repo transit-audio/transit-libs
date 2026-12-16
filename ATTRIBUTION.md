@@ -1,0 +1,19 @@
+# Source credits
+
+Transit Libraries maintains these packages under MIT OR Apache-2.0.
+The [project notice](NOTICE) covers original work. Each package includes
+[MIT](LICENSE-MIT) and [Apache 2.0](LICENSE-APACHE) license texts.
+
+## Source history
+
+The [math snapshot](https://github.com/transit-audio/transit/tree/95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math)
+and [reader snapshot](https://github.com/transit-audio/transit/tree/bb7ccf56619dc34f5ad1c6dfa6c91591b1712aed/crates/resample)
+identify the Transit inputs. File hashes and migration records
+are in [math](docs/migrations/source.json) and [reader](docs/migrations/resample.json).
+
+| Package | Source and changes |
+| --- | --- |
+| [Portable](crates/math/portable/README.md) | Transit math wrappers, integer powers, constants and reference generation. The backend is a Cargo dependency on [libm 0.2.16](https://crates.io/crates/libm/0.2.16) under MIT. Its sources and embedded notices remain with that dependency. |
+| [Gain](crates/audio/gain/README.md) | Transit Libraries independently implemented gain and pan conversions, grid tests and benchmarks against the Transit numerical contract. The reference tables come from Transit math. |
+| [FFT](crates/math/fft/README.md) | The transform comes from Transit math. Transit Libraries independently implemented the test input generator to reproduce the pinned sequences. |
+| [Reader](crates/audio/resample/README.md) | Transit introduced the fractional reader in [2ea1244f](https://github.com/transit-audio/transit/commit/2ea1244fdf6b70fe81c86fd1a4716e86715e127b). The package adapts the Transit reader, tests and examples, including subsequent changes to tap evaluation and stereo layouts. |

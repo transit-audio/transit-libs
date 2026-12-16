@@ -4,7 +4,23 @@
 at `95fdb46a67ac44a7da0a510f4e645a7d28f361fd`,
 Git tree `7379fe7cfbc033c4a909f02af48c4cf134a40f76`.
 Transit Libraries documentation baseline `37eefe1`. This map specifies the
-extraction. It records no parity result or downstream switch.
+extraction. See the [local verification results](windows-verification.md). Downstream adoption remains pending.
+
+## Recovering the baseline
+
+From a Transit clone containing the pinned revision, export the original
+math directory outside this workspace.
+
+~~~sh
+git -c core.autocrlf=false archive --format=tar -o baseline.tar 95fdb46a67ac44a7da0a510f4e645a7d28f361fd:crates/math
+~~~
+
+[source.json](source.json) records the commit, tree and SHA-256 of every file.
+Its pin digests cover the ordered scalar and FFT `("label", 0x…)` tuples from
+the original tests, joined by one LF with no trailing newline. The
+[policy check](../../tools/check.py) compares the extracted tuples against those
+digests and regenerates all four text fixtures against their original hashes.
+Routine verification needs neither the archive nor a full Git history.
 
 ## Imports
 

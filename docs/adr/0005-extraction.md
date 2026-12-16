@@ -1,5 +1,7 @@
 # 0005 · Extraction and reconciliation
 
+[0007](0007-source-credit.md) supersedes public retention of captures.
+
 A combined rewrite obscures numerical drift. Capture the recorded Transit tree
 byte for byte in a separate commit outside workspace members and archives.
 Keep hashes, notices and source mappings. Separate package moves and harness

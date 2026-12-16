@@ -6,3 +6,5 @@ one independent consumer API. Reconsider separation if their dependencies diverg
 
 See [gain and pan rounding](../../gain/docs/adr/0001-gain-and-pan.md)
 and the [original decision](../../../math/docs/adr/0002-gain-and-pan.md).
+
+[Caller-owned sinc tables](0001-reader.md) covers fractional audio reads.

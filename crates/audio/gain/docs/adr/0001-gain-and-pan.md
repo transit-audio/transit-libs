@@ -11,7 +11,7 @@ conversion can also move it across a rounding midpoint.
 
 ## Decision
 
-Use the [portable arithmetic](../../../../math/portable/docs/adr/0001-portable-arithmetic.md) functions and the
+Use the [portable arithmetic](https://github.com/transit-audio/transit-libs/blob/7373ece8ccd88185cbdb39bb357e8b5dc3cccaa5/crates/math/portable/docs/adr/0001-portable-arithmetic.md) functions and the
 original double-precision conversion literals. Preserve the following order.
 
 | Function | Contract |
@@ -51,4 +51,4 @@ Reopen for a new cap domain, changed law, constant, floor, intermediate
 precision or approximation. Compare both accuracy and cost before introducing
 a faster alternative. Keep mixer routing and automation outside this library.
 
-Adapted from [math 0002](../../../../math/docs/adr/0002-gain-and-pan.md).
+Adapted from [math 0002](https://github.com/transit-audio/transit-libs/blob/7373ece8ccd88185cbdb39bb357e8b5dc3cccaa5/crates/math/docs/adr/0002-gain-and-pan.md).

@@ -1,0 +1,40 @@
+name: Verify extraction
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-15]
+        rust: ["1.90.0", stable]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt,clippy --target thumbv7em-none-eabihf
+      - run: rustc -vV
+      - if: runner.os == 'macOS'
+        run: |
+          rustc -vV | grep 'host: aarch64-apple-darwin'
+      - run: python tools/check.py
+      - run: cargo fmt --all -- --check
+      - run: cargo check --workspace --all-targets --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --release
+      - run: cargo doc --workspace --no-deps --locked
+      - run: cargo check --workspace --lib --target thumbv7em-none-eabihf --locked
+      - run: cargo test -p transit-math-portable --locked
+      - run: cargo test -p transit-math-fft --locked
+      - run: cargo test -p transit-audio-gain --locked
+      - run: cargo test -p transit-audio-resample --locked --release
+      - run: python tools/consumers.py
+      - if: github.event_name == 'workflow_dispatch'
+        run: cargo test --release -p transit-audio-gain --locked --test near_tie -- --ignored --nocapture

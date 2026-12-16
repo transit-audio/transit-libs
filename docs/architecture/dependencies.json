@@ -1,0 +1,266 @@
+{
+  "nodes": [
+    {
+      "id": "autocfg@1.5.1",
+      "name": "autocfg",
+      "version": "1.5.1",
+      "workspace": false,
+      "features": [],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "libm@0.2.16",
+      "name": "libm",
+      "version": "0.2.16",
+      "workspace": false,
+      "features": [
+        "arch",
+        "default"
+      ],
+      "production": true,
+      "tier": null
+    },
+    {
+      "id": "num-complex@0.4.6",
+      "name": "num-complex",
+      "version": "0.4.6",
+      "workspace": false,
+      "features": [
+        "default",
+        "std"
+      ],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "num-integer@0.1.47",
+      "name": "num-integer",
+      "version": "0.1.47",
+      "workspace": false,
+      "features": [
+        "default",
+        "std"
+      ],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "num-traits@0.2.19",
+      "name": "num-traits",
+      "version": "0.2.19",
+      "workspace": false,
+      "features": [
+        "default",
+        "i128",
+        "std"
+      ],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "primal-check@0.3.4",
+      "name": "primal-check",
+      "version": "0.3.4",
+      "workspace": false,
+      "features": [],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "rustfft@6.4.1",
+      "name": "rustfft",
+      "version": "6.4.1",
+      "workspace": false,
+      "features": [
+        "avx",
+        "default",
+        "neon",
+        "sse"
+      ],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "stats_alloc@0.1.10",
+      "name": "stats_alloc",
+      "version": "0.1.10",
+      "workspace": false,
+      "features": [
+        "default"
+      ],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "strength_reduce@0.2.4",
+      "name": "strength_reduce",
+      "version": "0.2.4",
+      "workspace": false,
+      "features": [],
+      "production": false,
+      "tier": null
+    },
+    {
+      "id": "transit-audio-gain@0.1.0",
+      "name": "transit-audio-gain",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 1
+    },
+    {
+      "id": "transit-audio-resample@0.1.0",
+      "name": "transit-audio-resample",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 1
+    },
+    {
+      "id": "transit-math-fft@0.1.0",
+      "name": "transit-math-fft",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 1
+    },
+    {
+      "id": "transit-math-portable@0.1.0",
+      "name": "transit-math-portable",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
+      "id": "transpose@0.2.3",
+      "name": "transpose",
+      "version": "0.2.3",
+      "workspace": false,
+      "features": [],
+      "production": false,
+      "tier": null
+    }
+  ],
+  "links": [
+    {
+      "source": "autocfg@1.5.1",
+      "target": "num-traits@0.2.19",
+      "kind": "build",
+      "platform": null
+    },
+    {
+      "source": "libm@0.2.16",
+      "target": "transit-math-portable@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-complex@0.4.6",
+      "target": "rustfft@6.4.1",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-integer@0.1.47",
+      "target": "primal-check@0.3.4",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-integer@0.1.47",
+      "target": "rustfft@6.4.1",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-integer@0.1.47",
+      "target": "transpose@0.2.3",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-traits@0.2.19",
+      "target": "num-complex@0.4.6",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-traits@0.2.19",
+      "target": "num-integer@0.1.47",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "num-traits@0.2.19",
+      "target": "rustfft@6.4.1",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "primal-check@0.3.4",
+      "target": "rustfft@6.4.1",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "rustfft@6.4.1",
+      "target": "transit-math-fft@0.1.0",
+      "kind": "dev",
+      "platform": null
+    },
+    {
+      "source": "stats_alloc@0.1.10",
+      "target": "transit-audio-resample@0.1.0",
+      "kind": "dev",
+      "platform": null
+    },
+    {
+      "source": "stats_alloc@0.1.10",
+      "target": "transit-math-fft@0.1.0",
+      "kind": "dev",
+      "platform": null
+    },
+    {
+      "source": "strength_reduce@0.2.4",
+      "target": "rustfft@6.4.1",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "strength_reduce@0.2.4",
+      "target": "transpose@0.2.3",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-math-portable@0.1.0",
+      "target": "transit-audio-gain@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-math-portable@0.1.0",
+      "target": "transit-audio-resample@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-math-portable@0.1.0",
+      "target": "transit-math-fft@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transpose@0.2.3",
+      "target": "rustfft@6.4.1",
+      "kind": "normal",
+      "platform": null
+    }
+  ]
+}

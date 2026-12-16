@@ -1,0 +1,20 @@
+{
+  "revision": "bb7ccf56619dc34f5ad1c6dfa6c91591b1712aed",
+  "tree": "bed7cc8e674b5ef2227a67c44591a09407835380",
+  "sha256": {
+    "Cargo.toml": "b952ae246d1a4c7206b0a55eb7cf3d6fff9bbb7b04cead27801122e2632be8ad",
+    "examples/acceptance.rs": "cae37e8ba6ce0b7acd02d66b007fa9522464eaac1a2ac04bba21da75230f4091",
+    "examples/reader_bench.rs": "e049c93507070a80090e8183bbd0cfc73381d5ebb56a9bf9745cae23e28eb238",
+    "src/lib.rs": "769d4ad4551c9b19fd1f46bb5508521b0f4cc4f557c22df8ce8bffa818bc54ba",
+    "src/read.rs": "42cf2915710ac8a674421a59ad05ed28923b978112a51c3a5320b928c171c7ab",
+    "src/table.rs": "6ef57d436d470b57fdd5d7ba547a4ed9c1452f9d9fece7b56203ebea40f520e6",
+    "tests/acceptance.rs": "3c5bc1a52ddda3156ff15bab5eec338bf5013f4ab2e7abfd9f046311fb9e7fe5",
+    "tests/common/mod.rs": "61113f77466ce142374c3b51de8a1d4d0ed7d130a85d55341e29c02890bf5686",
+    "tests/exactness.rs": "07b27114e22bc12655e66453c233fa28bf569c774fb4f180f9c4ea117ef7f390",
+    "tests/realtime.rs": "7fbda71bbd485d10a04d36fb64d5899a4bbe35b3357ca1842fc8a50b02300b7a",
+    "tests/streaming.rs": "70f1b995be6988e65c5d7c28f61165cd40858c923a414e1df0e29bdefac38a2e",
+    "tests/sweep/mod.rs": "0bc5a01ac633f10e2f90736aaba370a527a925c3eda1b203c4cf0198fd27e8d4"
+  },
+  "table_fnv1a": "0xf6b63835f120fa56",
+  "outputs_sha256": "c96d011937ce2aac8a2aad0fa0ad835c36254384ee323a05b8aa87e4fc54435b"
+}

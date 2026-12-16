@@ -1,0 +1,18 @@
+[package]
+name = "transit-audio-resample"
+version = "0.1.0"
+description = "Band-limited fractional audio reads with caller-owned storage"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+transit-math-portable.workspace = true
+
+[dev-dependencies]
+stats_alloc = "0.1.10"

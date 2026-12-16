@@ -58,4 +58,4 @@ or target change. Explain any changed bits, review the affected callers and
 record benchmark results before revising shared fixtures or release notes.
 Never keep different expected bits for different platforms.
 
-Adapted from [math 0001](../../../docs/adr/0001-portable-arithmetic.md).
+Adapted from [math 0001](https://github.com/transit-audio/transit-libs/blob/7373ece8ccd88185cbdb39bb357e8b5dc3cccaa5/crates/math/docs/adr/0001-portable-arithmetic.md).

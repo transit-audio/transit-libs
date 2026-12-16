@@ -52,4 +52,4 @@ Reopen before changing sizes, table construction, layout, scaling, arithmetic
 order, dispatch or storage requirements. Require independent reference and
 bit tests for every added size and preserve all existing pins during extensions.
 
-Adapted from [math 0003](../../../docs/adr/0003-fourier-transforms.md).
+Adapted from [math 0003](https://github.com/transit-audio/transit-libs/blob/7373ece8ccd88185cbdb39bb357e8b5dc3cccaa5/crates/math/docs/adr/0003-fourier-transforms.md).

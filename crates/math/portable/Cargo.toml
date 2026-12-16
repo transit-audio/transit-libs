@@ -1,0 +1,19 @@
+[package]
+name = "transit-math-portable"
+version = "0.1.0"
+description = "Reproducible single and double precision mathematical primitives without a heap"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+libm.workspace = true
+
+[[bench]]
+name = "portable"
+harness = false

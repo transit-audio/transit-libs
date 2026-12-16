@@ -14,3 +14,5 @@ Keep tools private. Optional features must obey the same direction. Build
 dependencies require explicit review for host-dependent behavior. Inspect
 resolved graphs across targets and features, including unified backend features.
 Reopen before adding an edge or changing a feature that affects resolution.
+
+[0006](0006-resample.md) adds the audio reader's portable dependency.

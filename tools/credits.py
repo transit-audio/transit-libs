@@ -1,0 +1,30 @@
+"""Check reviewed attribution independently of the files being packaged."""
+import hashlib
+
+PROJECT = {
+    "LICENSE-MIT": "4e235bcfe8f9c6802435b4c5e12b489c91b11b0ea85ccd87e3f5c11b9a835cd7",
+    "LICENSE-APACHE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "NOTICE": "22ac5bfa02c439fb0ad1342506b2591a05a7968497a4f4f79823094095f9f1c3",
+}
+MATH = "95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math"
+READER = "bb7ccf56619dc34f5ad1c6dfa6c91591b1712aed/crates/resample"
+SOURCES = {
+    "transit-math-portable": MATH,
+    "transit-math-fft": MATH,
+    "transit-audio-gain": MATH,
+    "transit-audio-resample": READER,
+}
+
+
+def check(name, directory):
+    expected = PROJECT
+    present = {p.name for p in directory.iterdir()
+               if p.name.startswith(("LICENSE", "NOTICE", "UPSTREAM-"))}
+    if present != expected.keys():
+        raise ValueError(f"{name}: unexpected or missing credits {present ^ expected.keys()}")
+    for filename, digest in expected.items():
+        if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{name}: review changes to {filename}")
+    source = f"https://github.com/transit-audio/transit/tree/{SOURCES[name]}"
+    if source not in (directory / "README.md").read_text(encoding="utf8"):
+        raise ValueError(f"{name}: missing project acknowledgment")

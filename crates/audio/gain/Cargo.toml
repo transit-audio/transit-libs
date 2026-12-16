@@ -1,0 +1,19 @@
+[package]
+name = "transit-audio-gain"
+version = "0.1.0"
+description = "Amplitude, decibel and stereo pan conversions with single-rounding gain output"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+transit-math-portable.workspace = true
+
+[[bench]]
+name = "gain"
+harness = false
