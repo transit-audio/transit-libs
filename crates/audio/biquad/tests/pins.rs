@@ -141,6 +141,27 @@ fn planar_rejects_the_whole_block_before_processing() {
 }
 
 #[test]
+fn planar_silence_preserves_tails_and_normalizes_negative_zero() {
+    let mut filters = [section([1., 1., 1., 0., 0.]).unwrap(); 4].map(Biquad::new);
+    let mut audio = [[0.; 32]; 4];
+    let run = |f: &mut [Biquad], data: &mut [[f32; 32]; 4]| {
+        assert!(Biquad::process_planar(f, &mut data.each_mut().map(|p| p.as_mut_slice())));
+    };
+    run(&mut filters, &mut audio);
+    assert_eq!(filters.each_ref().map(memories), [[0; 2]; 4]);
+    audio[3][31] = -0.;
+    run(&mut filters, &mut audio);
+    assert_eq!(audio[3][31].to_bits(), 0);
+    audio[3][31] = 1.;
+    run(&mut filters, &mut audio);
+    assert_eq!(audio[3][31], 1.);
+    audio[3][31] = 0.;
+    run(&mut filters, &mut audio);
+    assert_eq!(&audio[3][..3], &[1., 1., 0.]);
+    assert_eq!(filters.each_ref().map(memories), [[0; 2]; 4]);
+}
+
+#[test]
 fn planar_matches_independent_channels_across_partitions() {
     for count in 1..=13 {
         let c = section([1., 1., 0., 0., 0.]).unwrap();

@@ -18,6 +18,14 @@ ISA detection. Temporary storage is constant. No allocation or locking.
 Callers may alternate APIs at any block boundary. Existing consumers
 need no migration. Keep processor policy and routing outside the library.
 
+The [native measurements](https://github.com/transit-audio/transit-libs/actions/runs/50644917629)
+showed higher silent-block costs on Apple ARM64. Skip a group only when
+its state is clear and all input words are positive zero. With finite
+coefficients, multiplication produces signed zero. Adding the cleared
+first memory yields positive zero and cleanup clears both new memories.
+Skipping solely on input silence would discard tails. A numerical zero
+test on samples could leave negative zero in the output.
+
 Compare complete sequences and final states with the scalar API on
 native targets, including short blocks, unmatched shapes and exceptions.
 Measure full call cost. Reopen if layout conversion or short-block costs

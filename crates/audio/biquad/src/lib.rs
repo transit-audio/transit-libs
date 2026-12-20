@@ -145,7 +145,12 @@ impl Biquad {
         true
     }
 
-    fn process_four(filters: &mut [Self; 4], [a, b, c, d]: &mut [&mut [f32]; 4]) {
+    fn process_four(filters: &mut [Self; 4], block: &mut [&mut [f32]; 4]) {
+        // Preserve ringing tails and let the recurrence normalize negative zero.
+        if filters.iter().all(|f| f.memory == [0.0; 2]) && block.iter().all(|plane| plane.iter().all(|x| x.to_bits() == 0)) {
+            return;
+        }
+        let [a, b, c, d] = block;
         let coefficients = filters.each_ref().map(|f| f.coefficients);
         let first = filters.each_ref().map(|f| f.memory[0]);
         let second = filters.each_ref().map(|f| f.memory[1]);

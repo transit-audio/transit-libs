@@ -6,7 +6,7 @@ uses the existing API. Both are safe Rust with default features. No new
 dependency, target requirement, runtime ISA selection or change to the
 rounding contract. The compiler chooses instructions for each target.
 
-## Native comparisons
+## Initial native comparisons at `efc49d5`
 
 Run [the benchmark](../../tools/verification/README.md) with
 `python tools/verification/measure.py`. The biquad baseline calls
@@ -88,3 +88,38 @@ test-only instruction paths. Package tests also cover different coefficients
 per channel, remainders, uneven lengths, reset, overflow, invalid samples
 and individual meter sums. Remeasure with real layouts and automation
 before migration. No application or release changes are part of this work.
+
+## Silent-block follow-up
+
+The [first native CI run](https://github.com/transit-audio/transit-libs/actions/runs/50644917629)
+showed a regression on macOS ARM64 with Rust 1.100.1. For silent 32-frame
+blocks the four-channel median rose from 1.494 to 1.946 ns per channel-sample.
+Active audio was faster. On Linux x86-64 the hosted six-channel meter also
+varied from the local result (2.055 to 2.340 ns). Shared runner load was
+unknown. Check the intended processor and toolchain before claiming a speedup.
+
+The follow-up skips groups with cleared delays and exclusively positive
+zero input. A regression test covers negative zero, a late impulse and
+a two-frame filter tail crossing into a silent block. No samples can be
+skipped on the basis of an amplitude threshold. The same four-channel
+benchmark on the 5600X gave these independent repeats. Cells are minimum /
+median / MAD in ns per channel-sample. Load was sampled at both ends.
+
+| Host and compiler | Load | Input | Frames | Scalar | Planar |
+| --- | --- | --- | --- | --- | --- |
+| Windows 1.90.0 | 7%, 2% | active | 32 | 3.953 / 3.956 / 0.002 | 1.153 / 1.160 / 0.005 |
+| Windows 1.90.0 | 7%, 2% | silent | 32 | 1.798 / 1.807 / 0.004 | 0.372 / 0.396 / 0.014 |
+| Windows 1.90.0 | 7%, 2% | active | 512 | 4.146 / 4.150 / 0.004 | 1.040 / 1.040 / 0.000 |
+| Windows 1.90.0 | 7%, 2% | silent | 512 | 1.536 / 1.538 / 0.002 | 0.233 / 0.233 / 0.000 |
+| Windows 1.100.0 | 1%, 3% | active | 32 | 2.598 / 2.608 / 0.001 | 1.122 / 1.124 / 0.001 |
+| Windows 1.100.0 | 1%, 3% | silent | 32 | 1.764 / 1.768 / 0.003 | 0.289 / 0.290 / 0.000 |
+| Windows 1.100.0 | 1%, 3% | active | 512 | 2.628 / 2.634 / 0.006 | 0.997 / 0.998 / 0.001 |
+| Windows 1.100.0 | 1%, 3% | silent | 512 | 1.532 / 1.538 / 0.003 | 0.231 / 0.231 / 0.000 |
+| WSL 1.90.0 | 6%, 6% | active | 32 | 4.337 / 4.644 / 0.200 | 1.218 / 1.404 / 0.058 |
+| WSL 1.90.0 | 6%, 6% | silent | 32 | 2.129 / 3.559 / 0.089 | 0.497 / 0.814 / 0.073 |
+| WSL 1.90.0 | 6%, 6% | active | 512 | 4.438 / 4.557 / 0.029 | 1.225 / 1.234 / 0.005 |
+| WSL 1.90.0 | 6%, 6% | silent | 512 | 1.568 / 1.652 / 0.084 | 0.286 / 0.314 / 0.028 |
+| WSL 1.99.1 | 11%, 11% | active | 32 | 2.590 / 2.644 / 0.050 | 1.113 / 1.134 / 0.013 |
+| WSL 1.99.1 | 11%, 11% | silent | 32 | 1.753 / 1.766 / 0.013 | 0.332 / 0.332 / 0.000 |
+| WSL 1.99.1 | 11%, 11% | active | 512 | 2.633 / 2.646 / 0.012 | 0.994 / 1.008 / 0.014 |
+| WSL 1.99.1 | 11%, 11% | silent | 512 | 1.530 / 1.542 / 0.008 | 0.284 / 0.284 / 0.000 |
