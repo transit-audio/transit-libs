@@ -21,8 +21,9 @@ pub fn decode_i16_le(bytes: [u8; 2]) -> f32 {
 /// Decode a packed signed 24-bit sample exactly.
 #[inline]
 pub fn decode_i24_le([lo, mid, hi]: [u8; 3]) -> f32 {
-    let sign = if hi >= 128 { 255 } else { 0 };
-    i32::from_le_bytes([lo, mid, hi, sign]) as f32 * (1.0 / SCALE_24)
+    // Left alignment preserves the sign and gives the full-width decoder
+    // exactly 24 significant bits or fewer.
+    decode_i32_le([0, lo, mid, hi])
 }
 
 /// Decode 32 signed bits, rounding to nearest with ties to even.
@@ -40,6 +41,20 @@ pub fn encode_i16_le(sample: f32) -> [u8; 2] {
 }
 
 /// Truncate and saturate to packed signed 24-bit PCM. NaN becomes silence.
+///
+/// When the caller already iterates over individual sample slots, expose
+/// the fixed destination width so the compiler can use direct stores.
+///
+/// ```
+/// use transit_audio_pcm::encode_i24_le;
+/// let mut buffer = [0_u8; 6];
+/// let (slots, remainder) = buffer.as_chunks_mut::<3>();
+/// assert!(remainder.is_empty());
+/// for (slot, sample) in slots.iter_mut().zip([-0.5, 0.5]) {
+///     *slot = encode_i24_le(sample);
+/// }
+/// assert_eq!(buffer, [0, 0, 192, 0, 0, 64]);
+/// ```
 #[inline]
 pub fn encode_i24_le(sample: f32) -> [u8; 3] {
     let scaled = SCALE_24 * sample;

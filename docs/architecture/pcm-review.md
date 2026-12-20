@@ -27,6 +27,11 @@ actual device bytes and benchmark complete callbacks at equal block sizes.
 Check padded formats separately. A scalar conversion test cannot establish
 buffer layout, callback cost or driver compatibility.
 
+See the [packed conversion measurements](../migrations/pcm-performance.md)
+for the [first downstream trial](https://github.com/transit-audio/transit/issues/859).
+The render fix requires a caller change. Updating the pin alone improves
+capture only.
+
 ### Qualification
 
 The [package tests](../../crates/audio/pcm/tests/pins.rs) exercise all
