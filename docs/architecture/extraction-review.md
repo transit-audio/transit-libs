@@ -28,7 +28,9 @@ See the [consumer audit](dsp-review.md) and [qualification results](../migration
 
 After Transit 0.8.0, review adoption one consumer at a time. Start with Gain
 and Trim smoothing, retaining their coefficient calculation and block policy.
-Measure the biquad in its actual filter chain before switching. For loudness,
+Measure the biquad in its actual filter chain before switching. The
+[SIMD study](../migrations/simd-feasibility.md) identifies four independent
+channels as the first case to test. For loudness,
 check the K-weighting boundary, channel weights and missing-reading policy
 in both monitoring and bounce.
 
