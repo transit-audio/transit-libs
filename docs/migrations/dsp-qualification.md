@@ -33,7 +33,7 @@ reallocations and frees during initialization, processing, measurement and
 reset across 240,000 stereo frames. The stereo accumulator occupied 28,880
 bytes on this host. Prepare it outside the audio callback.
 
-## Timing limits
+## Initial timing limits at `768e4f2`
 
 Windows 11 Pro, Ryzen 9 5900X, Rust 1.99.1 MSVC x86-64, release defaults.
 Each cell gives minimum / median / median absolute deviation in ns per unit
@@ -96,6 +96,62 @@ existing processor path until the cost is understood and measured in
 the actual filter chain. Moving smoothing differed by 0.015 ns per step.
 Both machines used Windows x86-64. Other targets need separate timings.
 
+## Biquad follow-up · paired memory cleanup
+
+The initial loop masked each delay independently. The next output needs
+the first delay. In the optimized x86-64 MSVC assembly, selecting the
+pair together lets predictable paths bypass those masks. The arithmetic,
+threshold, positive-zero cleanup and per-sample recovery stay unchanged.
+
+The same 5600X ran all three versions in one release executable using the
+block method above. CPU samples before the probes, before timing and
+after timing were 8%, 4% and 0%. Each cell gives minimum / median / MAD
+in ns per sample. Bursts use 256 active samples followed by 768 silent.
+Tiny scales the active signal by 2e−25. Threshold uses deterministic
+irregular input spanning ±6e−25 to provoke frequent cleanup changes.
+
+| Input / block | Transit | Initial library | Paired |
+| --- | --- | --- | --- |
+| Active / 64 | 2.674 / 2.678 / 0.002 | 3.327 / 3.330 / 0.003 | 2.641 / 2.645 / 0.002 |
+| Active / 512 | 2.639 / 2.642 / 0.002 | 3.300 / 3.304 / 0.004 | 2.638 / 2.642 / 0.003 |
+| Silent / 64 | 1.799 / 1.801 / 0.002 | 3.327 / 3.331 / 0.004 | 1.623 / 1.627 / 0.002 |
+| Silent / 512 | 1.703 / 1.707 / 0.001 | 3.303 / 3.304 / 0.001 | 1.532 / 1.533 / 0.001 |
+| Fir / 64 | 2.739 / 2.743 / 0.003 | 3.327 / 3.329 / 0.001 | 2.722 / 2.724 / 0.002 |
+| Fir / 512 | 2.690 / 2.694 / 0.004 | 3.301 / 3.304 / 0.001 | 2.686 / 2.689 / 0.002 |
+| Identity / 64 | 1.799 / 1.811 / 0.010 | 3.326 / 3.331 / 0.002 | 1.624 / 1.626 / 0.001 |
+| Identity / 512 | 1.706 / 1.715 / 0.008 | 3.302 / 3.304 / 0.002 | 1.531 / 1.534 / 0.002 |
+| Bursts / 64 | 2.116 / 2.120 / 0.004 | 3.327 / 3.331 / 0.001 | 1.989 / 1.989 / 0.001 |
+| Bursts / 512 | 2.034 / 2.037 / 0.001 | 3.302 / 3.304 / 0.002 | 1.917 / 1.922 / 0.005 |
+| Tiny / 64 | 1.801 / 1.801 / 0.000 | 3.328 / 3.330 / 0.002 | 1.622 / 1.625 / 0.001 |
+| Tiny / 512 | 1.706 / 1.734 / 0.013 | 3.300 / 3.304 / 0.003 | 1.532 / 1.541 / 0.003 |
+| Threshold / 64 | 9.704 / 9.712 / 0.003 | 3.326 / 3.330 / 0.001 | 9.271 / 9.277 / 0.004 |
+| Threshold / 512 | 9.671 / 9.678 / 0.004 | 3.300 / 3.305 / 0.002 | 9.231 / 9.249 / 0.006 |
+
+At 512 samples the median fell 20% on active input and 54% on silence
+relative to the initial library. Irregular input near the threshold cost
+2.8 times as much as the initial library. That case still ran slightly
+faster than Transit here. Include it in worst-case budget checks. Remeasure
+on the target compiler and processor before changing an application.
+
+The minimum compiler changed the comparison. Rust 1.90.0 on the same
+5600X reproduced the bit matches but the irregular threshold case took
+twice as long as Transit. Load samples were 6%, 9% and 10%. Selected
+512-sample blocks used the same units, warm-up and batch counts.
+
+| Input | Transit | Initial library | Paired |
+| --- | --- | --- | --- |
+| Active | 4.924 / 4.930 / 0.002 | 4.636 / 4.643 / 0.001 | 4.161 / 4.165 / 0.003 |
+| Silent | 4.925 / 4.929 / 0.002 | 4.638 / 4.642 / 0.003 | 1.536 / 1.538 / 0.001 |
+| Threshold | 4.926 / 4.930 / 0.002 | 4.636 / 4.642 / 0.004 | 9.978 / 9.992 / 0.004 |
+
+Windows and Linux repeated the original comparisons and an additional
+million biquad samples alternating 1,000-sample spans of threshold noise
+and arbitrary f32 bit patterns. All outputs and both memories matched
+Transit bit for bit. The Windows allocation probe again reported zero.
+A separate cancellation test visits all four memory combinations, bringing
+the integration test count to 18. The original matrix covered 17. The
+extra test ran separately in debug and release on both compiler versions.
+
 ## Verification commands
 
 On x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu (WSL), use Rust
@@ -116,7 +172,7 @@ cargo test --workspace --locked
 python tools/consumers.py
 ```
 
-Run the 17 new integration tests and package doctests separately on
+Run the integration tests and package doctests separately on
 both compilers. Include an ARM compile at the minimum Rust version.
 
 ```sh

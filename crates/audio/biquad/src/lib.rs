@@ -45,9 +45,9 @@ pub struct Biquad {
     memory: [f32; 2],
 }
 
-fn clean_memory(value: f32) -> f32 {
+fn keep_memory(value: f32) -> bool {
     let magnitude = value.abs();
-    if (magnitude > 1e-25) && (magnitude < f32::INFINITY) { value } else { 0.0 }
+    magnitude > 1e-25 && magnitude < f32::INFINITY
 }
 
 impl Biquad {
@@ -82,10 +82,22 @@ impl Biquad {
         let [a1, a2] = self.coefficients.feedback;
         let [first, second] = self.memory;
         let output = b0 * x + first;
-        // A nonfinite output makes both feedback products nonfinite,
-        // even for zero feedback. Cleaning therefore also handles reset.
-        self.memory = [clean_memory((b1 * x - a1 * output) + second), clean_memory(b2 * x - a2 * output)];
-        if output.is_finite() { output } else { 0.0 }
+        let next_first = (b1 * x - a1 * output) + second;
+        let next_second = b2 * x - a2 * output;
+        // Select the pair together so the common paths can retain both
+        // memories or clear both without masking each feedback value.
+        self.memory = match (keep_memory(next_first), keep_memory(next_second)) {
+            (true, true) => [next_first, next_second],
+            (true, false) => [next_first, 0.0],
+            (false, true) => [0.0, next_second],
+            (false, false) => [0.0; 2],
+        };
+        if output.is_finite() {
+            output
+        } else {
+            self.reset();
+            0.0
+        }
     }
 
     /// Apply [`Self::process_sample`] in place, in order. An empty slice

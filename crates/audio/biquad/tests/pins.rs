@@ -91,6 +91,23 @@ fn flush_only_affected_delays() {
 }
 
 #[test]
+fn cancellation_visits_all_four_memory_pairs() {
+    // Two unit delays. Opposite impulses cancel at their overlap.
+    let c = section([0., 1., 1., 0., 0.]).unwrap();
+    let mut f = Biquad::new(c);
+    let mut samples = [1., -1., 0., 0.];
+    let expected = [0f32, 1., 0., -1.].map(f32::to_bits);
+    let states = [[1f32, 1.], [0., -1.], [-1., 0.], [0., 0.]];
+    for ((x, y), state) in samples.into_iter().zip(expected).zip(states) {
+        assert_eq!(f.process_sample(x).to_bits(), y);
+        assert_eq!(memories(&f), state.map(f32::to_bits));
+    }
+    f.process_block(&mut samples);
+    assert_eq!(samples.map(f32::to_bits), expected);
+    assert_eq!(memories(&f), [0; 2]);
+}
+
+#[test]
 fn bad_output_clears_both_and_recovers_inside_block() {
     for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
         let c = section([2., 3., 4., 0., 0.]).unwrap();
