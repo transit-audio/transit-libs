@@ -20,6 +20,23 @@ requirement to `^0.1.0`. Before the first independent version bump, update
 [the check](../../tools/check.py) and exercise a mixed-version consumer.
 For example, a gain patch must leave the FFT version alone.
 
+## Current priorities · 2026-12-20
+
+The [reader](../adr/0006-resample.md) and [timecode](../adr/0009-timecode.md)
+are in the workspace. See the [DSP dependency and provenance review](dsp-review.md)
+for the next candidates, proposed contracts and verification gates.
+
+1. Qualify a single-sample f32 parameter smoother with a supplied coefficient
+   against Gain, Trim and multiband controls. Keep ramps, rate conversion,
+   block advance and attack/release timing with their callers.
+2. Assess a supplied-coefficient biquad section for legacy EQ, dynamics
+   and reverb. Keep filter design and state-variable sections separate.
+3. Compare the live and offline integrated loudness accumulators.
+
+Defer the three-way crossover until a second matching consumer appears.
+Keep complete processors and the state-record test codec with Transit.
+No package or migration is approved by this ordering.
+
 ## Original candidate order
 
 The [reader](../adr/0006-resample.md) and [timecode](../adr/0009-timecode.md)
