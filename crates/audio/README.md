@@ -6,4 +6,8 @@ The caller chooses level limits. No mixer, device, FFT or project data is requir
 Use [transit-audio-resample](resample/README.md) for fractional frame reads.
 The caller owns the tables, stream position and source boundaries.
 
+- [Single-sample smoothing with caller-supplied decay](smoothing/README.md)
+- [Stateful f32 biquad processing with normalized coefficients](biquad/README.md)
+- [Gated integrated loudness from K-weighted audio frames](loudness/README.md)
+
 See the [audio decisions](docs/adr/README.md).

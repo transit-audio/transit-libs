@@ -8,3 +8,8 @@ See [gain and pan rounding](../../gain/docs/adr/0001-gain-and-pan.md)
 and the [original decision](../../../math/docs/adr/0002-gain-and-pan.md).
 
 [Caller-owned sinc tables](0001-reader.md) covers fractional audio reads.
+
+[Independent audio primitives](../../../../docs/adr/0010-audio-primitives.md)
+defines the separate [smoothing](../../smoothing/docs/adr/0001-contract.md),
+[biquad](../../biquad/docs/adr/0001-contract.md) and
+[loudness](../../loudness/docs/adr/0001-contract.md) contracts.

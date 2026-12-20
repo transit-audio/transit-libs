@@ -14,18 +14,22 @@ flowchart LR
         n0(["libm 0.2.16"])
     end
     subgraph tier0["Tier 0"]
-        n1["transit-math-portable"]
-        n2["transit-time-timecode"]
+        n1["transit-audio-biquad"]
+        n2["transit-audio-smoothing"]
+        n3["transit-math-portable"]
+        n4["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n3["transit-audio-gain"]
-        n4["transit-audio-resample"]
-        n5["transit-math-fft"]
+        n5["transit-audio-gain"]
+        n6["transit-audio-loudness"]
+        n7["transit-audio-resample"]
+        n8["transit-math-fft"]
     end
-    n0 --> n1
-    n1 --> n3
-    n1 --> n4
-    n1 --> n5
+    n0 --> n3
+    n3 --> n5
+    n3 --> n6
+    n3 --> n7
+    n3 --> n8
 ~~~
 
 ## All dependencies
@@ -44,31 +48,35 @@ flowchart LR
     n6(["rustfft 6.4.1"])
     n7(["stats_alloc 0.1.10"])
     n8(["strength_reduce 0.2.4"])
-    n9["transit-audio-gain 0.1.0"]
-    n10["transit-audio-resample 0.1.0"]
-    n11["transit-math-fft 0.1.0"]
-    n12["transit-math-portable 0.1.0"]
-    n13["transit-time-timecode 0.1.0"]
-    n14(["transpose 0.2.3"])
+    n9["transit-audio-biquad 0.1.0"]
+    n10["transit-audio-gain 0.1.0"]
+    n11["transit-audio-loudness 0.1.0"]
+    n12["transit-audio-resample 0.1.0"]
+    n13["transit-audio-smoothing 0.1.0"]
+    n14["transit-math-fft 0.1.0"]
+    n15["transit-math-portable 0.1.0"]
+    n16["transit-time-timecode 0.1.0"]
+    n17(["transpose 0.2.3"])
     n0 -->|build| n4
-    n1 --> n12
+    n1 --> n15
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n14
+    n3 --> n17
     n4 --> n2
     n4 --> n3
     n4 --> n6
     n5 --> n6
-    n6 -.->|dev| n11
-    n7 -.->|dev| n10
-    n7 -.->|dev| n11
+    n6 -.->|dev| n14
+    n7 -.->|dev| n12
+    n7 -.->|dev| n14
     n8 --> n6
-    n8 --> n14
-    n12 --> n9
-    n12 --> n10
-    n12 --> n11
-    n14 --> n6
+    n8 --> n17
+    n15 --> n10
+    n15 --> n11
+    n15 --> n12
+    n15 --> n14
+    n17 --> n6
 ~~~
 
 ## Reuse the graph

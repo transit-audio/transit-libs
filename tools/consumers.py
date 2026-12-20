@@ -13,7 +13,7 @@ import credits
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
-TIMECODE = "transit-time-timecode"
+STANDALONE = {"transit-time-timecode", "transit-audio-smoothing", "transit-audio-biquad"}
 
 
 def cargo(directory, *args, output=False):
@@ -80,11 +80,11 @@ def verify(tmp):
         (app / "src/main.rs").write_text("fn main() {\n" + example + "}\n")
         graph = json.loads(cargo(app, "metadata", "--format-version", "1", output=True))
         resolved = {p["name"]: p for p in graph["packages"] if p["id"] != graph["resolve"]["root"]}
-        expected = {name} if name == TIMECODE else {name, PORTABLE, "libm"}
+        expected = {name} if name in STANDALONE else {name, PORTABLE, "libm"}
         if set(resolved) != expected or any(
                 not p["source"] or not p["source"].startswith("registry+") for p in resolved.values()):
             raise ValueError(f"unexpected dependencies for {name}")
-        if name != TIMECODE:
+        if name not in STANDALONE:
             backend = resolved["libm"]
             node = next(n for n in graph["resolve"]["nodes"] if n["id"] == backend["id"])
             if backend["version"] != "0.2.16" or sorted(node["features"]) != ["arch", "default"]:
@@ -94,7 +94,7 @@ def verify(tmp):
         cargo(app, "run", "--locked", "--release")
         tests = app / "tests"
         tests.mkdir()
-        if name in ("transit-audio-resample", TIMECODE):
+        if name in STANDALONE or name in ("transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
         elif name == "transit-audio-gain":
             # The full gain suite also needs portable for its negative control.

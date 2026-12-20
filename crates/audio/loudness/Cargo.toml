@@ -1,0 +1,15 @@
+[package]
+name = "transit-audio-loudness"
+version = "0.1.0"
+description = "Gated integrated loudness from K-weighted audio frames"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+transit-math-portable.workspace = true

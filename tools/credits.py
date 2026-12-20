@@ -16,6 +16,14 @@ SOURCES = {
 }
 
 
+CONTRACTS = {
+    "transit-time-timecode": "docs/adr/0001-boundaries.md",
+    "transit-audio-smoothing": "docs/adr/0001-contract.md",
+    "transit-audio-biquad": "docs/adr/0001-contract.md",
+    "transit-audio-loudness": "docs/adr/0001-contract.md",
+}
+
+
 def check(name, directory):
     expected = PROJECT
     present = {p.name for p in directory.iterdir()
@@ -25,8 +33,8 @@ def check(name, directory):
     for filename, digest in expected.items():
         if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != digest:
             raise ValueError(f"{name}: review changes to {filename}")
-    if name == "transit-time-timecode":
-        source = "docs/adr/0001-boundaries.md"
+    if name in CONTRACTS:
+        source = CONTRACTS[name]
         if not (directory / source).is_file():
             raise ValueError(f"{name}: missing boundary contract")
     else:

@@ -1,6 +1,6 @@
 # First release checklist
 
-**Pending approval.** All five packages are at 0.1.0. Use a separate
+**Pending approval.** All eight packages are at 0.1.0. Use a separate
 release record per package under [ADR 0003](adr/0003-releases.md).
 
 ## Provenance hold
@@ -13,6 +13,9 @@ Prior verification does not qualify modified packages.
 its exact integer boundaries and isolated consumer separately before release.
 Its dependency graph does not require portable to ship first. Caller adoption
 and stored offset migration remain outside Transit 0.8.0.
+
+Smoothing and biquad can be verified and released independently. See
+[0010](adr/0010-audio-primitives.md) for boundaries and qualification.
 
 ## Original three packages as of 2026-12-15
 
@@ -57,10 +60,10 @@ entries or Git objects. Repeat consumer tests on the clean release commit.
   Check resolved dependencies and features, including development-only tools.
   Run [external verification](adr/0004-verification.md) and attach results.
 - [ ] Obtain explicit approval for the named package and version before publication.
-- [ ] For the audio and math packages, release portable first. From a fresh consumer without source replacement,
+- [ ] Release portable before any of its dependents. From a fresh consumer without source replacement,
   resolve its exact registry version, check the backend graph and run its pins
   in both profiles. Record the registry checksum and result.
-- [ ] Only then consider FFT, gain and resample independently. Test each against registry
+- [ ] Only then consider FFT, gain, resample and loudness independently. Test each against registry
   portable and repeat consumer verification after its own approved release.
 
 Transit adoption requires a separate [comparison and downstream run](migrations/2026-12-15.md).

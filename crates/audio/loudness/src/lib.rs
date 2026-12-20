@@ -1,0 +1,174 @@
+//! Gated integrated loudness for streams of K-weighted audio.
+//!
+//! Apply K weighting upstream and choose energy weights for the channel layout.
+//! Start a new measurement when the layout changes.
+//!
+//! ```
+//! use transit_audio_loudness::Integrated;
+//!
+//! let mut meter = Integrated::new(48_000, [1.0, 1.0]).unwrap();
+//! // Synthetic post-filter samples with a combined energy of one.
+//! for _ in 0..19_200 {
+//!     meter.push(&[1.0, 0.0]);
+//! }
+//! assert_eq!(meter.gated_blocks(), 1);
+//! assert_eq!(meter.integrated_lufs(), Some(-0.691));
+//! meter.reset();
+//! assert_eq!(meter.integrated_lufs(), None);
+//! ```
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+use transit_math_portable::f64 as portable;
+
+const ABSOLUTE_GATE: f32 = -70.0;
+const BIN_WIDTH: f32 = 0.05;
+const BINS: usize = 1800;
+
+#[derive(Clone, Copy, Default)]
+struct Bin {
+    count: u64,
+    energy: f64,
+}
+
+fn lufs(energy: f64) -> f32 {
+    (-0.691 + 10.0 * portable::log10(energy)) as f32
+}
+
+/// An allocation-free loudness meter for `N` channels.
+///
+/// Prepare the meter outside the audio callback. Its inline histogram holds
+/// 1,800 counts and energy sums (28,800 bytes), in addition to channel and
+/// window state. Use `core::mem::size_of::<Integrated<N>>()` for the full size
+/// on your target. Only [reading loudness](Self::integrated_lufs) and
+/// [resetting](Self::reset) need to traverse the histogram during use.
+pub struct Integrated<const N: usize> {
+    weights: [f32; N],
+    frames_per_step: u32,
+    frames: u32,
+    squares: [f64; N],
+    recent: [f64; 4],
+    filled: usize,
+    accepted: u64,
+    histogram: [Bin; BINS],
+}
+
+impl<const N: usize> Integrated<N> {
+    /// Starts an empty measurement at the given sample rate in Hz.
+    ///
+    /// Returns `None` unless there are 1 to 64 channels, the rate is between
+    /// 1,000 and 1,536,000 Hz inclusive, and every energy weight is finite
+    /// and nonnegative. A weight of zero excludes that channel.
+    pub fn new(hz: u32, weights: [f32; N]) -> Option<Self> {
+        if !(1..=64).contains(&N) || !(1000..=1_536_000).contains(&hz) || weights.iter().any(|w| !w.is_finite() || *w < 0.0) {
+            return None;
+        }
+        Some(Self {
+            weights,
+            frames_per_step: (hz + 5) / 10,
+            frames: 0,
+            squares: [0.0; N],
+            recent: [0.0; 4],
+            filled: 0,
+            accepted: 0,
+            histogram: [Bin::default(); BINS],
+        })
+    }
+
+    /// Clears all history, including partial windows, keeping rate and weights.
+    pub fn reset(&mut self) {
+        self.frames = 0;
+        self.squares.fill(0.0);
+        self.recent.fill(0.0);
+        self.filled = 0;
+        self.accepted = 0;
+        self.histogram.fill(Bin::default());
+    }
+
+    /// Consumes one K-weighted sample per channel, in weight order.
+    ///
+    /// Finite samples contribute without clipping. Nonfinite samples contribute
+    /// zero energy and still advance time. Each step lasts 100 ms rounded to
+    /// the nearest frame (ties up). Starting at step four, each step completes
+    /// a block spanning the last four steps. After `u64::MAX` accepted blocks
+    /// the meter ignores further frames until reset.
+    pub fn push(&mut self, frame: &[f32; N]) {
+        if self.accepted == u64::MAX {
+            return;
+        }
+        for (sum, &sample) in self.squares.iter_mut().zip(frame) {
+            if sample.is_finite() {
+                let x = f64::from(sample);
+                *sum += x * x;
+            }
+        }
+        self.frames += 1;
+        if self.frames == self.frames_per_step {
+            self.finish_step();
+        }
+    }
+
+    fn finish_step(&mut self) {
+        let mut step = 0.0;
+        for (sum, &weight) in self.squares.iter_mut().zip(&self.weights) {
+            step += *sum * f64::from(weight) / f64::from(self.frames_per_step);
+            *sum = 0.0;
+        }
+        self.frames = 0;
+
+        // Keep newest first so every window has the same reduction order.
+        self.recent.rotate_right(1);
+        self.recent[0] = step;
+        self.filled = (self.filled + 1).min(4);
+        if self.filled < 4 {
+            return;
+        }
+        let [a, b, c, d] = self.recent;
+        let energy = (a + b + c + d) / 4.0;
+        if energy <= 1e-20 {
+            return;
+        }
+        let level = lufs(energy);
+        if level > ABSOLUTE_GATE {
+            let index = ((level - ABSOLUTE_GATE) / BIN_WIDTH) as usize;
+            let bin = &mut self.histogram[index.min(BINS - 1)];
+            bin.count += 1;
+            bin.energy += energy;
+            self.accepted += 1;
+        }
+    }
+
+    /// Counts completed blocks strictly above the absolute gate of −70 LUFS,
+    /// before applying the relative gate.
+    pub fn gated_blocks(&self) -> u64 {
+        self.accepted
+    }
+
+    /// Returns integrated loudness in LUFS, or `None` if no block survives
+    /// both gates. Partial steps remain available for subsequent frames.
+    ///
+    /// The relative gate sits 10 LU below the loudness of all accepted blocks.
+    /// A second pass includes only bins centered strictly above that gate.
+    /// The 0.05 LU bins approximate this decision, with high values grouped
+    /// into the last bin. Both passes use the original energy sums.
+    pub fn integrated_lufs(&self) -> Option<f32> {
+        if self.accepted == 0 {
+            return None;
+        }
+        let mut total = 0.0;
+        for bin in &self.histogram {
+            total += bin.energy;
+        }
+        let gate = lufs(total / self.accepted as f64) - 10.0;
+        let mut retained = Bin::default();
+        for (i, bin) in self.histogram.iter().enumerate() {
+            let center = ABSOLUTE_GATE + (i as f32 + 0.5) * BIN_WIDTH;
+            if center > gate {
+                retained.count += bin.count;
+                retained.energy += bin.energy;
+            }
+        }
+        (retained.count != 0).then(|| lufs(retained.energy / retained.count as f64))
+    }
+}

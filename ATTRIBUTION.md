@@ -11,6 +11,12 @@ The [project notice](NOTICE) covers original work. Each package includes
 The implementation and test suite were written separately. No application
 code, fixtures or external dependencies are included in that package.
 
+[Smoothing](crates/audio/smoothing/README.md),
+[biquad](crates/audio/biquad/README.md) and [integrated loudness](crates/audio/loudness/README.md)
+have independent implementations and separately written tests based on
+[behavioral contracts](docs/adr/0010-audio-primitives.md). No source or
+fixtures were imported. Loudness uses portable math and its libm dependency.
+
 ## Source history
 
 The [math snapshot](https://github.com/transit-audio/transit/tree/95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math)

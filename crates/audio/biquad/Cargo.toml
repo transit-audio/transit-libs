@@ -1,0 +1,12 @@
+[package]
+name = "transit-audio-biquad"
+version = "0.1.0"
+description = "Stateful f32 biquad processing with normalized coefficients"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

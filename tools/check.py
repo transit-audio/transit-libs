@@ -16,7 +16,13 @@ FFT = "transit-math-fft"
 GAIN = "transit-audio-gain"
 READER = "transit-audio-resample"
 TIMECODE = "transit-time-timecode"
+SMOOTHING = "transit-audio-smoothing"
+BIQUAD = "transit-audio-biquad"
+LOUDNESS = "transit-audio-loudness"
+STANDALONE = {TIMECODE, SMOOTHING, BIQUAD}
 PACKAGES = {TIMECODE: Path("crates/time/timecode"),
+            SMOOTHING: Path("crates/audio/smoothing"), BIQUAD: Path("crates/audio/biquad"),
+            LOUDNESS: Path("crates/audio/loudness"),
             PORTABLE: Path("crates/math/portable"), FFT: Path("crates/math/fft"),
             GAIN: Path("crates/audio/gain"), READER: Path("crates/audio/resample")}
 NOTICES = ("NOTICE", "LICENSE-MIT", "LICENSE-APACHE")
@@ -64,8 +70,8 @@ def rust(code, package, filename):
 
 def edges(pkg):
     name = pkg["name"]
-    if name == TIMECODE:
-        require(not pkg["dependencies"], "timecode must remain dependency-free")
+    if name in STANDALONE:
+        require(not pkg["dependencies"], f"{name} must remain dependency-free")
         return
     expected = "libm" if name == PORTABLE else PORTABLE
     deps = pkg["dependencies"]
@@ -125,7 +131,7 @@ def workspace():
         edges(p)
         actual = {d["name"] for d in nodes[p["id"]]["deps"]
                   if any(k["kind"] != "dev" for k in d["dep_kinds"])}
-        expected = {TIMECODE: set(), PORTABLE: {"libm"}}.get(name, {"transit_math_portable"})
+        expected = set() if name in STANDALONE else {"libm" if name == PORTABLE else "transit_math_portable"}
         require(actual == expected, actual)
         for folder in (directory, directory.parent):
             for doc in ("AGENTS.md", "README.md", "docs/adr/README.md"):
@@ -219,12 +225,12 @@ def negative_cases():
         raise ValueError(f"accepted {code}")
     dep = dict(name="libm", req="=0.2.16", source="registry+https://github.com/rust-lang/crates.io-index",
                kind=None, uses_default_features=True)
-    try:
-        edges(dict(name=TIMECODE, dependencies=[dep]))
-    except ValueError:
-        pass
-    else:
-        raise ValueError("accepted a timecode dependency")
+    for name in STANDALONE:
+        try:
+            edges(dict(name=name, dependencies=[dep]))
+        except ValueError:
+            continue
+        raise ValueError(f"accepted a dependency for {name}")
     for change in (dict(kind="build"), dict(optional=True), dict(name="rustfft"),
                    dict(req="^0.2.16"), dict(uses_default_features=False), dict(features=["unstable"])):
         try:

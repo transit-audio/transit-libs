@@ -102,8 +102,26 @@
       "tier": null
     },
     {
+      "id": "transit-audio-biquad@0.1.0",
+      "name": "transit-audio-biquad",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-audio-gain@0.1.0",
       "name": "transit-audio-gain",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 1
+    },
+    {
+      "id": "transit-audio-loudness@0.1.0",
+      "name": "transit-audio-loudness",
       "version": "0.1.0",
       "workspace": true,
       "features": [],
@@ -118,6 +136,15 @@
       "features": [],
       "production": true,
       "tier": 1
+    },
+    {
+      "id": "transit-audio-smoothing@0.1.0",
+      "name": "transit-audio-smoothing",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
     },
     {
       "id": "transit-math-fft@0.1.0",
@@ -250,6 +277,12 @@
     {
       "source": "transit-math-portable@0.1.0",
       "target": "transit-audio-gain@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-math-portable@0.1.0",
+      "target": "transit-audio-loudness@0.1.0",
       "kind": "normal",
       "platform": null
     },

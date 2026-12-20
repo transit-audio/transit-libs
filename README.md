@@ -9,6 +9,9 @@ Choose the capability you need. No application, project model or UI is required.
 | Math | `transit-math-fft` | Real and complex transforms with caller-owned storage |
 | [Audio](crates/audio/README.md) | `transit-audio-gain` | Amplitude ratios, decibels and stereo pan laws |
 | Audio | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions |
+| Audio | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay |
+| Audio | [transit-audio-biquad](crates/audio/biquad/README.md) | Stateful f32 biquad processing with normalized coefficients |
+| Audio | [transit-audio-loudness](crates/audio/loudness/README.md) | Gated integrated loudness from K-weighted audio frames |
 | [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion |
 
 ## Production dependencies
@@ -22,18 +25,22 @@ flowchart LR
         n0(["libm 0.2.16"])
     end
     subgraph tier0["Tier 0"]
-        n1["transit-math-portable"]
-        n2["transit-time-timecode"]
+        n1["transit-audio-biquad"]
+        n2["transit-audio-smoothing"]
+        n3["transit-math-portable"]
+        n4["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n3["transit-audio-gain"]
-        n4["transit-audio-resample"]
-        n5["transit-math-fft"]
+        n5["transit-audio-gain"]
+        n6["transit-audio-loudness"]
+        n7["transit-audio-resample"]
+        n8["transit-math-fft"]
     end
-    n0 --> n1
-    n1 --> n3
-    n1 --> n4
-    n1 --> n5
+    n0 --> n3
+    n3 --> n5
+    n3 --> n6
+    n3 --> n7
+    n3 --> n8
 ~~~
 <!-- dependencies:end -->
 
