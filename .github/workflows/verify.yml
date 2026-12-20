@@ -15,7 +15,7 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt,clippy --target thumbv7em-none-eabihf
