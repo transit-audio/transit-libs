@@ -108,6 +108,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "transit-time-timecode"
+version = "0.1.0"
+
+[[package]]
 name = "transpose"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,16 @@
+[package]
+name = "transit-time-timecode"
+version = "0.1.0"
+description = "Exact signed sample, frame and drop-frame timecode conversion"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "conversion"
+harness = false

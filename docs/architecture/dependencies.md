@@ -15,16 +15,17 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-math-portable"]
+        n2["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n2["transit-audio-gain"]
-        n3["transit-audio-resample"]
-        n4["transit-math-fft"]
+        n3["transit-audio-gain"]
+        n4["transit-audio-resample"]
+        n5["transit-math-fft"]
     end
     n0 --> n1
-    n1 --> n2
     n1 --> n3
     n1 --> n4
+    n1 --> n5
 ~~~
 
 ## All dependencies
@@ -47,13 +48,14 @@ flowchart LR
     n10["transit-audio-resample 0.1.0"]
     n11["transit-math-fft 0.1.0"]
     n12["transit-math-portable 0.1.0"]
-    n13(["transpose 0.2.3"])
+    n13["transit-time-timecode 0.1.0"]
+    n14(["transpose 0.2.3"])
     n0 -->|build| n4
     n1 --> n12
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n13
+    n3 --> n14
     n4 --> n2
     n4 --> n3
     n4 --> n6
@@ -62,11 +64,11 @@ flowchart LR
     n7 -.->|dev| n10
     n7 -.->|dev| n11
     n8 --> n6
-    n8 --> n13
+    n8 --> n14
     n12 --> n9
     n12 --> n10
     n12 --> n11
-    n13 --> n6
+    n14 --> n6
 ~~~
 
 ## Reuse the graph

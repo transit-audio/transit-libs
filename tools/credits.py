@@ -25,6 +25,11 @@ def check(name, directory):
     for filename, digest in expected.items():
         if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != digest:
             raise ValueError(f"{name}: review changes to {filename}")
-    source = f"https://github.com/transit-audio/transit/tree/{SOURCES[name]}"
+    if name == "transit-time-timecode":
+        source = "docs/adr/0001-boundaries.md"
+        if not (directory / source).is_file():
+            raise ValueError(f"{name}: missing boundary contract")
+    else:
+        source = f"https://github.com/transit-audio/transit/tree/{SOURCES[name]}"
     if source not in (directory / "README.md").read_text(encoding="utf8"):
         raise ValueError(f"{name}: missing project acknowledgment")

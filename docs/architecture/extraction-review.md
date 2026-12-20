@@ -1,7 +1,7 @@
 # API and extraction review · 2026-12-15
 
-Keep the three packages separate. The two production paths are FFT → portable
-and gain → portable. The only external production dependency is libm. Callers
+This initial review covered the first three packages. Keep them separate.
+The two original production paths are FFT → portable and gain → portable. The only external production dependency is libm. Callers
 can use gain without bringing in a transform, a mixer or any device settings.
 The [upstream comparison](../migrations/2026-12-15.md) found no reason to
 expand these boundaries. This review proposes follow-up work. It changes no
@@ -20,7 +20,10 @@ requirement to `^0.1.0`. Before the first independent version bump, update
 [the check](../../tools/check.py) and exercise a mixed-version consumer.
 For example, a gain patch must leave the FFT version alone.
 
-## Candidate order
+## Original candidate order
+
+The [reader](../adr/0006-resample.md) and [timecode](../adr/0009-timecode.md)
+now have separate decisions. The original priorities follow.
 
 Source paths below refer to [Transit at the reviewed commit](https://github.com/transit-audio/transit/tree/bb7ccf56619dc34f5ad1c6dfa6c91591b1712aed/crates).
 
@@ -29,7 +32,7 @@ Source paths below refer to [Transit at the reviewed commit](https://github.com/
    only portable `f64::{sin, sqrt, floor, ceil}`. The allocation probe depends
    on Transit RT in tests only. Use a standalone probe and demonstrate an
    independent consumer reading from a slice before adding a package.
-2. **Evaluate sample and timecode conversion independently.** Inspect
+2. **[Evaluate sample and timecode conversion independently](../migrations/timecode.md).** Inspect
    `time/src/timecode.rs` separately from tempo maps, grid snapping, display
    and session serialization. The current crate brings serde and thiserror.
    Require a second use case, rate and overflow rules, negative-position tests

@@ -5,6 +5,7 @@ members = [
     "crates/math/fft",
     "crates/audio/gain",
     "crates/audio/resample",
+    "crates/time/timecode",
 ]
 
 [workspace.package]

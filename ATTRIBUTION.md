@@ -4,6 +4,13 @@ Transit Libraries maintains these packages under MIT OR Apache-2.0.
 The [project notice](NOTICE) covers original work. Each package includes
 [MIT](LICENSE-MIT) and [Apache 2.0](LICENSE-APACHE) license texts.
 
+## Independent work
+
+[Timecode](crates/time/timecode/README.md) was implemented directly from the
+[boundary contract](crates/time/timecode/docs/adr/0001-boundaries.md).
+The implementation and test suite were written separately. No application
+code, fixtures or external dependencies are included in that package.
+
 ## Source history
 
 The [math snapshot](https://github.com/transit-audio/transit/tree/95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math)

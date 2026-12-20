@@ -1,6 +1,6 @@
 # Transit Libraries
 
-Independent Rust libraries originating in [Transit](https://github.com/transit-audio/transit).
+Independent Rust libraries for [Transit](https://github.com/transit-audio/transit) and other applications.
 Choose the capability you need. No application, project model or UI is required.
 
 | Domain | Package | Use it for |
@@ -9,6 +9,7 @@ Choose the capability you need. No application, project model or UI is required.
 | Math | `transit-math-fft` | Real and complex transforms with caller-owned storage |
 | [Audio](crates/audio/README.md) | `transit-audio-gain` | Amplitude ratios, decibels and stereo pan laws |
 | Audio | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions |
+| [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion |
 
 ## Production dependencies
 
@@ -22,16 +23,17 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-math-portable"]
+        n2["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n2["transit-audio-gain"]
-        n3["transit-audio-resample"]
-        n4["transit-math-fft"]
+        n3["transit-audio-gain"]
+        n4["transit-audio-resample"]
+        n5["transit-math-fft"]
     end
     n0 --> n1
-    n1 --> n2
     n1 --> n3
     n1 --> n4
+    n1 --> n5
 ~~~
 <!-- dependencies:end -->
 

@@ -15,7 +15,9 @@ PORTABLE = "transit-math-portable"
 FFT = "transit-math-fft"
 GAIN = "transit-audio-gain"
 READER = "transit-audio-resample"
-PACKAGES = {PORTABLE: Path("crates/math/portable"), FFT: Path("crates/math/fft"),
+TIMECODE = "transit-time-timecode"
+PACKAGES = {TIMECODE: Path("crates/time/timecode"),
+            PORTABLE: Path("crates/math/portable"), FFT: Path("crates/math/fft"),
             GAIN: Path("crates/audio/gain"), READER: Path("crates/audio/resample")}
 NOTICES = ("NOTICE", "LICENSE-MIT", "LICENSE-APACHE")
 SOURCE = json.loads(Path("docs/migrations/source.json").read_text())
@@ -62,6 +64,9 @@ def rust(code, package, filename):
 
 def edges(pkg):
     name = pkg["name"]
+    if name == TIMECODE:
+        require(not pkg["dependencies"], "timecode must remain dependency-free")
+        return
     expected = "libm" if name == PORTABLE else PORTABLE
     deps = pkg["dependencies"]
     dev = {d["name"]: d["req"] for d in deps if d["kind"] == "dev"}
@@ -120,7 +125,8 @@ def workspace():
         edges(p)
         actual = {d["name"] for d in nodes[p["id"]]["deps"]
                   if any(k["kind"] != "dev" for k in d["dep_kinds"])}
-        require(actual == ({"libm"} if name == PORTABLE else {"transit_math_portable"}), actual)
+        expected = {TIMECODE: set(), PORTABLE: {"libm"}}.get(name, {"transit_math_portable"})
+        require(actual == expected, actual)
         for folder in (directory, directory.parent):
             for doc in ("AGENTS.md", "README.md", "docs/adr/README.md"):
                 require((folder / doc).is_file(), folder / doc)
@@ -213,6 +219,12 @@ def negative_cases():
         raise ValueError(f"accepted {code}")
     dep = dict(name="libm", req="=0.2.16", source="registry+https://github.com/rust-lang/crates.io-index",
                kind=None, uses_default_features=True)
+    try:
+        edges(dict(name=TIMECODE, dependencies=[dep]))
+    except ValueError:
+        pass
+    else:
+        raise ValueError("accepted a timecode dependency")
     for change in (dict(kind="build"), dict(optional=True), dict(name="rustfft"),
                    dict(req="^0.2.16"), dict(uses_default_features=False), dict(features=["unstable"])):
         try:

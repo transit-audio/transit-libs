@@ -18,6 +18,9 @@ these four packages, check the project license pair, notice and source link
 in the checkout and unpacked archives. Reject missing or changed credits.
 Review new material before changing the expected inventory.
 
+[0009](0009-timecode.md) adds an independent package. Check its local
+contract link and project licenses without claiming an application import.
+
 ## Consequences and alternatives
 
 A full application archive would redistribute unrelated files. A hash alone

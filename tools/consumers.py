@@ -13,6 +13,7 @@ import credits
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
+TIMECODE = "transit-time-timecode"
 
 
 def cargo(directory, *args, output=False):
@@ -55,7 +56,7 @@ def verify(tmp):
             if (dest / ("Cargo.toml.orig" if f == "Cargo.toml" else f)).read_bytes() != (manifest.parent / f).read_bytes():
                 raise ValueError(f"archive differs: {name}/{f}")
         data = tomllib.loads((dest / "Cargo.toml").read_text())
-        if any("path" in spec for spec in data["dependencies"].values()):
+        if any("path" in spec for spec in data.get("dependencies", {}).values()):
             raise ValueError(f"path dependency in {name}")
         (dest / ".cargo-checksum.json").write_text(json.dumps({
             "files": {f: hashlib.sha256((dest / f).read_bytes()).hexdigest() for f in expected},
@@ -79,19 +80,21 @@ def verify(tmp):
         (app / "src/main.rs").write_text("fn main() {\n" + example + "}\n")
         graph = json.loads(cargo(app, "metadata", "--format-version", "1", output=True))
         resolved = {p["name"]: p for p in graph["packages"] if p["id"] != graph["resolve"]["root"]}
-        if set(resolved) != {name, PORTABLE, "libm"} or any(
+        expected = {name} if name == TIMECODE else {name, PORTABLE, "libm"}
+        if set(resolved) != expected or any(
                 not p["source"] or not p["source"].startswith("registry+") for p in resolved.values()):
             raise ValueError(f"unexpected dependencies for {name}")
-        backend = resolved["libm"]
-        node = next(n for n in graph["resolve"]["nodes"] if n["id"] == backend["id"])
-        if backend["version"] != "0.2.16" or sorted(node["features"]) != ["arch", "default"]:
-            raise ValueError(node)
+        if name != TIMECODE:
+            backend = resolved["libm"]
+            node = next(n for n in graph["resolve"]["nodes"] if n["id"] == backend["id"])
+            if backend["version"] != "0.2.16" or sorted(node["features"]) != ["arch", "default"]:
+                raise ValueError(node)
         cargo(app, "tree", "--locked", "-e", "normal,features")
         cargo(app, "run", "--locked")
         cargo(app, "run", "--locked", "--release")
         tests = app / "tests"
         tests.mkdir()
-        if name == "transit-audio-resample":
+        if name in ("transit-audio-resample", TIMECODE):
             shutil.copy(dest / "tests/pins.rs", tests)
         elif name == "transit-audio-gain":
             # The full gain suite also needs portable for its negative control.

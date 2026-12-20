@@ -11,4 +11,6 @@ are tracked separately in the [import checklist](../math-import.md).
 6. [Fractional audio reads](0006-resample.md)
 7. [Source credit in distributed archives](0007-source-credit.md)
 
-See also [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
+[0009 · Independent timecode conversion](0009-timecode.md)
+
+See also [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
