@@ -28,6 +28,7 @@ fn signal(i: usize) -> f32 {
 
 fn biquad() {
     let mut filters: [Biquad; 8] = std::array::from_fn(|_| Biquad::new(Coefficients::new([1., 0., 0.], [0.; 2]).unwrap()));
+    let mut planar = [Coefficients::new([1., 0., 0.], [0.; 2]).unwrap(); 8].map(Biquad::new);
     #[cfg(packed)]
     let mut delay = [[0.; 8]; 2];
     #[cfg(packed)]
@@ -40,7 +41,7 @@ fn biquad() {
         };
         let c = Coefficients::new([b0, b1, b2], [a1, a2]).unwrap();
         if frame == 12 {
-            for filter in &mut filters {
+            for filter in filters.iter_mut().chain(&mut planar) {
                 filter.reset();
             }
             #[cfg(packed)]
@@ -54,6 +55,11 @@ fn biquad() {
             12 => [1e-25, -1e-25, 0., -0., 1., -1., f32::MIN_POSITIVE, -f32::MIN_POSITIVE],
             _ => std::array::from_fn(|lane| signal(8 * frame + lane)),
         };
+        for filter in &mut planar {
+            filter.set_coefficients(c);
+        }
+        let mut planes = x.map(|sample| [sample]);
+        assert!(Biquad::process_planar(&mut planar, &mut planes.each_mut().map(|p| p.as_mut_slice())));
         #[cfg(packed)]
         let raw = {
             let values = packed::compute(&[x, delay[0], delay[1], [b0; 8], [b1; 8], [b2; 8], [a1; 8], [a2; 8]]);
@@ -65,6 +71,10 @@ fn biquad() {
             let y = filter.process_sample(x[lane]);
             let [first, second] = filter.state();
             let key = format!("biquad/frame={frame}/lane={lane}");
+            let [p, q] = planar[lane].state();
+            for (field, expected, actual) in [("output", y, planes[lane][0]), ("first", first, p), ("second", second, q)] {
+                assert_eq!(bits(expected), bits(actual), "{key} input={} {field} scalar vs planar", bits(x[lane]));
+            }
             #[cfg(packed)]
             {
                 let witness = raw[3][lane];

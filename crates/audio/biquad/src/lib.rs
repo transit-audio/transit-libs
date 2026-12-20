@@ -50,6 +50,14 @@ fn keep_memory(value: f32) -> bool {
     magnitude > 1e-25 && magnitude < f32::INFINITY
 }
 
+#[inline]
+fn advance(c: Coefficients, [first, second]: [f32; 2], x: f32) -> (f32, f32, f32) {
+    let [b0, b1, b2] = c.numerator;
+    let [a1, a2] = c.feedback;
+    let output = b0 * x + first;
+    (output, (b1 * x - a1 * output) + second, b2 * x - a2 * output)
+}
+
 impl Biquad {
     /// Initialize both memories to positive zero.
     pub fn new(coefficients: Coefficients) -> Self {
@@ -78,12 +86,7 @@ impl Biquad {
     /// positive zero if nonfinite or at most `1e-25` in magnitude.
     #[inline]
     pub fn process_sample(&mut self, x: f32) -> f32 {
-        let [b0, b1, b2] = self.coefficients.numerator;
-        let [a1, a2] = self.coefficients.feedback;
-        let [first, second] = self.memory;
-        let output = b0 * x + first;
-        let next_first = (b1 * x - a1 * output) + second;
-        let next_second = b2 * x - a2 * output;
+        let (output, next_first, next_second) = advance(self.coefficients, self.memory, x);
         // Select the pair together so the common paths can retain both
         // memories or clear both without masking each feedback value.
         self.memory = match (keep_memory(next_first), keep_memory(next_second)) {
@@ -106,5 +109,67 @@ impl Biquad {
         for sample in samples {
             *sample = self.process_sample(*sample);
         }
+    }
+
+    /// Filter equal-length planar channels in place, one independent filter per channel.
+    /// Returns false without modifying samples or filters if counts or lengths differ.
+    /// Empty matching inputs succeed. State is shared with the single-channel methods.
+    ///
+    /// ```
+    /// use transit_audio_biquad::{Biquad, Coefficients};
+    /// let c = Coefficients::new([0.5, 0.5, 0.0], [0.0; 2]).unwrap();
+    /// let mut filters = [c; 4].map(Biquad::new);
+    /// let mut audio = [[1.0, 0.0]; 4];
+    /// let mut planes = audio.each_mut().map(|p| p.as_mut_slice());
+    /// assert!(Biquad::process_planar(&mut filters, &mut planes));
+    /// assert_eq!(audio, [[0.5, 0.5]; 4]);
+    /// ```
+    #[must_use]
+    pub fn process_planar(filters: &mut [Self], channels: &mut [&mut [f32]]) -> bool {
+        if filters.len() != channels.len() {
+            return false;
+        }
+        if let Some((first, rest)) = channels.split_first()
+            && rest.iter().any(|channel| channel.len() != first.len())
+        {
+            return false;
+        }
+        let (groups, remaining) = filters.as_chunks_mut::<4>();
+        let (planes, tail) = channels.as_chunks_mut::<4>();
+        for (group, block) in groups.iter_mut().zip(planes) {
+            Self::process_four(group, block);
+        }
+        for (filter, channel) in remaining.iter_mut().zip(tail) {
+            filter.process_block(channel);
+        }
+        true
+    }
+
+    fn process_four(filters: &mut [Self; 4], [a, b, c, d]: &mut [&mut [f32]; 4]) {
+        let coefficients = filters.each_ref().map(|f| f.coefficients);
+        let first = filters.each_ref().map(|f| f.memory[0]);
+        let second = filters.each_ref().map(|f| f.memory[1]);
+        let [first, second] = Self::run_four([a, b, c, d], coefficients, [first, second]);
+        for i in 0..4 {
+            filters[i].memory = [first[i], second[i]];
+        }
+    }
+
+    // Keeping setup outside this loop also permits vectorization on Rust 1.90.
+    #[inline(never)]
+    fn run_four([a, b, c, d]: [&mut [f32]; 4], coefficients: [Coefficients; 4], [mut first, mut second]: [[f32; 4]; 2]) -> [[f32; 4]; 2] {
+        for (((p, q), r), s) in a.iter_mut().zip(b.iter_mut()).zip(c.iter_mut()).zip(d.iter_mut()) {
+            let mut frame = [*p, *q, *r, *s];
+            for i in 0..4 {
+                let (out, left, right) = advance(coefficients[i], [first[i], second[i]], frame[i]);
+                // Nonfinite output poisons both feedback products even for
+                // zero feedback, so cleaning both memories also resets them.
+                first[i] = if keep_memory(left) { left } else { 0.0 };
+                second[i] = if keep_memory(right) { right } else { 0.0 };
+                frame[i] = if out.is_finite() { out } else { 0.0 };
+            }
+            [*p, *q, *r, *s] = frame;
+        }
+        [first, second]
     }
 }

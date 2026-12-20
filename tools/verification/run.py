@@ -57,7 +57,7 @@ def controls():
             raise RuntimeError("negative control escaped detection")
 
 
-def build(directory, host, profile, flags):
+def libraries(directory, host, profile, flags):
     # Keep dependency and harness compilation on identical target settings.
     env = os.environ.copy()
     for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET"):
@@ -76,21 +76,26 @@ def build(directory, host, profile, flags):
             for path in record["filenames"]:
                 if path.endswith(".rlib"):
                     artifacts[record["target"]["name"]] = Path(path)
+    # Cargo can put each transitive rlib in its own build directory.
+    search = []
+    for parent in sorted({path.parent for path in artifacts.values()}):
+        search += ["-L", f"dependency={parent}"]
+    return artifacts, search
+
+
+def build(directory, host, profile, flags):
+    artifacts, search = libraries(directory, host, profile, flags)
     exe = directory / ("trace.exe" if os.name == "nt" else "trace")
     command = ["rustc", "--edition=2024", "--target", host, HERE / "main.rs",
-               "-Dwarnings", "-o", exe, *flags]
+               "-Dwarnings", "-o", exe, *flags, *search]
     if flags:
         command += ["--cfg", "packed"]
     if profile == "release":
         command += ["-C", "opt-level=3"]
-    # Cargo can put each transitive rlib in its own build directory.
-    # Use the paths from this build, never an assumed target layout.
-    for parent in sorted({path.parent for path in artifacts.values()}):
-        command += ["-L", f"dependency={parent}"]
     for package in PACKAGES:
         name = package.replace("-", "_")
         command += ["--extern", f"{name}={artifacts[name]}"]
-    run(*command, env=env)
+    run(*command)
     return exe
 
 

@@ -15,13 +15,16 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt
-      - run: rustfmt --edition 2024 --check tools/verification/main.rs
+      - run: rustfmt --edition 2024 --check tools/verification/main.rs tools/verification/measure.rs
       - run: python tools/verification/review.py
       - if: matrix.os == 'macos-15' || matrix.os == 'ubuntu-24.04-arm'
         run: python tools/verification/run.py --expect aarch64
       - if: matrix.os == 'windows-latest' || matrix.os == 'ubuntu-latest'
         run: python tools/verification/run.py --expect x86_64
+      - run: python tools/verification/measure.py

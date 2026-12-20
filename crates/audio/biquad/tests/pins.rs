@@ -120,3 +120,71 @@ fn bad_output_clears_both_and_recovers_inside_block() {
         assert_eq!(data.map(f32::to_bits), [2f32, 0., 2., 3., 4.].map(f32::to_bits));
     }
 }
+
+#[test]
+fn planar_rejects_the_whole_block_before_processing() {
+    let c = section([1., 1., 1., 0., 0.]).unwrap();
+    let mut filters = [c; 5].map(Biquad::new);
+    for f in &mut filters {
+        f.process_sample(2.);
+    }
+    let before = filters.each_ref().map(memories);
+    let mut audio = [[1., 2.]; 5];
+    let mut channels = audio.each_mut().map(|x| x.as_mut_slice());
+    assert!(!Biquad::process_planar(&mut filters, &mut channels[..4]));
+    assert!(!Biquad::process_planar(&mut filters[..4], &mut channels));
+    channels[4] = &mut [];
+    assert!(!Biquad::process_planar(&mut filters, &mut channels));
+    assert_eq!(filters.each_ref().map(memories), before);
+    assert_eq!(audio, [[1., 2.]; 5]);
+    assert!(Biquad::process_planar(&mut [], &mut []));
+}
+
+#[test]
+fn planar_matches_independent_channels_across_partitions() {
+    for count in 1..=13 {
+        let c = section([1., 1., 0., 0., 0.]).unwrap();
+        let make = || (0..count).map(|_| Biquad::new(c)).collect::<Vec<_>>();
+        let (mut scalar, mut planar) = (make(), make());
+        let mut seed = 0x17ae_1234u32;
+        for (block, n) in [1, 0, 31, 32, 257, 512, 3, 1].into_iter().enumerate() {
+            let mut input = vec![vec![0.; n + 2]; count];
+            for (lane, samples) in input.iter_mut().enumerate() {
+                if block == 5 {
+                    scalar[lane].reset();
+                    planar[lane].reset();
+                }
+                let coeff = section([0.125 * (lane + 1) as f32, -0.5, 0.25, if block % 2 == 0 { -0.7 } else { 0.375 }, 0.12]).unwrap();
+                for f in [&mut scalar[lane], &mut planar[lane]] {
+                    f.set_coefficients(coeff);
+                }
+                for (i, x) in samples[1..=n].iter_mut().enumerate() {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    *x = match (i + lane) % 37 {
+                        0 => f32::NAN,
+                        1 => f32::INFINITY,
+                        2 => f32::NEG_INFINITY,
+                        3 => -0.,
+                        4 => f32::from_bits(1),
+                        5 => 1e-25,
+                        6 => f32::MAX,
+                        7 => -1e-25_f32.next_up(),
+                        _ => f32::from_bits(seed),
+                    };
+                }
+            }
+            let mut expected = input.clone();
+            for (f, data) in scalar.iter_mut().zip(&mut expected) {
+                f.process_block(&mut data[1..=n]);
+            }
+            let mut channels: Vec<_> = input.iter_mut().map(|v| &mut v[1..=n]).collect();
+            assert!(Biquad::process_planar(&mut planar, &mut channels));
+            for lane in 0..count {
+                for (i, (a, b)) in input[lane].iter().zip(&expected[lane]).enumerate() {
+                    assert_eq!(a.to_bits(), b.to_bits(), "width={count} block={block} lane={lane} index={i}");
+                }
+                assert_eq!(memories(&planar[lane]), memories(&scalar[lane]), "block={block} lane={lane}");
+            }
+        }
+    }
+}

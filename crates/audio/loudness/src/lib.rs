@@ -93,15 +93,20 @@ impl<const N: usize> Integrated<N> {
     /// the nearest frame (ties up). Starting at step four, each step completes
     /// a block spanning the last four steps. After `u64::MAX` accepted blocks
     /// the meter ignores further frames until reset.
+    #[inline(always)]
     pub fn push(&mut self, frame: &[f32; N]) {
         if self.accepted == u64::MAX {
             return;
         }
         for (sum, &sample) in self.squares.iter_mut().zip(frame) {
-            if sample.is_finite() {
-                let x = f64::from(sample);
-                *sum += x * x;
-            }
+            // Zero energy leaves the nonnegative sum unchanged. Selecting
+            // before widening lets independent channels advance together.
+            let x = match (sample.is_finite(), N) {
+                (true, _) => f64::from(sample),
+                (false, 1) => continue, // Mono has no parallel lanes.
+                (false, _) => 0.0,
+            };
+            *sum += x * x;
         }
         self.frames += 1;
         if self.frames == self.frames_per_step {
@@ -170,5 +175,51 @@ impl<const N: usize> Integrated<N> {
             }
         }
         (retained.count != 0).then(|| lufs(retained.energy / retained.count as f64))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Integrated;
+
+    fn check_sums<const N: usize>() {
+        let mut meter = Integrated::new(48_000, [1.; N]).unwrap();
+        let mut expected = [0_f64; N];
+        let mut seed = 1_u32;
+        for frame in 0..4_799 {
+            let input = core::array::from_fn(|lane| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                match (frame + lane) % 97 {
+                    0 => f32::NAN,
+                    1 => f32::INFINITY,
+                    2 => f32::NEG_INFINITY,
+                    3 => -0.,
+                    4 => f32::from_bits(1),
+                    5 => f32::MIN_POSITIVE,
+                    6 if frame > 4_500 => f32::MAX,
+                    _ => (seed as i32 as f32) / 2_147_483_648.,
+                }
+            });
+            meter.push(&input);
+            for (lane, &sample) in input.iter().enumerate() {
+                if sample.is_finite() {
+                    let x = f64::from(sample);
+                    expected[lane] += x * x;
+                }
+                assert_eq!(meter.squares[lane].to_bits(), expected[lane].to_bits(), "N={N} frame={frame} lane={lane}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_partial_sum_matches_skipping_invalid_samples() {
+        check_sums::<1>();
+        check_sums::<2>();
+        check_sums::<3>();
+        check_sums::<4>();
+        check_sums::<6>();
+        check_sums::<8>();
+        check_sums::<17>();
+        check_sums::<64>();
     }
 }

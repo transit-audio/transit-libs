@@ -22,6 +22,9 @@ samples contribute zero. Each 400 ms window advances by 100 ms. No partial
 window is emitted at the end. The relative gate uses 0.05 LU bin centers.
 Read at display cadence. A missing estimate is `None`.
 
+The compiler can process [independent channel energies](docs/adr/0002-channel-energy.md)
+in parallel. Each sum keeps its original frame order.
+
 Allow at least 28,800 bytes for histogram storage alone. Check the size of
 `Integrated<N>` for the target and prepare outside the callback. Avoid
 construction or large moves on a small stack. The only direct dependency is

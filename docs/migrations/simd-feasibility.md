@@ -1,5 +1,8 @@
 # SIMD feasibility · 2026-12-20
 
+This records the initial experiments. See [channel processing qualification](channel-processing.md)
+for the subsequent safe Rust implementations and retests.
+
 Prioritize a four-channel biquad trial in the legacy EQ workload. Keep
 the scalar API. The [consumer audit](../architecture/dsp-review.md)
 pins Transit at `3cef88b1`. The baseline here is Transit Libraries

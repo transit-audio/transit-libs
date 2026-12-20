@@ -29,10 +29,29 @@ this tool. It adds no Cargo dependency or production dispatch.
   filter. It also exercises tail widths one through seven with zero
   padding, a four-byte input offset and checks on inactive lanes.
   It reports completed frame and tail counts. Missing or partial
-  execution fails. No alternative backend is claimed for the other crates.
+  execution fails. The consumer also checks the production planar method
+  against the same scalar outputs and delay words.
 - These checks exercise the [numerical contract](../../docs/architecture/numerics.md)
   alongside independent package tests. The [decision](../../docs/adr/0011-execution-checks.md)
   explains the scope. This is neither a speed test nor a release approval.
+
+## Measuring production paths
+
+Run `python tools/verification/measure.py` in a clone containing commit
+`c93cac5`. A standalone optimized consumer compares the new meter with
+that revision’s source compiled against the same portable math library.
+The planar comparison uses the current independent scalar filters on
+the same inputs. Both paths run and their results must agree. The runner
+also checks the assembly of the measured four-channel loops for packed
+arithmetic. Compiler changes may require reviewing symbol or instruction
+spelling. This check reports code generation, separate from the explicit
+instruction probe above. Timings are observations, never pass criteria.
+
+The report gives minimum, median and median absolute deviation over nine
+alternating paired batches of 131,072 frames after warm-up. It includes
+per-block setup and state writeback. The timer excludes buffer restoration,
+meter initialization and reading the histogram. Record CPU and load with
+any results used for an adoption decision. Shared CI runners are noisy.
 
 ## Diagnosing a mismatch
 
