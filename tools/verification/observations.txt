@@ -1,0 +1,287 @@
+biquad/frame=0/lane=0 input=00000000 output=00000000 first=00000000 second=00000000
+biquad/frame=0/lane=1 input=80000000 output=00000000 first=00000000 second=00000000
+biquad/frame=0/lane=2 input=00000001 output=00000001 first=00000000 second=00000000
+biquad/frame=0/lane=3 input=80000001 output=80000001 first=00000000 second=00000000
+biquad/frame=0/lane=4 input=15f79688 output=15f79688 first=00000000 second=00000000
+biquad/frame=0/lane=5 input=15f79689 output=15f79689 first=15f79689 second=00000000
+biquad/frame=0/lane=6 input=95f79689 output=95f79689 first=95f79689 second=00000000
+biquad/frame=0/lane=7 input=3f800000 output=3f800000 first=3f800000 second=00000000
+biquad/frame=1/lane=0 input=3ce18084 output=3ce18084 first=3ce18084 second=00000000
+biquad/frame=1/lane=1 input=bef92d11 output=bef92d11 first=bef92d11 second=00000000
+biquad/frame=1/lane=2 input=bdfbb745 output=bdfbb745 first=bdfbb745 second=00000000
+biquad/frame=1/lane=3 input=3ec019e2 output=3ec019e2 first=3ec019e2 second=00000000
+biquad/frame=1/lane=4 input=3f769964 output=3f769964 first=3f769964 second=00000000
+biquad/frame=1/lane=5 input=bef33b2b output=bef33b2b first=bef33b2b second=00000000
+biquad/frame=1/lane=6 input=3f66ef54 output=3f66ef54 first=3f66ef54 second=00000000
+biquad/frame=1/lane=7 input=bf6a339e output=3dae6310 first=bf6a339e second=00000000
+biquad/frame=2/lane=0 input=3f2ec59d output=3f35d1a1 first=3f2ec59d second=00000000
+biquad/frame=2/lane=1 input=be17ea3f output=bf229118 first=be17ea3f second=00000000
+biquad/frame=2/lane=2 input=bf0e0311 output=bf2d79fa first=bf0e0311 second=00000000
+biquad/frame=2/lane=3 input=3e2b5c48 output=3f0ae403 first=3e2b5c48 second=00000000
+biquad/frame=2/lane=4 input=3f4ce9c4 output=3fe1c194 first=3f4ce9c4 second=00000000
+biquad/frame=2/lane=5 input=bdf7330b output=bf1883f7 first=bdf7330b second=00000000
+biquad/frame=2/lane=6 input=bf54bc1e output=3d9199b0 first=bf54bc1e second=00000000
+biquad/frame=2/lane=7 input=3ede6313 output=bef60429 first=3ede6313 second=00000000
+biquad/frame=3/lane=0 input=3f790a5d output=3f47ad0d first=3f3d94ce second=3e4b010f
+biquad/frame=3/lane=1 input=be922e3a output=be3526b1 first=be39472c second=bd83f0bf
+biquad/frame=3/lane=2 input=bf733b2b output=bf2655c8 first=bf2514ae second=be540959
+biquad/frame=3/lane=3 input=3f028979 output=3e5f9345 first=3e827755 second=3e01d0bc
+biquad/frame=3/lane=4 input=3edd187b output=3f57f7ca first=3f2d4980 second=3ce7f134
+biquad/frame=3/lane=5 input=bf752430 output=be5da7ff first=beafa2e0 second=be85c913
+biquad/frame=3/lane=6 input=3e2e6312 output=bf50600a first=bf0924ad second=3e185610
+biquad/frame=3/lane=7 input=3f6dc37c output=3f06f849 first=3f0e0819 second=3e5c87e4
+biquad/frame=4/lane=0 input=bbe3987b output=3f3d6749 first=3f36fa53 second=bdba1841
+biquad/frame=4/lane=1 input=be9f5162 output=be592440 first=be8cd926 second=bd8b1148
+biquad/frame=4/lane=2 input=3df9a704 output=bf21f5cb first=bf2023d1 second=3de660a0
+biquad/frame=4/lane=3 input=be9d2d81 output=3e657f2a first=3e63978c second=bdf3b14a
+biquad/frame=4/lane=4 input=bd817470 output=3f2bab3f first=3ef85c32 second=bdcba37d
+biquad/frame=4/lane=5 input=bd83635b output=beb2ebc2 first=bf04ccbc second=3cb9dcc8
+biquad/frame=4/lane=6 input=3f40d824 output=beebb7b9 first=bcbb2518 second=3e8ffe22
+biquad/frame=4/lane=7 input=3f74e8b3 output=3f2685c4 first=3f5cae26 second=3e55f5c0
+biquad/frame=5/lane=0 input=3f25ab1c output=3f478b6f first=3f158d98 second=3dce0a92
+biquad/frame=5/lane=1 input=bf6e669c output=bebc8745 first=bf030c6d second=be70d58d
+biquad/frame=5/lane=2 input=3ec5c1a4 output=bf164089 first=be626a20 second=3e3ec65c
+biquad/frame=5/lane=3 input=3f011a75 output=3e8b9ddd first=3e30e655 second=3df2d502
+biquad/frame=5/lane=4 input=3f41b1c5 output=3f0f8cad first=3ee38995 second=3e238790
+biquad/frame=5/lane=5 input=3c8e2736 output=bf045b03 first=beabe786 second=3d89b908
+biquad/frame=5/lane=6 input=bdae2ac0 output=bd0067e6 first=3e781902 second=bcb22ed9
+biquad/frame=5/lane=7 input=bf69fa33 output=3f454854 first=3f10cad3 second=bebbbbf6
+biquad/frame=6/lane=0 input=nan output=00000000 first=00000000 second=00000000
+biquad/frame=6/lane=1 input=7f800000 output=00000000 first=00000000 second=00000000
+biquad/frame=6/lane=2 input=ff800000 output=00000000 first=00000000 second=00000000
+biquad/frame=6/lane=3 input=7f7fffff output=7dcccccc first=7e8a3d70 second=7e9374bc
+biquad/frame=6/lane=4 input=ff7fffff output=fdcccccc first=fe8a3d70 second=fe9374bc
+biquad/frame=6/lane=5 input=00000000 output=beabe786 first=be2bce04 second=3d250739
+biquad/frame=6/lane=6 input=3f000000 output=3e95a61b first=3e90d158 second=3deb5e5a
+biquad/frame=6/lane=7 input=bf000000 output=3f03fe06 first=bdd89484 second=be58f4d0
+biquad/frame=7/lane=0 input=3f5d187b output=3db0e063 first=3e6ec886 second=3e7eb3c1
+biquad/frame=7/lane=1 input=be961c15 output=bcf02cef first=bda21e54 second=bdaced27
+biquad/frame=7/lane=2 input=3f366535 output=3d91ea91 first=3e44fcaa second=3e521e94
+biquad/frame=7/lane=3 input=bc8671ac output=7e8a3d70 first=7ef43957 second=fd04b5dc
+biquad/frame=7/lane=4 input=3f425b89 output=fe8a3d70 first=fef43957 second=7d04b5dc
+biquad/frame=7/lane=5 input=bf54ce0a output=be80769e first=be9a6af2 second=be6088dc
+biquad/frame=7/lane=6 input=3f675e8d output=3ebf1774 first=3f0e93b6 second=3e67c7ff
+biquad/frame=7/lane=7 input=3f1040c2 output=bd4a5b05 first=be08f756 second=3e332c9a
+biquad/frame=8/lane=0 input=3ecf373c output=3e8c1cfc first=3f056fce second=3db56792
+biquad/frame=8/lane=1 input=3f5b50e7 output=3bd55980 first=3dbb5035 second=3e833089
+biquad/frame=8/lane=2 input=3ed90c66 output=3e70658b first=3ee89bb5 second=3dcac350
+biquad/frame=8/lane=3 input=bf06526a output=7ef43957 first=7e9a5e34 second=fd6a747c
+biquad/frame=8/lane=4 input=3e79a704 output=fef43957 first=fe9a5e34 second=7d6a747c
+biquad/frame=8/lane=5 input=3f437f5a output=be66a2f3 first=be65950a second=3e8322fd
+biquad/frame=8/lane=6 input=3c600500 output=3f0eed52 first=3f1eb1bd second=bd80cf29
+biquad/frame=8/lane=7 input=3f1e2a6c output=bd936656 first=3e7e1dec second=3e46a491
+biquad/frame=9/lane=0 input=be017470 output=3f02334b first=3ed6afa8 second=bdcaaa4e
+biquad/frame=9/lane=1 input=3f77dbbd output=3e40cccc first=3f14e80e second=3e8925a3
+biquad/frame=9/lane=2 input=3effa97c output=3f011654 first=3f0d45cb second=3db6dee8
+biquad/frame=9/lane=3 input=3ecb3dfc output=7e9a5e34 first=7e1d805d second=fd143179
+biquad/frame=9/lane=4 input=befc9f71 output=fe9a5e34 first=fe1d805d second=7d143179
+biquad/frame=9/lane=5 input=bf7b79d4 output=bea51616 first=be2a0734 second=be831340
+biquad/frame=9/lane=6 input=3f75a8fb output=3f3742a3 first=3f215026 second=3e4ed3c2
+biquad/frame=9/lane=7 input=3f299c3e output=3ea0fb02 first=3f0bed0b second=3e24e5a7
+biquad/frame=10/lane=0 input=be92ff90 output=be1e9ef0 first=3e068c53 second=bde24f08
+biquad/frame=10/lane=1 input=becebd49 output=be6754ec first=3f18485e second=be2133e0
+biquad/frame=10/lane=2 input=3e0ccb20 output=3f53ab5b first=be9b45ba second=3e76de23
+biquad/frame=10/lane=3 input=3f660410 output=7e1d805d first=fdc03902 second=7d1d805d
+biquad/frame=10/lane=4 input=bf1990c7 output=fe1d805d first=7dc03902 second=fd1d805d
+biquad/frame=10/lane=5 input=bf021b97 output=bf975c7e first=3efc1898 second=bed86a4a
+biquad/frame=10/lane=6 input=bf12a116 output=bf03f206 first=3f3d29f4 second=be8b498e
+biquad/frame=10/lane=7 input=bead3464 output=be051d64 first=3ed35492 second=bdefc316
+biquad/frame=11/lane=0 input=nan output=00000000 first=00000000 second=00000000
+biquad/frame=11/lane=1 input=7f800000 output=00000000 first=00000000 second=00000000
+biquad/frame=11/lane=2 input=ff800000 output=00000000 first=00000000 second=00000000
+biquad/frame=11/lane=3 input=7f7fffff output=00000000 first=00000000 second=00000000
+biquad/frame=11/lane=4 input=ff7fffff output=00000000 first=00000000 second=00000000
+biquad/frame=11/lane=5 input=00000000 output=3efc1898 first=bf1b79c2 second=3dfc1898
+biquad/frame=11/lane=6 input=3f000000 output=3fde94fa first=bf9cb0a8 second=3f0f4a7d
+biquad/frame=11/lane=7 input=bf000000 output=bf1655b7 first=3ece691e second=be8b2adc
+biquad/frame=12/lane=0 input=15f79688 output=16779688 first=96271f36 second=00000000
+biquad/frame=12/lane=1 input=95f79688 output=96779688 first=16271f36 second=00000000
+biquad/frame=12/lane=2 input=00000000 output=00000000 first=00000000 second=00000000
+biquad/frame=12/lane=3 input=80000000 output=00000000 first=00000000 second=00000000
+biquad/frame=12/lane=4 input=3f800000 output=40000000 first=bfaccccd second=3f400000
+biquad/frame=12/lane=5 input=bf800000 output=c0000000 first=3faccccd second=bf400000
+biquad/frame=12/lane=6 input=00800000 output=01000000 first=00000000 second=00000000
+biquad/frame=12/lane=7 input=80800000 output=81000000 first=00000000 second=00000000
+biquad/frame=13/lane=0 input=bf411517 output=bfc11517 first=3f8254a3 second=bf10cfd1
+biquad/frame=13/lane=1 input=bf040f20 output=bf840f20 first=3f32479e second=bec616b0
+biquad/frame=13/lane=2 input=bf1b9a6e output=bf9b9a6e first=3f52107b second=bee967a5
+biquad/frame=13/lane=3 input=bf531492 output=bfd31492 first=3f8e7ab0 second=bf1e4f6e
+biquad/frame=13/lane=4 input=3eaeb147 output=bf2ae853 first=3f4baebd second=bda71f5f
+biquad/frame=13/lane=5 input=3ec88938 output=400888b4 first=bfe47b1c second=3f2199db
+biquad/frame=13/lane=6 input=bf39d230 output=bfb9d230 first=3f7adbc1 second=bf0b5da4
+biquad/frame=13/lane=7 input=bf35388a output=bfb5388a first=3f74a5ee second=bf07ea68
+biquad/frame=14/lane=0 input=3eb5bd17 output=3fdd332e first=bfb69ddd second=3f05513a
+biquad/frame=14/lane=1 input=3f48d11e output=4010fa76 first=bfda8041 second=3f432ebe
+biquad/frame=14/lane=2 input=bf161c15 output=beb44f5e first=3ce57d10 second=be7043c4
+biquad/frame=14/lane=3 input=3dbed585 output=3fa65561 first=bf94afbe second=3eb242b9
+biquad/frame=14/lane=4 input=3d577fe8 output=3f669eba first=bee6e87c second=3e7416b8
+biquad/frame=14/lane=5 input=be88ae19 output=c0146914 first=3fd49c40 second=bf257ed7
+biquad/frame=14/lane=6 input=bd0671ac output=3f6a0d8c first=bf5e180f second=3e61a671
+biquad/frame=14/lane=7 input=beaef562 output=3e8b6118 first=bedb1f98 second=bc8e5128
+biquad/frame=15/lane=0 input=3f108ea7 output=be983cd8 first=3e964149 second=3d88e076
+biquad/frame=15/lane=1 input=3c8fde21 output=bfd60150 first=3fb07e94 second=bed3c1d7
+biquad/frame=15/lane=2 input=3f418deb output=3fc523df first=bfa206e6 second=3f12f56a
+biquad/frame=15/lane=3 input=3f07b3b3 output=bdcfc0b0 first=3d8b9494 second=3ddb773a
+biquad/frame=15/lane=4 input=be450b9b output=bf55fa0c first=3f2ad1fd second=be839e79
+biquad/frame=15/lane=5 input=bd171980 output=3fcb2aa8 first=bf9c1a24 second=3ec671dc
+biquad/frame=15/lane=6 input=be7b43a0 output=bfaddcf0 first=3f607fdb second=becd4564
+biquad/frame=15/lane=7 input=3f79c849 output=3fc30063 first=bf9648b3 second=3f1ff244
+smoothing/frame=0/accepted=true target=80000000 value=80000000
+smoothing/frame=1/accepted=true target=3f800000 value=3e800000
+smoothing/frame=2/accepted=true target=3f800000 value=3ee00000
+smoothing/frame=3/accepted=true target=be800000 value=3e880000
+smoothing/frame=4/accepted=false target=be800000 value=3e0c0000
+smoothing/frame=5/accepted=true target=40000000 value=3f1a4000
+smoothing/frame=6/accepted=true target=00000000 value=3ee76000
+smoothing/frame=7/accepted=true target=80000000 value=3ead8800
+loudness/channels=1/frame=100 count=0 lufs=none
+loudness/channels=1/frame=201 count=0 lufs=none
+loudness/channels=1/frame=302 count=0 lufs=none
+loudness/channels=1/frame=402 count=0 lufs=none
+loudness/channels=1/frame=403 count=1 lufs=c18486ea
+loudness/channels=1/frame=404 count=1 lufs=c18486ea
+loudness/channels=1/frame=504 count=2 lufs=c196a506
+loudness/channels=1/frame=605 count=3 lufs=c16e4fc0
+loudness/channels=1/frame=706 count=4 lufs=c142b132
+loudness/channels=1/frame=707 count=0 lufs=none
+loudness/channels=1/frame=807 count=0 lufs=none
+loudness/channels=1/frame=908 count=0 lufs=none
+loudness/channels=1/frame=1009 count=0 lufs=none
+loudness/channels=1/frame=1109 count=0 lufs=none
+loudness/channels=1/frame=1110 count=1 lufs=c1b892f5
+loudness/channels=1/frame=1111 count=1 lufs=c1b892f5
+loudness/channels=1/frame=1211 count=2 lufs=c15a4030
+loudness/channels=2/frame=100 count=0 lufs=none
+loudness/channels=2/frame=201 count=0 lufs=none
+loudness/channels=2/frame=302 count=0 lufs=none
+loudness/channels=2/frame=402 count=0 lufs=none
+loudness/channels=2/frame=403 count=1 lufs=c158ad19
+loudness/channels=2/frame=404 count=1 lufs=c158ad19
+loudness/channels=2/frame=504 count=2 lufs=c17cad94
+loudness/channels=2/frame=605 count=3 lufs=c13bf1e4
+loudness/channels=2/frame=706 count=4 lufs=c1104b06
+loudness/channels=2/frame=707 count=0 lufs=none
+loudness/channels=2/frame=807 count=0 lufs=none
+loudness/channels=2/frame=908 count=0 lufs=none
+loudness/channels=2/frame=1009 count=0 lufs=none
+loudness/channels=2/frame=1109 count=0 lufs=none
+loudness/channels=2/frame=1110 count=1 lufs=c19fd264
+loudness/channels=2/frame=1111 count=1 lufs=c19fd264
+loudness/channels=2/frame=1211 count=2 lufs=c1297f39
+loudness/channels=4/frame=100 count=0 lufs=none
+loudness/channels=4/frame=201 count=0 lufs=none
+loudness/channels=4/frame=302 count=0 lufs=none
+loudness/channels=4/frame=402 count=0 lufs=none
+loudness/channels=4/frame=403 count=1 lufs=c13d71b6
+loudness/channels=4/frame=404 count=1 lufs=c13d71b6
+loudness/channels=4/frame=504 count=2 lufs=c1617325
+loudness/channels=4/frame=605 count=3 lufs=c11e0dbc
+loudness/channels=4/frame=706 count=4 lufs=c0e41d10
+loudness/channels=4/frame=707 count=0 lufs=none
+loudness/channels=4/frame=807 count=0 lufs=none
+loudness/channels=4/frame=908 count=0 lufs=none
+loudness/channels=4/frame=1009 count=0 lufs=none
+loudness/channels=4/frame=1109 count=0 lufs=none
+loudness/channels=4/frame=1110 count=1 lufs=c191660f
+loudness/channels=4/frame=1111 count=1 lufs=c191660f
+loudness/channels=4/frame=1211 count=2 lufs=c10de525
+loudness/channels=6/frame=100 count=0 lufs=none
+loudness/channels=6/frame=201 count=0 lufs=none
+loudness/channels=6/frame=302 count=0 lufs=none
+loudness/channels=6/frame=402 count=0 lufs=none
+loudness/channels=6/frame=403 count=1 lufs=c1120cf1
+loudness/channels=6/frame=404 count=1 lufs=c1120cf1
+loudness/channels=6/frame=504 count=2 lufs=c135c642
+loudness/channels=6/frame=605 count=3 lufs=c0df9913
+loudness/channels=6/frame=706 count=4 lufs=c0865c4f
+loudness/channels=6/frame=707 count=0 lufs=none
+loudness/channels=6/frame=807 count=0 lufs=none
+loudness/channels=6/frame=908 count=0 lufs=none
+loudness/channels=6/frame=1009 count=0 lufs=none
+loudness/channels=6/frame=1109 count=0 lufs=none
+loudness/channels=6/frame=1110 count=1 lufs=c17a1616
+loudness/channels=6/frame=1111 count=1 lufs=c17a1616
+loudness/channels=6/frame=1211 count=2 lufs=c0cc0c9e
+loudness/channels=8/frame=100 count=0 lufs=none
+loudness/channels=8/frame=201 count=0 lufs=none
+loudness/channels=8/frame=302 count=0 lufs=none
+loudness/channels=8/frame=402 count=0 lufs=none
+loudness/channels=8/frame=403 count=1 lufs=c0fba07c
+loudness/channels=8/frame=404 count=1 lufs=c0fba07c
+loudness/channels=8/frame=504 count=2 lufs=c121441c
+loudness/channels=8/frame=605 count=3 lufs=c0b64799
+loudness/channels=8/frame=706 count=4 lufs=c03a1491
+loudness/channels=8/frame=707 count=0 lufs=none
+loudness/channels=8/frame=807 count=0 lufs=none
+loudness/channels=8/frame=908 count=0 lufs=none
+loudness/channels=8/frame=1009 count=0 lufs=none
+loudness/channels=8/frame=1109 count=0 lufs=none
+loudness/channels=8/frame=1110 count=1 lufs=c167c0a7
+loudness/channels=8/frame=1111 count=1 lufs=c167c0a7
+loudness/channels=8/frame=1211 count=2 lufs=c0a732f6
+loudness/channels=64/frame=100 count=0 lufs=none
+loudness/channels=64/frame=201 count=0 lufs=none
+loudness/channels=64/frame=302 count=0 lufs=none
+loudness/channels=64/frame=402 count=0 lufs=none
+loudness/channels=64/frame=403 count=1 lufs=3fb258a0
+loudness/channels=64/frame=404 count=1 lufs=3fb258a0
+loudness/channels=64/frame=504 count=2 lufs=bf5277b6
+loudness/channels=64/frame=605 count=3 lufs=404eae85
+loudness/channels=64/frame=706 count=4 lufs=40be1094
+loudness/channels=64/frame=707 count=0 lufs=none
+loudness/channels=64/frame=807 count=0 lufs=none
+loudness/channels=64/frame=908 count=0 lufs=none
+loudness/channels=64/frame=1009 count=0 lufs=none
+loudness/channels=64/frame=1109 count=0 lufs=none
+loudness/channels=64/frame=1110 count=1 lufs=c0b90463
+loudness/channels=64/frame=1111 count=1 lufs=c0b90463
+loudness/channels=64/frame=1211 count=2 lufs=406c636e
+reader/rate=0/frame=0 left=bb4cabc8 right=bf37c789
+reader/rate=0/frame=1 left=00000000 right=bf592457
+reader/rate=0/frame=2 left=be00da91 right=bdda1afb
+reader/rate=0/frame=3 left=3dd0baf2 right=3f1ce5ae
+reader/rate=0/frame=4 left=3cc21297 right=bc1bc7e1
+reader/rate=0/frame=5 left=bdbdd07d right=be67b900
+reader/rate=0/frame=6 left=00000000 right=00000000
+reader/rate=1/frame=0 left=bb4cabc8 right=bf37c789
+reader/rate=1/frame=1 left=00000000 right=bf592457
+reader/rate=1/frame=2 left=be00da91 right=bdda1afb
+reader/rate=1/frame=3 left=3dd0baf2 right=3f1ce5ae
+reader/rate=1/frame=4 left=3cc21297 right=bc1bc7e1
+reader/rate=1/frame=5 left=bdbdd07d right=be67b900
+reader/rate=1/frame=6 left=00000000 right=00000000
+reader/rate=2/frame=0 left=bddcaf1e right=bf1fd2e6
+reader/rate=2/frame=1 left=bd95146f right=bf409b13
+reader/rate=2/frame=2 left=be8c1767 right=3e50b870
+reader/rate=2/frame=3 left=3e22ba1f right=3f26089f
+reader/rate=2/frame=4 left=3dfb1045 right=3d014f53
+reader/rate=2/frame=5 left=bda4d377 right=be764caf
+reader/rate=2/frame=6 left=3b65905c right=bd36c088
+reader/rate=3/frame=0 left=3e20bd8f right=bf0f1325
+reader/rate=3/frame=1 left=3e84cd11 right=bf1edfdf
+reader/rate=3/frame=2 left=3e24f692 right=bd31e01f
+reader/rate=3/frame=3 left=3ecf0b13 right=3f17dbbf
+reader/rate=3/frame=4 left=3ef3f39b right=3f04c7fb
+reader/rate=3/frame=5 left=be8654fd right=bf016fee
+reader/rate=3/frame=6 left=be6eac5d right=bec4de7b
+reader/rate=4/frame=0 left=3e2acf50 right=beb35041
+reader/rate=4/frame=1 left=3e1d0d1b right=beafaab0
+reader/rate=4/frame=2 left=3de1afc3 right=bd6f6b90
+reader/rate=4/frame=3 left=3ee2fb45 right=3e654887
+reader/rate=4/frame=4 left=3f00a6a5 right=3e848400
+reader/rate=4/frame=5 left=be0bd0ef right=beb6c66d
+reader/rate=4/frame=6 left=bde33a11 right=beb60361
+reader/rate=5/frame=0 left=3ddcb9c0 right=be3f880b
+reader/rate=5/frame=1 left=3dedf6a5 right=be47200f
+reader/rate=5/frame=2 left=3dfa5972 right=3d38bf87
+reader/rate=5/frame=3 left=3e48f4d8 right=be0d31cc
+reader/rate=5/frame=4 left=3e2f2d75 right=be0c7691
+reader/rate=5/frame=5 left=be416154 right=bd8e1de8
+reader/rate=5/frame=6 left=be2e494e right=bda3fa00
+reader/rate=6/frame=0 left=3e06272f right=bda3fbf5
+reader/rate=6/frame=1 left=3e089f69 right=bda331fd
+reader/rate=6/frame=2 left=3e8275de right=bc6850a1
+reader/rate=6/frame=3 left=3d89ba69 right=3d1c4710
+reader/rate=6/frame=4 left=3d887cc8 right=3d14d8a6
+reader/rate=6/frame=5 left=bdedbfda right=3cddaaa7
+reader/rate=6/frame=6 left=bdeb822b right=3cdc9b5a

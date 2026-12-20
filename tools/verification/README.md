@@ -1,0 +1,68 @@
+# Native DSP verification
+
+From the root, run `python tools/verification/run.py` with Python 3.10+
+and Rust 1.90 or later. Use `--expect aarch64` or `--expect x86_64`
+to require a particular native runner. The [CI matrix](../../.github/workflows/native-dsp.yml)
+runs on Windows and Linux x86-64 and macOS and Linux ARM64, with stable
+and minimum Rust. Use native hardware. The host checks reject a mismatched
+compiler target and Rosetta. They cannot identify every possible emulator.
+
+## What a pass establishes
+
+For each debug and release pair, the runner builds the four locked packages
+as ordinary libraries in temporary directories. A standalone Rust consumer
+compares 287 ordered observations with [one fixture](observations.txt).
+The second build also compares directly with the first. No package contains
+this tool. It adds no Cargo dependency or production dispatch.
+
+- The baseline uses default target settings and the public API.
+- x86-64 requires AVX2 and FMA availability. The second build enables both.
+  The explicit biquad probe uses 256-bit arithmetic and an AVX2 integer
+  shift. It deliberately uses separate multiply and add instructions.
+  No fused execution is claimed.
+- AArch64 has baseline NEON. The second build explicitly computes two
+  four-lane groups using NEON. This compares algorithms on the same ISA.
+- The [test-only assembly](packed.rs) computes output and both next delays
+  for each lane. It also shifts the output bits to remove the sign. The
+  recovery test consumes that result and compares it with the scalar shift.
+  The probe checks all 128 lane results and states against the public
+  filter. It also exercises tail widths one through seven with zero
+  padding, a four-byte input offset and checks on inactive lanes.
+  It reports completed frame and tail counts. Missing or partial
+  execution fails. No alternative backend is claimed for the other crates.
+- These checks exercise the [numerical contract](../../docs/architecture/numerics.md)
+  alongside independent package tests. The [decision](../../docs/adr/0011-execution-checks.md)
+  explains the scope. This is neither a speed test nor a release approval.
+
+## Diagnosing a mismatch
+
+Read the first record, operation, frame or checkpoint, lane and field.
+Finite f32 values, infinities and both zeros use eight hexadecimal digits.
+NaNs use one class. A packed assertion shows input and both values.
+For loudness the first observed mismatch can follow the causal sample.
+Replay [the generator](main.rs) up to that checkpoint and narrow the
+interval before changing any pin. The runner tests the diagnostics by
+changing a zero sign, truncating a trace and omitting execution evidence.
+
+## Provenance and regeneration
+
+The inputs are synthetic. Integer multiplication wraps at 32 bits before
+a signed conversion and power-of-two scaling. The special inputs and all
+operation sequences live in the generator. Biquad fixtures include swaps,
+independent cleanup, zero signs, threshold neighbors, subnormals, overflow,
+nonfinite recovery and reset. Smoothing includes rejected retargeting.
+Loudness covers six layouts, rounded step lengths and reset. Stereo reads
+use seven rates and seven positions including both edges.
+
+The initial observations came from the Windows x86-64 debug consumer at
+library revision `e14907e`, Rust 1.99.1. They capture behavior and cannot
+prove the algorithm independently. Run `python tools/verification/review.py`
+to check the 128 biquad rows against a Python calculation with explicit
+binary32 rounding after each operation. It consumes the pinned input words
+and checks output and delay words without calling Rust. The remaining
+domains retain their independent package tests. To propose a revision, run
+`python tools/verification/run.py --candidate candidate.txt` with an unused
+path outside the repository. This compares all builds with the first run,
+then writes a new file exclusively. Review its diff against the contract,
+independent package fixtures and other native targets. Never select
+different expectations per platform. Ordinary CI cannot refresh pins.

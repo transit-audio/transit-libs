@@ -1,0 +1,27 @@
+name: Native DSP verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-15, ubuntu-24.04-arm]
+        rust: ["1.90.0", stable]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt
+      - run: rustfmt --edition 2024 --check tools/verification/main.rs
+      - run: python tools/verification/review.py
+      - if: matrix.os == 'macos-15' || matrix.os == 'ubuntu-24.04-arm'
+        run: python tools/verification/run.py --expect aarch64
+      - if: matrix.os == 'windows-latest' || matrix.os == 'ubuntu-latest'
+        run: python tools/verification/run.py --expect x86_64

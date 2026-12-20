@@ -14,3 +14,5 @@ public APIs and bit fixtures. Resolve unpublished dependencies through an isolat
 registry or equivalent package source honoring declared versions. Exclude workspace
 patches, local dependency paths and inherited flags. Inspect normal dependencies
 and features. Revisit whenever a violation escapes detection.
+
+[0011](0011-execution-checks.md) adds shared native DSP execution checks.

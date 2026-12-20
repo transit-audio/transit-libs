@@ -15,6 +15,9 @@ with scalar results on hardware, including exceptional lanes, tails and unaligne
 
 ## Evidence before release
 
+Run the [native DSP comparison](../../tools/verification/README.md) to
+localize cross-target differences before reviewing package-specific results.
+
 - Execute shared bit fixtures in debug and release on Windows x86-64 MSVC,
   Linux x86-64 GNU and macOS ARM64. Compile libraries for
   `thumbv7em-none-eabihf` separately. Record execution gaps. Extend qualification
