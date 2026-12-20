@@ -5,6 +5,9 @@ a minimal reproducer, compiler, target and features. Use American English.
 Read the [root instructions and test commands](AGENTS.md) and the instructions
 in each affected directory.
 
+Use the [engineering guidance](docs/architecture/engineering-guidance.md)
+to scope a change, define its contract and plan independent verification.
+
 Keep changes small and independently buildable. Separate moves, behavior changes
 and generated updates. Use explicit commit paths. Name packages `transit-*`,
 keep Rust files within 1,500 lines and handle invalid inputs without panics.

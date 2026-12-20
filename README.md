@@ -53,7 +53,8 @@ Each package starts at 0.1.0 and evolves independently. The initial extraction t
 Rust 1.90 and edition 2024. Publication is pending separate approval.
 
 Read the [numerical contract](docs/architecture/numerics.md), [migration map](docs/migrations/transit-math.md)
-and [contribution guide](CONTRIBUTING.md). See the [release checklist](docs/release-readiness.md)
+and [contribution guide](CONTRIBUTING.md). The [engineering guidance](docs/architecture/engineering-guidance.md)
+explains how to design and qualify a capability. See the [release checklist](docs/release-readiness.md)
 and [extraction review](docs/architecture/extraction-review.md) for follow-up work.
 
 ## License

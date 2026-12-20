@@ -5,6 +5,7 @@ affected READMEs and applicable decisions in order. Children may strengthen rule
 A relaxation needs a superseding ADR at the scope that owns the rule.
 
 - Follow [Contributing](CONTRIBUTING.md) and the [repository decisions](docs/adr/README.md).
+  Consult [engineering guidance](docs/architecture/engineering-guidance.md) as needed.
   Require an independent consumer and a coherent API before adding a package.
   Direct dependencies toward primitives. No application, engine, UI, project model,
   desktop service or sibling checkout may be required.
