@@ -192,6 +192,15 @@
       "tier": 0
     },
     {
+      "id": "transit-time-musical@0.1.0",
+      "name": "transit-time-musical",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-time-timecode@0.1.0",
       "name": "transit-time-timecode",
       "version": "0.1.0",

@@ -33,3 +33,5 @@ checkout. Reproducing the original import requires access to the pinned source.
 
 Reopen for changes to provenance, dependencies or distribution contents.
 This decision does not authorize publication.
+
+[0016](0016-musical-time.md) records independent musical-time development under the shared notices.

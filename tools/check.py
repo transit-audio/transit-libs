@@ -15,6 +15,7 @@ PORTABLE = "transit-math-portable"
 FFT = "transit-math-fft"
 GAIN = "transit-audio-gain"
 READER = "transit-audio-resample"
+MUSICAL = "transit-time-musical"
 TIMECODE = "transit-time-timecode"
 SMOOTHING = "transit-audio-smoothing"
 BIQUAD = "transit-audio-biquad"
@@ -22,9 +23,10 @@ LOUDNESS = "transit-audio-loudness"
 PCM = "transit-audio-pcm"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
-STANDALONE = {PEAK, NOTES, TIMECODE, SMOOTHING, BIQUAD, PCM}
+STANDALONE = {PEAK, NOTES, TIMECODE, MUSICAL, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             NOTES: Path("crates/midi/notes"),
+            MUSICAL: Path("crates/time/musical"),
             TIMECODE: Path("crates/time/timecode"),
             SMOOTHING: Path("crates/audio/smoothing"), BIQUAD: Path("crates/audio/biquad"),
             LOUDNESS: Path("crates/audio/loudness"), PCM: Path("crates/audio/pcm"),
@@ -50,6 +52,8 @@ def rust(code, package, filename):
     # Conservative lexical checks. Review aliases, macros and generated code manually.
     code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", code, flags=re.S)
     code = re.sub(r"\s*(::|\.)\s*", r"\1", code)
+    if package == MUSICAL and filename == "lib.rs":
+        code = code.replace("extern crate alloc;", "", 1).replace("use alloc::vec::Vec;", "", 1)
     if package == PORTABLE and filename in ("f32.rs", "f64.rs"):
         width = filename.removesuffix(".rs")
         suffix = "f" if width == "f32" else ""

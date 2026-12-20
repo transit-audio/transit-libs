@@ -45,6 +45,8 @@ Other candidates at this revision:
 
 ## Musical time
 
+Follow-up: [conversion review](musical-time-review.md) and [decision 0016](../adr/0016-musical-time.md).
+
 The [tempo map](https://github.com/transit-audio/transit/blob/c9959eae958fda25207facde59f2d5506c92405d/crates/time/src/tempo.rs#L245-L290)
 uses 960 ticks per quarter. Its segment accumulator dates to 755f02fc,
 with a fractional interface in 569fae8f. The click (`mix/src/click.rs:81`)

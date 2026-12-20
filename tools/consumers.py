@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
 STANDALONE = {
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
-    "transit-audio-smoothing", "transit-midi-notes", "transit-time-timecode",
+    "transit-audio-smoothing", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
 }
 
 

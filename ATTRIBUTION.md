@@ -39,3 +39,9 @@ are in [math](docs/migrations/source.json) and [reader](docs/migrations/resample
 | [Gain](crates/audio/gain/README.md) | Transit Libraries independently implemented gain and pan conversions, grid tests and benchmarks against the Transit numerical contract. The reference tables come from Transit math. |
 | [FFT](crates/math/fft/README.md) | The transform comes from Transit math. Transit Libraries independently implemented the test input generator to reproduce the pinned sequences. |
 | [Reader](crates/audio/resample/README.md) | Transit introduced the fractional reader in [2ea1244f](https://github.com/transit-audio/transit/commit/2ea1244fdf6b70fe81c86fd1a4716e86715e127b). The package adapts the Transit reader, tests and examples, including subsequent changes to tap evaluation and stereo layouts. |
+
+[Musical time](crates/time/musical/README.md) was developed here from the
+[conversion contract](crates/time/musical/docs/adr/0001-contract.md) and
+[local experiment](tools/tempo-study/probe.rs). The
+[study](docs/architecture/tempo-preparation.md) cites conceptual precedents.
+No DAW or third-party implementation was imported.
