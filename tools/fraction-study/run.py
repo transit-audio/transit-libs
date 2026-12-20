@@ -40,7 +40,9 @@ def adapt():
         core = core.replace(before, after)
     # Store the small signed phase relative to the first eligible grid unit.
     core += """
-            let step = i128::from(code != 0);
+            // The omitted residual can carry across a grid boundary.
+            let step = -(-code).div_euclid(4*i128::from(q));
+            if whole as i128+step > F {return Err(Error::Range)}
             let phase = code - step * 4 * i128::from(q);
             rows.push(Row {p:p as i128, q:q as i64, tick:t, due:whole as i128+step, phase});
         }
@@ -90,7 +92,7 @@ overflow-checks = true
         verify(data)
         digest = sha256(data.read_bytes()).hexdigest()
         print("Determinism SHA-256", digest, flush=True)
-        assert digest == "e3b7038fdd38bffc93c088b4761eaf44a32658fa415c042d8da5f54ccb2b53d9"
+        assert digest == "f21b9ed80a83baf3e7e6e02af1d9d0e961b00b124023cfb1e4e0c8d9035c629b"
 
 
 if __name__ == "__main__":

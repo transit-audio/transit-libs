@@ -1,6 +1,7 @@
 """Independent exact prefixes and compositions. No production row data."""
 from bisect import bisect_right
 from fractions import Fraction as Q
+from math import prod
 from struct import unpack
 
 G = 1 << 70
@@ -42,13 +43,14 @@ def nearest(x):
 def verify(path):
     maps = [(prepare(hz, a), prepare(hz, b)) for hz, a, b in SETS]
     maximum = {}
-    misses = {}
     last = {}
     counts = {}
     with path.open(encoding="ascii") as stream:
         for line in stream:
             idx, op, raw, code, rounded = line.split()
             i, n, c, placement = map(int, (idx, raw, code, rounded))
+            if op == "near":
+                continue  # checked against the constructed anchors by Rust
             x = Q(n, G)
             if op == "p":
                 pulse, = unpack(">d", n.to_bytes(8, "big"))
@@ -75,16 +77,11 @@ def verify(path):
                     prev, value = last[key]
                     assert n >= prev and c >= value and (n != prev or c == value), line
                 last[key] = n, c
-            if placement != nearest(y):
-                assert op == "x", line
-                misses.setdefault(i, []).append((x, y, placement))
+            assert placement == nearest(y), (line, y)
     for op in sorted(maximum):
         print(op, counts[op], "max error", float(maximum[op]))
-    for i, examples in misses.items():
-        print("cross-revision placement disagreements", i, len(examples), examples[:1])
     assert counts["w"] == 96_001 and len(counts) == 6
     assert max(maximum.values()) < Q(1, 256)
-    assert not misses, misses
 
 
 def phase(z):
@@ -93,6 +90,19 @@ def phase(z):
 
 
 def write_pairs(tmp):
+    # Place the exact start less than one filter unit above or below
+    # an integer frame by choosing durations independently modulo primes.
+    primes = [n for n in range(101, 270) if all(n % k for k in range(2, n))]
+    den = prod(primes)
+    assert den > 2**200
+    for side in (1, -1):
+        lengths = [(side*pow(3000*(den//b), -1, b)) % b for b in primes]
+        exact = sum(Q(3000*t, b) for t, b in zip(lengths, primes))
+        anchor = exact - Q(side, den)
+        assert anchor.denominator == 1
+        lines = [str(anchor)] + [f"{b} {t}" for b, t in zip(primes, lengths)]
+        (tmp / f"near{side}").write_text("\n".join(lines), encoding="ascii")
+
     # Reproduce the rejected approach even with an unrounded intermediate.
     # Two independent phase representatives need not cancel at a joint tie.
     start = Q(125, 3)*G

@@ -252,6 +252,27 @@ pub(super) fn run() {
             assert_eq!(split.inverse(f).unwrap().code(), original.inverse(f).unwrap().code());
         }
     }
+    for side in [1, -1] {
+        let data = std::fs::read_to_string(format!("near{side}")).unwrap();
+        let mut words = data.split_whitespace().map(|s| s.parse::<i64>().unwrap());
+        let f = words.next().unwrap();
+        let mut t = 0;
+        let mut events = Vec::new();
+        while let Some(b) = words.next() {
+            events.push(event(t, b as f64));
+            t += words.next().unwrap();
+        }
+        events.push(event(t, 120.));
+        let map = Map::prepare(48_000, &events).unwrap();
+        let integer = PreparedMap::prepare(48_000, &events).unwrap();
+        let due = i128::from(f) * G + i128::from(side > 0);
+        assert_eq!(map.rows.last().unwrap().due, due);
+        assert_eq!(map.at(i128::from(t) * G).unwrap().code(), 2 * i128::from(f) * G + side);
+        assert_eq!(map.inverse(i128::from(f) * G).unwrap().code(), 2 * i128::from(t) * G - side);
+        assert_eq!(integer.frame_at(Tick(t)).unwrap().at_or_after, Frame(f + i64::from(side > 0)));
+        assert_eq!(integer.active_change(Frame(f)).unwrap(), events.len() - 1 - usize::from(side > 0));
+        println!("11 near {side} {t} {f}");
+    }
     capacity();
     replay();
 }
