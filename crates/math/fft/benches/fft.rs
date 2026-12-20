@@ -1,5 +1,5 @@
 //! Speed of the seam's FFT (ADR 0055 slice 2b) against `rustfft` (display code's FFT, which picks SIMD
-//! code at run time): a recorded wall-clock bench, not a CI gate. Each figure is the median of five runs,
+//! code at run time): a recorded wall-clock bench, not a CI gate. Report min, median and MAD of five runs,
 //! in microseconds per transform. `rustfft` has no real transform here, so the real rows show the
 //! seam's real forward and inverse beside `rustfft`'s complex forward of the same size. Each complex
 //! timing includes copying the input back first (the same copy for both FFTs). Run in release:
@@ -14,8 +14,20 @@ use transit_math_fft::{self as fft, Complex, Float};
 
 const RUNS: usize = 5;
 
-/// Median of five runs of `reps` calls, in microseconds per call.
-fn time(reps: usize, mut f: impl FnMut()) -> f64 {
+struct Timing {
+    min: f64,
+    median: f64,
+    mad: f64,
+}
+
+impl std::fmt::Display for Timing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:.3}/{:.3}/{:.3}", self.min, self.median, self.mad)
+    }
+}
+
+fn time(reps: usize, mut f: impl FnMut()) -> Timing {
+    f();
     let mut runs = [0.0f64; RUNS];
     for run in &mut runs {
         let t = Instant::now();
@@ -25,7 +37,10 @@ fn time(reps: usize, mut f: impl FnMut()) -> f64 {
         *run = t.elapsed().as_secs_f64() * 1e6 / reps as f64;
     }
     runs.sort_by(f64::total_cmp);
-    runs[RUNS / 2]
+    let median = runs[RUNS / 2];
+    let mut deviations = runs.map(|t| (t - median).abs());
+    deviations.sort_by(f64::total_cmp);
+    Timing { min: runs[0], median, mad: deviations[RUNS / 2] }
 }
 
 fn bench<T: Float + rustfft::FftNum>(width: &str) {
@@ -33,7 +48,10 @@ fn bench<T: Float + rustfft::FftNum>(width: &str) {
     for n in [256usize, 4096, 65_536, 524_288] {
         let reps = (4_000_000 / n).max(4);
         let mut tw = vec![Complex::<T>::default(); fft::twiddle_len(n)];
-        let tw_us = time(1, || fft::twiddles(&mut tw).unwrap());
+        let tw_us = time(reps, || {
+            fft::twiddles(&mut tw).unwrap();
+            black_box(&tw);
+        });
         let input: Vec<T> = (0..n).map(|i| <T as Float>::from_f64(((i * 7919) % 1000) as f64 / 1000.0 - 0.5)).collect();
         let xc: Vec<Complex<T>> = input.iter().map(|&v| Complex::new(v, T::default())).collect();
         let mut x = xc.clone();
@@ -68,14 +86,14 @@ fn bench<T: Float + rustfft::FftNum>(width: &str) {
             black_box(&rx);
         });
         println!(
-            "{width} n={n:>7}: complex fwd {seam_c:>10.2} inv {seam_ci:>10.2} | real fwd {seam_r:>10.2} inv {seam_ri:>10.2} | rustfft complex fwd {rust_c:>10.2} | seam/rustfft complex {:>5.2}x | twiddle fill {tw_us:>10.2}",
-            seam_c / rust_c
+            "{width} n={n:>7}: complex fwd {seam_c} inv {seam_ci} | real fwd {seam_r} inv {seam_ri} | rustfft complex fwd {rust_c} | median ratio {:.2}x | twiddle fill {tw_us}",
+            seam_c.median / rust_c.median
         );
     }
 }
 
 fn main() {
-    println!("microseconds per transform, median of {RUNS} runs");
+    println!("microseconds per call, minimum/median/MAD of {RUNS} runs after warm-up");
     bench::<f32>("f32");
     bench::<f64>("f64");
 }
