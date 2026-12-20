@@ -14,6 +14,11 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
     let pair = read_pair(id);
 
     let integer = PreparedMap::prepare(hz, events).unwrap();
+    for (tag, map) in [("old", &a), ("new", &revised)] {
+        for row in &map.rows {
+            println!("{id} {tag} {} {} {}", row.tick, row.p, row.q);
+        }
+    }
     let mut ticks: Vec<_> = (-2048..=2048).map(|i| i * G).collect();
     let mut frames = ticks.clone();
     for r in &a.rows {
@@ -59,6 +64,7 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
             assert_eq!(revised.at(t).unwrap().code(), y.code());
         }
         emit(id, "f", t, y);
+        println!("{id} view {t} {} {}", y.code(), y.bits());
     }
     prev = i128::MIN;
     for f in frames {
@@ -78,9 +84,29 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
         }
         emit(id, "i", f, y);
         emit(id, "x", f, transfer(&pair, f).unwrap());
+        let live = a.reanchor(&revised, f).unwrap();
+        println!("{id} live {f} {} {}", live.code(), live.bits());
     }
 }
 fn capacity() {
+    let small: Vec<_> = (0..128).map(|i| event(960 * i, 100. + i as f64 / 73.)).collect();
+    let region = Region::new(ALLOC);
+    let ordinary = Map::prepare(48_000, &small).unwrap();
+    let m = region.change();
+    assert_eq!(m.bytes_allocated - m.bytes_deallocated, 8192);
+    assert_eq!(ordinary.rows.len(), 128);
+    let mut polls = 0;
+    let rejected = Map::until(48_000, &small, || {
+        polls += 1;
+        polls == 10
+    });
+    assert_eq!(rejected.unwrap_err(), Error::Storage);
+    assert_eq!(polls, 10);
+    let now = Instant::now();
+    for _ in 0..1000 {
+        black_box(Map::prepare(48_000, black_box(&small)).unwrap());
+    }
+    eprintln!("128 changes: retained=8192 avg_ns={}", now.elapsed().as_nanos() / 1000);
     let lead = 1_i64 << 34;
     let mut changes = vec![event(0, 93.75)];
     for i in 0..MAX - 1 {
@@ -124,7 +150,7 @@ fn capacity() {
     // Largest possible union, with a near-unit stress ratio exercising the long multiply.
     let stress: Vec<_> =
         (0..2 * MAX - 1).map(|k| Segment { from: k as i128 * G, to: k as i128 * G, p: (1 << 122) - 1, q: (1 << 122) + 1, phase: 0 }).collect();
-    for (op, left) in [("forward", &a), ("inverse", &b), ("pair_stress", &b)] {
+    for (op, left) in [("forward", &a), ("inverse", &b), ("live", &b), ("pair_stress", &b)] {
         let mut batches = [0u128; 101];
         let mut worst = 0;
         let region = Region::new(ALLOC);
@@ -137,17 +163,22 @@ fn capacity() {
                 let start = Instant::now();
                 let out = match op {
                     "forward" => left.at(black_box(i128::from(r.tick) * G + G / 3)),
+                    "live" => left.reanchor(&a, black_box(f)),
                     "inverse" => left.inverse(black_box(f)),
                     _ => transfer(&stress, black_box(2 * k as i128 * G + G / 7)),
                 }
                 .unwrap();
-                black_box((out.code(), out.nearest()));
+                if op == "live" {
+                    black_box(out.bits());
+                } else {
+                    black_box((out.code(), out.nearest()));
+                }
                 worst = worst.max(start.elapsed().as_nanos());
             }
             *time = before.elapsed().as_nanos() / 1024;
         }
         for x in [i128::MAX, i128::MIN] {
-            assert!(left.at(x).is_err() && left.inverse(x).is_err() && transfer(&stress, x).is_err());
+            assert!(left.at(x).is_err() && left.inverse(x).is_err() && transfer(&stress, x).is_err() && left.reanchor(&a, x).is_err());
         }
         let m = region.change();
         assert_eq!((m.allocations, m.deallocations, m.reallocations), (0, 0, 0));
@@ -179,6 +210,14 @@ fn replay() {
             result.as_ref().map(|m| m.work)
         );
         if count == 4999 {
+            // More polls than starts proves we can interrupt exact replay.
+            let mut polls = 0;
+            let cancelled = Map::until(48_000, &v, || {
+                polls += 1;
+                polls > v.len()
+            });
+            assert_eq!(cancelled.unwrap_err(), Error::Storage);
+            assert_eq!(polls, v.len() + 1);
             let m = result.unwrap();
             assert!(m.work > 0);
             assert_eq!(m.at(i128::from(t) * G).unwrap().code(), 2 * i128::from(count) * 16_777_216 * G);
@@ -272,6 +311,13 @@ pub(super) fn run() {
         assert_eq!(integer.frame_at(Tick(t)).unwrap().at_or_after, Frame(f + i64::from(side > 0)));
         assert_eq!(integer.active_change(Frame(f)).unwrap(), events.len() - 1 - usize::from(side > 0));
         println!("11 near {side} {t} {f}");
+    }
+    for sign in [-1, 1] {
+        let tiny = input((sign as f64 * 0.125).to_bits(), false).unwrap();
+        let split = sign * F - tiny;
+        let live = m.reanchor(&m, split).unwrap();
+        assert_eq!(live.code(), 2 * split);
+        assert_eq!(live.bits(), (sign as f64 * ((1_u64 << 40) as f64 - 0.125)).to_bits());
     }
     capacity();
     replay();

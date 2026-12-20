@@ -52,6 +52,26 @@ impl Value {
     fn code(self) -> i128 {
         2 * self.base + i128::from(self.rem != 0)
     }
+    // The smallest nonzero cell midpoint is 2^-71. All nonzero
+    // outputs are normal. Encode nearest-even using only integer bits.
+    fn bits(self) -> u64 {
+        let n = self.code();
+        if n == 0 {
+            return 0;
+        }
+        let a = n.unsigned_abs();
+        let top = a.ilog2();
+        let mantissa = if top <= 52 {
+            a << (52 - top)
+        } else {
+            let shift = top - 52;
+            let m = a >> shift;
+            let tail = a - (m << shift);
+            let half = 1 << (shift - 1);
+            m + u128::from(tail > half || (tail == half && m & 1 == 1))
+        };
+        (u64::from(n < 0) << 63) | ((u64::from(top + 1023 - 71 - 1) << 52) + mantissa as u64)
+    }
     fn nearest(self) -> i128 {
         let n = self.code();
         n.signum() * ((n.abs() + G) / (2 * G))
@@ -109,11 +129,14 @@ struct Segment {
 }
 impl Segment {
     fn project(self, x: i128, limit: i128) -> Res<Value> {
+        self.evaluate(x, limit, (0, false))
+    }
+    fn evaluate(self, x: i128, limit: i128, extra: (i128, bool)) -> Res<Value> {
         let y = x - self.from;
         let (part, r) = mul_div(y.rem_euclid(self.q), self.p, self.q);
-        let n = 4 * r + self.phase;
+        let n = 4 * r + self.phase + extra.0;
         let d = 4 * self.q;
-        Value { base: self.to + y.div_euclid(self.q) * self.p + part + n.div_euclid(d), rem: n.rem_euclid(d) }.bounded(limit)
+        Value { base: self.to + y.div_euclid(self.q) * self.p + part + n.div_euclid(d), rem: n.rem_euclid(d) | i128::from(extra.1) }.bounded(limit)
     }
 }
 fn transfer(pair: &[Segment], f: i128) -> Res<Value> {
@@ -124,18 +147,32 @@ fn transfer(pair: &[Segment], f: i128) -> Res<Value> {
 }
 impl Map {
     fn inverse(&self, x: i128) -> Res<Value> {
+        self.inverse_segment(x)?.project(x, T)
+    }
+    fn inverse_segment(&self, x: i128) -> Res<Segment> {
         if !(-F..=F).contains(&x) {
             return Err(Error::Range);
         }
         let r = &self.rows[self.rows.partition_point(|r| r.due <= x).saturating_sub(1)];
-        Segment { from: r.due, to: i128::from(r.tick) * G, p: i128::from(r.q), q: r.p, phase: -r.phase }.project(x, T)
+        Ok(Segment { from: r.due, to: i128::from(r.tick) * G, p: i128::from(r.q), q: r.p, phase: -r.phase })
     }
     fn at(&self, x: i128) -> Res<Value> {
+        self.forward_segment(x)?.project(x, F)
+    }
+    // Only a fractional result. Never use this for exact placement.
+    fn reanchor(&self, new: &Self, x: i128) -> Res<Value> {
+        let old = self.inverse_segment(x)?;
+        let t = old.project(x, T)?;
+        let target = new.forward_segment(t.base)?;
+        let (part, rem) = mul_div(t.rem, 4 * target.p, 4 * old.q);
+        target.evaluate(t.base, F, (part, rem != 0))
+    }
+    fn forward_segment(&self, x: i128) -> Res<Segment> {
         if !(-T..=T).contains(&x) {
             return Err(Error::Range);
         }
         let r = &self.rows[self.rows.partition_point(|r| i128::from(r.tick) * G <= x).saturating_sub(1)];
-        Segment { from: i128::from(r.tick) * G, to: r.due, p: r.p, q: i128::from(r.q), phase: r.phase }.project(x, F)
+        Ok(Segment { from: i128::from(r.tick) * G, to: r.due, p: r.p, q: i128::from(r.q), phase: r.phase })
     }
 }
 

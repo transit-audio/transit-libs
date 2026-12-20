@@ -2,7 +2,7 @@
 from bisect import bisect_right
 from fractions import Fraction as Q
 from math import prod
-from struct import unpack
+from struct import pack, unpack
 
 G = 1 << 70
 OLD = [(0, 144), (1, 120)]
@@ -40,15 +40,33 @@ def nearest(x):
     return (-1 if x < 0 else 1) * int(abs(x) + Q(1, 2))
 
 
+def offline(rows, x, inverse):
+    # Reconstruct one position using only the retained integer starts and
+    # reduced rates. Exact, linear reference walk, no published pair data.
+    t = s = Q(0)
+    for i, (tick, rate) in enumerate(rows):
+        if i:
+            end = s + (tick-t)*rows[i-1][1]
+            if x < (end if inverse else tick):
+                rate = rows[i-1][1]
+                break
+            t, s = tick, end
+    return t+(x-s)/rate if inverse else s+(x-t)*rate
+
+
 def verify(path):
     maps = [(prepare(hz, a), prepare(hz, b)) for hz, a, b in SETS]
     maximum = {}
     last = {}
+    rows = {}
     counts = {}
     with path.open(encoding="ascii") as stream:
         for line in stream:
             idx, op, raw, code, rounded = line.split()
             i, n, c, placement = map(int, (idx, raw, code, rounded))
+            if op in ("old","new"):
+                rows.setdefault((i,op),[]).append((n,Q(c,placement)))
+                continue
             if op == "near":
                 continue  # checked against the constructed anchors by Rust
             x = Q(n, G)
@@ -61,26 +79,40 @@ def verify(path):
                 y = (1 << 39) + Q(275*(n//2)+125*(n%2), 6)
             else:
                 a, b = maps[i]
-                y = a(x) if op == "f" else a(x, True)
-                if op == "x":
+                y = a(x) if op in ("f","view") else a(x, True)
+                if op in ("x", "live"):
                     y = b(y)
+            if op == "x":
+                tick = offline(rows[i,"old"],x,True)
+                assert offline(rows[i,"new"],tick,False) == y
             delta = abs(Q(c, 2*G) - y)
             maximum[op] = max(maximum.get(op, 0), delta)
             counts[op] = counts.get(op, 0) + 1
-            assert placement == nearest(Q(c, 2*G))
+            if op in ("live","view"):
+                bits = int.from_bytes(pack(">d", float(Q(c, 2*G))), "big")
+                assert placement == bits, line
+                assert delta <= Q(201, 4*G) + Q(1, 2*G)
+                actual = Q(unpack(">d", bits.to_bytes(8, "big"))[0])
+                key = op+"_exit"
+                maximum[key] = max(maximum.get(key, 0), abs(actual-y))
+                counts[key] = counts[op]
+                assert abs(actual-y) <= Q(1, 1 << 14) + Q(51, G)
+            else:
+                assert placement == nearest(Q(c, 2*G))
             if op in ("f", "i", "w", "x", "e"):
                 v = y*G
                 assert c == 2*int(v//1) + (v.denominator != 1), line
-            if op in ("f", "i", "x"):
+            if op in ("f", "i", "x", "live"):
                 key = i, op
                 if key in last:
                     prev, value = last[key]
                     assert n >= prev and c >= value and (n != prev or c == value), line
                 last[key] = n, c
-            assert placement == nearest(y), (line, y)
+            if op not in ("live","view"):
+                assert placement == nearest(y), (line, y)
     for op in sorted(maximum):
         print(op, counts[op], "max error", float(maximum[op]))
-    assert counts["w"] == 96_001 and len(counts) == 6
+    assert counts["w"] == 96_001 and len(counts) == 10
     assert max(maximum.values()) < Q(1, 256)
 
 

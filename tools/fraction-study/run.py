@@ -23,11 +23,20 @@ def adapt():
     # Keep these changes explicit and fail on source drift.
     edits = [
         ("const MAX: usize = 10_001;", ""),
+        ("end: i64, count: usize)", "end: i64, count: usize, stop: &mut impl FnMut()->bool)"),
+        ("for i in self.through..rows.len() {", """for i in self.through..rows.len() {
+            if stop() {return Err(Error::Storage)}"""),
+        ("pub fn prepare(hz: u32, events: &[Change]) -> Result<Self, Error> {", """
+        fn prepare(hz:u32,events:&[Change])->Res<Self>{
+            Self::until(hz,events,||false)
+        }
+        fn until(hz:u32,events:&[Change],mut stop:impl FnMut()->bool)->Res<Self>{"""),
+        ("for ev in events {", "for ev in events {if stop(){return Err(Error::Storage)}"),
         ("through: usize,", "through: usize, work: usize,"),
         ("for (x, y) in &mut self.limbs {", """self.work += self.limbs.len();
             if self.work > WORK {return Err(Error::Storage)}
             for (x, y) in &mut self.limbs {"""),
-        ("exact.advance(&rows, t, events.len())?;", """exact.advance(&rows, t, events.len())?;
+        ("exact.advance(&rows, t, events.len())?;", """exact.advance(&rows, t, events.len(), &mut stop)?;
                 exact.work += exact.limbs.len();
                 if exact.work > WORK {return Err(Error::Storage)}"""),
         ("below 10,001", "below 98,304"),
@@ -92,7 +101,7 @@ overflow-checks = true
         verify(data)
         digest = sha256(data.read_bytes()).hexdigest()
         print("Determinism SHA-256", digest, flush=True)
-        assert digest == "f21b9ed80a83baf3e7e6e02af1d9d0e961b00b124023cfb1e4e0c8d9035c629b"
+        assert digest == "3b5b4663cf1eb837322f4fec0982cff5631aac0bff02764304c93f34b523f950"
 
 
 if __name__ == "__main__":
