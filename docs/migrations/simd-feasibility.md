@@ -83,3 +83,63 @@ groups and automation. Compare delay words at each block boundary,
 exercise exceptional lanes and reset, and run the [numerical checks](../architecture/numerics.md)
 on each target. Keep the [scalar measurements](dsp-qualification.md)
 as a separate baseline.
+
+## Windows and Linux follow-up
+
+The initial timing differences did not predict numerical differences.
+On one Ryzen 9 5900X, a private comparison wrote 3,858,008 bytes per run
+as little-endian 64-bit words, zero-extending f32 bit patterns. All ten
+files matched byte for byte. SHA-256 for this trace was
+`0aab7704f94ecb530e2fa49cde53373321b7d01826366c4ad640afe53377d8c9`.
+This identifies the observation, not a portable reference fixture.
+
+The matrix used Windows x86_64-pc-windows-msvc and WSL
+x86_64-unknown-linux-gnu, Rust 1.90.0 and 1.99.1, debug and release,
+default features. Two more release runs used Rust 1.99.1 with
+`-C target-feature=+avx2,+fma` on each OS. Enabling these features
+does not request fused arithmetic or prove that each instruction was used.
+
+- **Biquad** compared the library and the four-channel trial over 512
+  blocks of 1, 2, 3, 17, 32, 63, 128 and 511 samples, starting at an
+  offset of one. Checked every output and both delay words after each
+  block with coefficient changes, resets, extreme values, signed zero,
+  subnormals, nonfinite inputs and threshold crossings.
+- **Loudness** compared the public results and inspected snapshots of
+  instrumented baseline and candidate accumulators. Checked f64 sums,
+  recent windows, occupied histogram bins, counters and optional reading
+  bits around boundaries and reset at 1,005, 44,100 and 48,000 Hz across
+  1, 2, 3, 4, 6, 8, 16 and 64 channels. Snapshots were sampled, not taken
+  at every frame.
+- **Reader** compared all coefficients and deltas and both output words
+  at 4,096 positions per rate, `i * 1.03125 - 16`, for the five rates
+  above plus 1 and 32. Input was finite, including signed zero and
+  subnormals, with zero extension at both ends.
+
+### Why the loudness recommendation remains conditional
+
+An isolated loop repeated 4,096 finite frames 512 times per batch and
+read the meter outside the timed region. Each implementation received
+the same frames. After warm-up, 11 batches alternated which ran first.
+Rust 1.99.1 release assembly on both targets showed scalar widening and
+squaring in the baseline and packed operations for multiple channels
+in the candidate. Mono stayed scalar. Results below are ns per frame
+on the Windows 5600X with 4% and 12% load samples. The last two columns
+give paired medians on the same 5900X under higher load (54%, 63%, 51%
+before Windows, between runs and after WSL).
+
+| Channels | 5600X baseline min / median / MAD | 5600X candidate min / median / MAD | 5900X Windows | 5900X WSL |
+| --- | --- | --- | --- | --- |
+| 1 | 0.656 / 0.658 / 0.001 | 0.657 / 0.658 / 0.000 | 0.680 → 0.667 | 0.616 → 0.620 |
+| 2 | 0.881 / 0.886 / 0.002 | 0.661 / 0.666 / 0.001 | 0.911 → 0.740 | 0.860 → 0.620 |
+| 4 | 1.756 / 1.762 / 0.002 | 0.882 / 0.884 / 0.001 | 1.958 → 1.135 | 1.713 → 0.820 |
+| 6 | 2.611 / 2.618 / 0.006 | 1.878 / 1.880 / 0.002 | 2.780 → 2.006 | 2.568 → 1.765 |
+| 8 | 3.491 / 3.494 / 0.002 | 1.615 / 1.618 / 0.004 | 4.273 → 2.029 | 3.336 → 1.555 |
+
+The Windows mono regression did not repeat in isolation. Changing loop
+structure on WSL changed the measured cost even for the same frame count.
+The exact cause is unresolved. No result here warrants a separate Windows
+math implementation. Before adopting a change, make shared input traces
+and first-difference reporting runnable in CI, include native ARM64 and
+measure the real consumer's block sizes and reading cadence. Cross-target
+agreement alone cannot detect a common algorithm error. Retain independent
+contract tests and the existing portable math policy.
