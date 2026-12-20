@@ -99,6 +99,10 @@ name = "transit-audio-pcm"
 version = "0.1.0"
 
 [[package]]
+name = "transit-audio-peak"
+version = "0.1.0"
+
+[[package]]
 name = "transit-audio-resample"
 version = "0.1.0"
 dependencies = [
@@ -125,6 +129,10 @@ version = "0.1.0"
 dependencies = [
  "libm",
 ]
+
+[[package]]
+name = "transit-midi-notes"
+version = "0.1.0"
 
 [[package]]
 name = "transit-time-timecode"

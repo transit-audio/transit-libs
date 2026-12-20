@@ -285,6 +285,11 @@ reader/rate=6/frame=3 left=3d89ba69 right=3d1c4710
 reader/rate=6/frame=4 left=3d887cc8 right=3d14d8a6
 reader/rate=6/frame=5 left=bdedbfda right=3cddaaa7
 reader/rate=6/frame=6 left=bdeb822b right=3cdc9b5a
+peak/length=0 peak=00000000
+peak/length=3 peak=00000000
+peak/length=4 peak=00000001
+peak/length=7 peak=3fc00000
+peak/length=8 peak=7f7fffff
 pcm/frame=0 i16=[00, 80] i24=[00, 00, 80] i32=[00, 00, 00, 80]
 pcm/read=0 i16=bf800000 i24=bf800000 i32=bf800000
 pcm/frame=1 i16=[00, c0] i24=[00, 00, c0] i32=[00, 00, 00, c0]

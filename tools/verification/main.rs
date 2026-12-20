@@ -151,6 +151,10 @@ fn main() {
     loudness::<8>();
     loudness::<64>();
     reader();
+    let samples = [f32::NAN, -0.0, f32::NEG_INFINITY, f32::from_bits(0x8000_0001), -1.5, 0.25, f32::INFINITY, f32::MAX];
+    for end in [0, 3, 4, 7, 8] {
+        observation(&format!("peak/length={end}"), &[("peak", transit_audio_peak::sample_peak(&samples[..end]))]);
+    }
     use transit_audio_pcm::*;
     for (index, x) in [-1.0, -0.5, -0.0, 1.0, f32::NAN, f32::from_bits(0x3f7f_ffff)].into_iter().enumerate() {
         let a = encode_i16_le(x);

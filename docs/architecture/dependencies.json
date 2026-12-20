@@ -138,6 +138,15 @@
       "tier": 0
     },
     {
+      "id": "transit-audio-peak@0.1.0",
+      "name": "transit-audio-peak",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-audio-resample@0.1.0",
       "name": "transit-audio-resample",
       "version": "0.1.0",
@@ -167,6 +176,15 @@
     {
       "id": "transit-math-portable@0.1.0",
       "name": "transit-math-portable",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
+      "id": "transit-midi-notes@0.1.0",
+      "name": "transit-midi-notes",
       "version": "0.1.0",
       "workspace": true,
       "features": [],

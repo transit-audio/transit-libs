@@ -20,8 +20,12 @@ SMOOTHING = "transit-audio-smoothing"
 BIQUAD = "transit-audio-biquad"
 LOUDNESS = "transit-audio-loudness"
 PCM = "transit-audio-pcm"
-STANDALONE = {TIMECODE, SMOOTHING, BIQUAD, PCM}
-PACKAGES = {TIMECODE: Path("crates/time/timecode"),
+NOTES = "transit-midi-notes"
+PEAK = "transit-audio-peak"
+STANDALONE = {PEAK, NOTES, TIMECODE, SMOOTHING, BIQUAD, PCM}
+PACKAGES = {PEAK: Path("crates/audio/peak"),
+            NOTES: Path("crates/midi/notes"),
+            TIMECODE: Path("crates/time/timecode"),
             SMOOTHING: Path("crates/audio/smoothing"), BIQUAD: Path("crates/audio/biquad"),
             LOUDNESS: Path("crates/audio/loudness"), PCM: Path("crates/audio/pcm"),
             PORTABLE: Path("crates/math/portable"), FFT: Path("crates/math/fft"),

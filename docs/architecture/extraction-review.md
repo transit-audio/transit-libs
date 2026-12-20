@@ -29,6 +29,12 @@ See the [consumer audit](dsp-review.md) and [qualification results](../migration
 The [PCM and pitch review](pcm-review.md) identifies a shared signed PCM
 contract for two adapters. Keep pitch conversion under investigation.
 
+The [next review](primitive-review.md) qualifies MIDI note text and finite
+sample peak for library testing. Musical-time rounding needs a consumer
+decision before extraction. RMS and true peak remain with their callers.
+The [FFT experiment](../migrations/fft-performance.md) needs cross-target
+qualification before a production change.
+
 After Transit 0.8.0, start with signed PCM in one adapter under
 [ADR 0013](../adr/0013-pinned-adoption.md). Record parity, callback cost
 and removal of the duplicate before moving to another consumer.

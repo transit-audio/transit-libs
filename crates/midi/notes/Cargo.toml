@@ -1,0 +1,12 @@
+[package]
+name = "transit-midi-notes"
+version = "0.1.0"
+description = "Allocation-free MIDI note naming and parsing with explicit middle C"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

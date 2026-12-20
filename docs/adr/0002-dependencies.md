@@ -20,3 +20,5 @@ Reopen before adding an edge or changing a feature that affects resolution.
 [0010](0010-audio-primitives.md) adds smoothing and biquad with no
 dependencies and loudness with a single edge to portable.
 [0012](0012-pcm.md) adds PCM with no dependencies.
+[0014](0014-midi-notes.md) and [0015](0015-sample-peak.md) add independent
+MIDI note text and sample peak packages with no dependencies.

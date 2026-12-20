@@ -16,5 +16,7 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0011 · Shared execution checks](0011-execution-checks.md)
 - [0012 · Signed PCM samples](0012-pcm.md)
 - [0013 · Pinned commits for controlled adoption](0013-pinned-adoption.md)
+- [0014 · MIDI note text](0014-midi-notes.md)
+- [0015 · Finite sample peak](0015-sample-peak.md)
 
-See also [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
+See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

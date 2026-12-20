@@ -6,6 +6,7 @@ The caller chooses level limits. No mixer, device, FFT or project data is requir
 Use [transit-audio-resample](resample/README.md) for fractional frame reads.
 The caller owns the tables, stream position and source boundaries.
 
+- [Finite sample peak](peak/README.md)
 - [Signed little-endian PCM conversion](pcm/README.md)
 - [Single-sample smoothing with caller-supplied decay](smoothing/README.md)
 - [Stateful f32 biquad processing with normalized coefficients](biquad/README.md)

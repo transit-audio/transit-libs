@@ -21,6 +21,11 @@ fixtures were imported. Loudness uses portable math and its libm dependency.
 with new arithmetic tests and no dependencies. The [consumer review](docs/architecture/pcm-review.md)
 identifies the adapter history. No adapter code or stored cpal data ships here.
 
+[MIDI note text](crates/midi/notes/README.md) and [sample peak](crates/audio/peak/README.md)
+were written from documented behavior. The [review](docs/architecture/primitive-review.md)
+records the consumer origins and parity checks. Neither includes application
+source, external dependencies, instrument tables or imported tests.
+
 ## Source history
 
 The [math snapshot](https://github.com/transit-audio/transit/tree/95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math)

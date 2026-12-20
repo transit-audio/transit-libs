@@ -22,6 +22,7 @@ Review new material before changing the expected inventory.
 contract link and project licenses without claiming an application import.
 [0010](0010-audio-primitives.md) applies that rule to three independent audio packages.
 [0012](0012-pcm.md) applies it to PCM.
+[0014](0014-midi-notes.md) and [0015](0015-sample-peak.md) apply it to MIDI note text and sample peak.
 
 ## Consequences and alternatives
 

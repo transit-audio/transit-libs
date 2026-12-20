@@ -5,10 +5,12 @@ members = [
     "crates/math/fft",
     "crates/audio/gain",
     "crates/audio/pcm",
+    "crates/audio/peak",
     "crates/audio/resample",
     "crates/audio/smoothing",
     "crates/audio/biquad",
     "crates/audio/loudness",
+    "crates/midi/notes",
     "crates/time/timecode",
 ]
 

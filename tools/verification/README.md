@@ -9,9 +9,9 @@ compiler target and Rosetta. They cannot identify every possible emulator.
 
 ## What a pass establishes
 
-For each debug and release pair, the runner builds the five locked packages
+For each debug and release pair, the runner builds the six locked packages
 as ordinary libraries in temporary directories. A standalone Rust consumer
-compares 299 ordered observations with [one fixture](observations.txt).
+compares 304 ordered observations with [one fixture](observations.txt).
 The second build also compares directly with the first. No package contains
 this tool. It adds no Cargo dependency or production dispatch.
 
@@ -72,6 +72,10 @@ independent cleanup, zero signs, threshold neighbors, subnormals, overflow,
 nonfinite recovery and reset. Smoothing includes rejected retargeting.
 Loudness covers six layouts, rounded step lengths and reset. Stereo reads
 use seven rates and seven positions including both edges.
+
+The five peak rows use hand-calculated maxima of successive prefixes.
+Empty and nonfinite/zero inputs produce positive zero, then the smallest
+subnormal, 1.5 and the largest finite magnitude win in turn.
 
 The 12 PCM rows are hand-derived from the [sample contract](../../crates/audio/pcm/docs/adr/0001-contract.md).
 Multiply by the full-scale magnitude, truncate, saturate and split into

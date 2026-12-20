@@ -1,0 +1,12 @@
+[package]
+name = "transit-audio-peak"
+version = "0.1.0"
+description = "Exact finite sample peak for linear f32 audio"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
