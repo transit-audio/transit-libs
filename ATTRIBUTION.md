@@ -17,6 +17,10 @@ have independent implementations and separately written tests based on
 [behavioral contracts](docs/adr/0010-audio-primitives.md). No source or
 fixtures were imported. Loudness uses portable math and its libm dependency.
 
+[PCM](crates/audio/pcm/README.md) implements the [sample contract](crates/audio/pcm/docs/adr/0001-contract.md)
+with new arithmetic tests and no dependencies. The [consumer review](docs/architecture/pcm-review.md)
+identifies the adapter history. No adapter code or stored cpal data ships here.
+
 ## Source history
 
 The [math snapshot](https://github.com/transit-audio/transit/tree/95fdb46a67ac44a7da0a510f4e645a7d28f361fd/crates/math)

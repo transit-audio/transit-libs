@@ -151,4 +151,12 @@ fn main() {
     loudness::<8>();
     loudness::<64>();
     reader();
+    use transit_audio_pcm::*;
+    for (index, x) in [-1.0, -0.5, -0.0, 1.0, f32::NAN, f32::from_bits(0x3f7f_ffff)].into_iter().enumerate() {
+        let a = encode_i16_le(x);
+        let b = encode_i24_le(x);
+        let c = encode_i32_le(x);
+        println!("pcm/frame={index} i16={a:02x?} i24={b:02x?} i32={c:02x?}");
+        observation(&format!("pcm/read={index}"), &[("i16", decode_i16_le(a)), ("i24", decode_i24_le(b)), ("i32", decode_i32_le(c))]);
+    }
 }

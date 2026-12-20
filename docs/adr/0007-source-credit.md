@@ -21,6 +21,7 @@ Review new material before changing the expected inventory.
 [0009](0009-timecode.md) adds an independent package. Check its local
 contract link and project licenses without claiming an application import.
 [0010](0010-audio-primitives.md) applies that rule to three independent audio packages.
+[0012](0012-pcm.md) applies it to PCM.
 
 ## Consequences and alternatives
 

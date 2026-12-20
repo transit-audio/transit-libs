@@ -19,10 +19,11 @@ TIMECODE = "transit-time-timecode"
 SMOOTHING = "transit-audio-smoothing"
 BIQUAD = "transit-audio-biquad"
 LOUDNESS = "transit-audio-loudness"
-STANDALONE = {TIMECODE, SMOOTHING, BIQUAD}
+PCM = "transit-audio-pcm"
+STANDALONE = {TIMECODE, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {TIMECODE: Path("crates/time/timecode"),
             SMOOTHING: Path("crates/audio/smoothing"), BIQUAD: Path("crates/audio/biquad"),
-            LOUDNESS: Path("crates/audio/loudness"),
+            LOUDNESS: Path("crates/audio/loudness"), PCM: Path("crates/audio/pcm"),
             PORTABLE: Path("crates/math/portable"), FFT: Path("crates/math/fft"),
             GAIN: Path("crates/audio/gain"), READER: Path("crates/audio/resample")}
 NOTICES = ("NOTICE", "LICENSE-MIT", "LICENSE-APACHE")

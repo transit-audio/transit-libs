@@ -15,21 +15,22 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-smoothing"]
-        n3["transit-math-portable"]
-        n4["transit-time-timecode"]
+        n2["transit-audio-pcm"]
+        n3["transit-audio-smoothing"]
+        n4["transit-math-portable"]
+        n5["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n5["transit-audio-gain"]
-        n6["transit-audio-loudness"]
-        n7["transit-audio-resample"]
-        n8["transit-math-fft"]
+        n6["transit-audio-gain"]
+        n7["transit-audio-loudness"]
+        n8["transit-audio-resample"]
+        n9["transit-math-fft"]
     end
-    n0 --> n3
-    n3 --> n5
-    n3 --> n6
-    n3 --> n7
-    n3 --> n8
+    n0 --> n4
+    n4 --> n6
+    n4 --> n7
+    n4 --> n8
+    n4 --> n9
 ~~~
 
 ## All dependencies
@@ -51,32 +52,33 @@ flowchart LR
     n9["transit-audio-biquad 0.1.0"]
     n10["transit-audio-gain 0.1.0"]
     n11["transit-audio-loudness 0.1.0"]
-    n12["transit-audio-resample 0.1.0"]
-    n13["transit-audio-smoothing 0.1.0"]
-    n14["transit-math-fft 0.1.0"]
-    n15["transit-math-portable 0.1.0"]
-    n16["transit-time-timecode 0.1.0"]
-    n17(["transpose 0.2.3"])
+    n12["transit-audio-pcm 0.1.0"]
+    n13["transit-audio-resample 0.1.0"]
+    n14["transit-audio-smoothing 0.1.0"]
+    n15["transit-math-fft 0.1.0"]
+    n16["transit-math-portable 0.1.0"]
+    n17["transit-time-timecode 0.1.0"]
+    n18(["transpose 0.2.3"])
     n0 -->|build| n4
-    n1 --> n15
+    n1 --> n16
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n17
+    n3 --> n18
     n4 --> n2
     n4 --> n3
     n4 --> n6
     n5 --> n6
-    n6 -.->|dev| n14
-    n7 -.->|dev| n12
-    n7 -.->|dev| n14
+    n6 -.->|dev| n15
+    n7 -.->|dev| n13
+    n7 -.->|dev| n15
     n8 --> n6
-    n8 --> n17
-    n15 --> n10
-    n15 --> n11
-    n15 --> n12
-    n15 --> n14
-    n17 --> n6
+    n8 --> n18
+    n16 --> n10
+    n16 --> n11
+    n16 --> n13
+    n16 --> n15
+    n18 --> n6
 ~~~
 
 ## Reuse the graph

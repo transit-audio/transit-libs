@@ -13,7 +13,7 @@ import credits
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
-STANDALONE = {"transit-time-timecode", "transit-audio-smoothing", "transit-audio-biquad"}
+STANDALONE = {"transit-time-timecode", "transit-audio-smoothing", "transit-audio-biquad", "transit-audio-pcm"}
 
 
 def cargo(directory, *args, output=False):

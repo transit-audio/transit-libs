@@ -13,3 +13,5 @@ and the [original decision](../../../math/docs/adr/0002-gain-and-pan.md).
 defines the separate [smoothing](../../smoothing/docs/adr/0001-contract.md),
 [biquad](../../biquad/docs/adr/0001-contract.md) and
 [loudness](../../loudness/docs/adr/0001-contract.md) contracts.
+
+[PCM conversion](../../pcm/docs/adr/0001-contract.md) covers single signed samples.

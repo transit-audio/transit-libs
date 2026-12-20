@@ -26,6 +26,9 @@ The [reader](../adr/0006-resample.md) and [timecode](../adr/0009-timecode.md)
 are in the workspace alongside the [three audio primitives](../adr/0010-audio-primitives.md).
 See the [consumer audit](dsp-review.md) and [qualification results](../migrations/dsp-qualification.md).
 
+The [PCM and pitch review](pcm-review.md) identifies a shared signed PCM
+contract for two adapters. Keep pitch conversion under investigation.
+
 After Transit 0.8.0, review adoption one consumer at a time. Start with Gain
 and Trim smoothing, retaining their coefficient calculation and block policy.
 Measure the biquad in its actual filter chain before switching. The

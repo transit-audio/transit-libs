@@ -14,5 +14,6 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0009 · Independent timecode conversion](0009-timecode.md)
 - [0010 · Independent audio primitives](0010-audio-primitives.md)
 - [0011 · Shared execution checks](0011-execution-checks.md)
+- [0012 · Signed PCM samples](0012-pcm.md)
 
 See also [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

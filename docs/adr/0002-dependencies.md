@@ -19,3 +19,4 @@ Reopen before adding an edge or changing a feature that affects resolution.
 [0009](0009-timecode.md) adds timecode with no dependencies.
 [0010](0010-audio-primitives.md) adds smoothing and biquad with no
 dependencies and loudness with a single edge to portable.
+[0012](0012-pcm.md) adds PCM with no dependencies.

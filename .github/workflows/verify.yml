@@ -39,6 +39,7 @@ jobs:
       - run: python tools/timecode_vectors.py
       - run: cargo test -p transit-time-timecode --locked
       - run: cargo test -p transit-audio-smoothing -p transit-audio-biquad -p transit-audio-loudness --locked
+      - run: cargo test -p transit-audio-pcm --locked
       - run: python tools/consumers.py
       - if: github.event_name == 'workflow_dispatch'
         run: cargo test --release -p transit-audio-gain --locked --test near_tie -- --ignored --nocapture
