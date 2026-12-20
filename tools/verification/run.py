@@ -83,10 +83,13 @@ def build(directory, host, profile, flags):
         command += ["--cfg", "packed"]
     if profile == "release":
         command += ["-C", "opt-level=3"]
+    # Cargo can put each transitive rlib in its own build directory.
+    # Use the paths from this build, never an assumed target layout.
+    for parent in sorted({path.parent for path in artifacts.values()}):
+        command += ["-L", f"dependency={parent}"]
     for package in PACKAGES:
         name = package.replace("-", "_")
-        path = artifacts[name]
-        command += ["-L", f"dependency={path.parent}/deps", "--extern", f"{name}={path}"]
+        command += ["--extern", f"{name}={artifacts[name]}"]
     run(*command, env=env)
     return exe
 
