@@ -42,7 +42,7 @@ def verify(tmp):
         f'directory = {json.dumps(vendor.as_posix())}\n', encoding="utf8")
     packages = {}
     for manifest in ROOT.glob("crates/*/*/Cargo.toml"):
-        pkg = tomllib.loads(manifest.read_text())["package"]
+        pkg = tomllib.loads(manifest.read_text(encoding="utf8"))["package"]
         name, version = pkg["name"], pkg["version"]
         base = f"{name}-{version}"
         archive = ROOT / "target/package" / (base + ".crate")
@@ -58,7 +58,7 @@ def verify(tmp):
         for f in files:
             if (dest / ("Cargo.toml.orig" if f == "Cargo.toml" else f)).read_bytes() != (manifest.parent / f).read_bytes():
                 raise ValueError(f"archive differs: {name}/{f}")
-        data = tomllib.loads((dest / "Cargo.toml").read_text())
+        data = tomllib.loads((dest / "Cargo.toml").read_text(encoding="utf8"))
         if any("path" in spec for spec in data.get("dependencies", {}).values()):
             raise ValueError(f"path dependency in {name}")
         (dest / ".cargo-checksum.json").write_text(json.dumps({
@@ -78,9 +78,9 @@ def verify(tmp):
         (app / "src").mkdir(parents=True)
         (app / "Cargo.toml").write_text(
             f'[package]\nname = "use-{name}"\nversion = "0.0.0"\nedition = "2024"\n'
-            f'[dependencies]\n{name} = "={version}"\n')
+            f'[dependencies]\n{name} = "={version}"\n', encoding="utf8")
         example = (dest / "README.md").read_text(encoding="utf8").split("~~~rust")[1].split("~~~")[0]
-        (app / "src/main.rs").write_text("fn main() {\n" + example + "}\n")
+        (app / "src/main.rs").write_text("fn main() {\n" + example + "}\n", encoding="utf8")
         graph = json.loads(cargo(app, "metadata", "--format-version", "1", output=True))
         resolved = {p["name"]: p for p in graph["packages"] if p["id"] != graph["resolve"]["root"]}
         expected = {name} if name in STANDALONE else {name, PORTABLE, "libm"}
@@ -109,7 +109,7 @@ fn decades() {
         assert_eq!(transit_audio_gain::db_to_gain(db).to_bits(), bits);
     }
 }
-""")
+""", encoding="utf8")
         else:
             pins = "tables.rs" if name == PORTABLE else "fft_pinned.rs"
             shutil.copy(dest / "tests" / pins, tests)
