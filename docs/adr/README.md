@@ -15,5 +15,6 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0010 · Independent audio primitives](0010-audio-primitives.md)
 - [0011 · Shared execution checks](0011-execution-checks.md)
 - [0012 · Signed PCM samples](0012-pcm.md)
+- [0013 · Pinned commits for controlled adoption](0013-pinned-adoption.md)
 
 See also [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

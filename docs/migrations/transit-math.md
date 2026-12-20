@@ -62,7 +62,8 @@ For each delta record path, classification (documentation, test, compatible
 addition, numerical change, application policy or unresolved), disposition,
 owner and verification. Port relevant fixes separately. Block adoption on
 unresolved changes or missing parity evidence. Check mix, model, dynamics,
-resampling, playback tests and DSP benchmarks against released packages.
+resampling, playback tests and DSP benchmarks against released or
+[pinned](../adr/0013-pinned-adoption.md) packages.
 A temporary Transit-only facade can re-export the modules and retain caller
 policy until old imports disappear. Remove duplicate arithmetic after parity.
 Keep this work independent of Transit 0.8.0.

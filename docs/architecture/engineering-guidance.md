@@ -150,8 +150,9 @@ They do not prove the application correct. Check integration against the actual
 consumer: its state transitions, configuration, scheduling, resource limits and
 interactions with other components. Migrate one consumer at a time, retaining
 the old path until adoption evidence supports replacement. Only released
-dependencies may replace the original application implementation, as specified
-in the extraction decision.
+dependencies, or commits pinned under the
+[adoption decision](../adr/0013-pinned-adoption.md), may replace the original
+application implementation, as specified in the extraction decision.
 
 A package is ready for consideration only when its purpose, ownership,
 dependencies, contract, implementation, tests, numerical and performance

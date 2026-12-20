@@ -20,5 +20,6 @@ Use the [baseline and API map](migrations/transit-math.md) and
 - [x] Remove the temporary capture after numerical parity and recheck the archives.
   Preserve the [baseline in Git history](migrations/transit-math.md).
 - [x] [Compare the capture with Transit main on 2026-12-15](migrations/2026-12-15.md).
-- [ ] Repeat the comparison at cutover and verify downstream parity against released packages.
+- [ ] Repeat the comparison at cutover and verify downstream parity against released or
+  [pinned](adr/0013-pinned-adoption.md) packages.
   Publication and adoption remain separate decisions.
