@@ -21,8 +21,9 @@ complete downstream process (dependency and license checks, parity against
 the original, callback cost, deletion of the duplicate) before migrating
 another consumer. Record the outcome in the package review.
 
-Alternatives were waiting for publication, a path dependency (forbidden by
-[0002](0002-dependencies.md) and unreproducible) and copying sources into
-the consumer (duplicate implementations). This decision does not authorize
+Alternatives were waiting for publication, relying on a local checkout
+whose contents can change, and copying sources into the consumer.
+The last option duplicates implementations. Internal development paths
+remain governed by [0002](0002-dependencies.md). This decision does not authorize
 publication. Reopen when publication is approved, then move consumers to
 registry versions, or if a pinned commit cannot be reproduced.

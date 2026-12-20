@@ -29,8 +29,11 @@ See the [consumer audit](dsp-review.md) and [qualification results](../migration
 The [PCM and pitch review](pcm-review.md) identifies a shared signed PCM
 contract for two adapters. Keep pitch conversion under investigation.
 
-After Transit 0.8.0, review adoption one consumer at a time. Start with Gain
-and Trim smoothing, retaining their coefficient calculation and block policy.
+After Transit 0.8.0, start with signed PCM in one adapter under
+[ADR 0013](../adr/0013-pinned-adoption.md). Record parity, callback cost
+and removal of the duplicate before moving to another consumer.
+For later Gain and Trim smoothing trials, retain each caller's coefficient
+calculation and block policy.
 Measure the biquad in its actual filter chain before switching. The
 [SIMD study](../migrations/simd-feasibility.md) led to
 [planar filtering and channel energy measurements](../migrations/channel-processing.md).
