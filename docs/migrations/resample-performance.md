@@ -331,3 +331,38 @@ sharing the formula was 3.2% at 8× on Windows pairs. WSL showed 0.8%
 there. In the separate consumer some small differences changed direction
 and WSL pairs at 8× rose from 280.5 to 294.0 ns. No broad slowdown was
 observed. These measurements cannot establish identical timing.
+
+## Four consecutive stereo outputs · 2026-12-21
+
+Keep the current reader. Run `python tools/verification/positions.py`
+with default features. The [study](../../tools/verification/README.md)
+checks bits at measured positions, source edges, short groups, odd tails
+and a rate switch. It rotates four paths over twelve trials on resident
+planar stereo. Times include mapping, tap selection, interpolation,
+gathers and stores. They exclude disk access, looping and mixing.
+
+Compare the lower of the two grouped medians (inline and outlined) to
+the lower of the two existing medians (two mono reads and one stereo
+read). On a Ryzen 9 5900X no grouped median won across 120 combinations
+of five rates, six block lengths, Windows and WSL2, and Rust 1.90.0 and
+1.99.1. CPU busy during these runs was 4.7–8.7%.
+
+On [native Linux ARM64](https://github.com/transit-audio/transit-libs/actions/runs/50827985348)
+both Rust 1.90.0 and 1.100.1 favored grouping at 1.088 and 3.7 for
+blocks of 4, 7, 16, 32, 128 and 512 frames. Neither favored grouping
+at the other three rates. This compares medians without a significance
+threshold. The table shows minimum / median / MAD in ns per stereo frame
+on Neoverse-N2, Rust 1.100.1, block length 128, 25.3% CPU busy.
+
+| Rate | Existing stereo | Four outputs inline |
+| ---: | ---: | ---: |
+| 0.919 | 73.33 / 73.67 / 0.27 | 106.03 / 106.36 / 0.22 |
+| 1.088 | 127.47 / 127.71 / 0.22 | 122.74 / 123.18 / 0.20 |
+| 2 | 119.83 / 120.14 / 0.29 | 192.06 / 192.60 / 0.20 |
+| 3.7 | 380.28 / 380.74 / 0.27 | 370.67 / 371.68 / 0.59 |
+| 8 | 416.54 / 420.33 / 1.23 | 730.37 / 730.80 / 0.20 |
+
+The exact strides lose the existing table shortcut. The debugger found
+no matching four-lane f32 multiply in the outlined ARM64 function on
+either compiler. The small fractional-rate wins do not establish SIMD
+execution or justify a block-size dispatch rule.

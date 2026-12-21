@@ -1,9 +1,8 @@
 # FFT cost and four-butterfly experiment
 
-**Keep the current FFT.** The first candidate worth repeating groups
-independent butterflies within a stage. It helped at 4,096 points on
-one host. The largest transforms showed less benefit and more variation.
-The package's transform sizes, arithmetic and production code are unchanged.
+**Keep the current FFT.** Grouping four butterflies helped some forward
+transforms but regressed other sizes and directions. The first experiment
+below measures one host. The final section compares ten builds.
 
 ## Reproduce the baseline
 
@@ -85,8 +84,42 @@ Compare adjacent columns within each build. Treat these as exploratory.
 | AVX2 | f32 | 524,288 | 11158.875 / 11681.225 / 518.800 | 10656.050 / 11476.225 / 454.150 |
 | AVX2 | f64 | 4,096 | 60.420 / 61.094 / 0.147 | 52.430 / 52.758 / 0.213 |
 
-Before adoption, repeat under low load on Windows, Linux and native
-ARM64 with both compilers. Measure real and complex transforms in both
-directions, including larger reused tables and the consumer's actual
-sizes. Require unchanged pins, memory behavior and bounds. Keep the
-scalar path available for comparison.
+## Cross-build results · 2026-12-21
+
+Run `python tools/verification/fft.py --qualify` and repeat with
+`--avx2` on supported x86-64 hardware. The [runner](../../tools/verification/README.md)
+compares output bits before timing and reports minimum, median and MAD
+over seven alternating pairs. Complex timing includes input restoration.
+Preparation and allocations are outside the timed loop.
+
+The [study record](https://github.com/transit-audio/transit-libs/issues/5)
+includes host load and per-build results. Eight Ryzen 5 5600X builds cover
+Windows and WSL2, Rust 1.90.0 and 1.99.1, default and AVX2 flags. Two
+[native Linux ARM64 builds](https://github.com/transit-audio/transit-libs/actions/runs/50825900892)
+use default flags with 1.90.0 and 1.100.1. All ten passed 264 bit comparisons
+each. Match rows by precision, length, table capacity and operation.
+Of 264 distinct rows, 100 had a lower paired median in all ten builds.
+This count applies no significance threshold.
+
+For f32 complex transforms with exact-size tables, take the minimum and
+maximum across builds of each reported median grouped/original ratio.
+Below 1 favors grouping.
+
+| Length | Forward range | Faster builds | Inverse range | Faster builds |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | 0.753–0.996 | 10/10 | 0.684–1.125 | 9/10 |
+| 8,192 | 0.773–0.989 | 10/10 | 0.720–1.124 | 9/10 |
+| 16,384 | 0.842–1.104 | 7/10 | 0.827–1.119 | 6/10 |
+
+At 16,384 the Windows forward ratio reached 1.104 with Rust 1.90.0
+and AVX2 and 1.072 with 1.99.1 and default flags. Transit e55aa592 uses
+8,192 and 16,384 in `crates/dsp/src/pitch_detect.rs` and 16,384 in
+`crates/dsp/src/plugins/resonator_preview.rs`. These consumers use
+rustfft. The table compares two Transit Libraries kernels only.
+
+[Execution traces](https://github.com/transit-audio/transit-libs/actions/runs/50827985348)
+on Neoverse-N2 reached packed multiplies in both directions and precisions
+on 1.90.0. On 1.100.1 the forward probe found no matching instruction and
+the inverse hits were in the final scale loop. Those hits cannot establish
+a SIMD speedup in the butterflies. Require an end-to-end comparison against
+the actual caller before reconsidering production grouping.

@@ -20,36 +20,28 @@ requirement to `^0.1.0`. Before the first independent version bump, update
 [the check](../../tools/check.py) and exercise a mixed-version consumer.
 For example, a gain patch must leave the FFT version alone.
 
-## Current priorities · 2026-12-20
+## Qualification and follow-up · 2026-12-21
 
-The [reader](../adr/0006-resample.md) and [timecode](../adr/0009-timecode.md)
-are in the workspace alongside the [three audio primitives](../adr/0010-audio-primitives.md).
-See the [consumer audit](dsp-review.md) and [qualification results](../migrations/dsp-qualification.md).
+Use the [workspace inventory](../../README.md) for available packages.
+The original candidate order below records the initial rationale.
+Before switching a caller, follow [pinned adoption](../adr/0013-pinned-adoption.md)
+and record parity, callback cost and removal of the duplicate.
 
-The [PCM and pitch review](pcm-review.md) identifies a shared signed PCM
-contract for two adapters. Keep pitch conversion under investigation.
+| Area | Evidence and remaining work |
+| --- | --- |
+| Musical time | [Prepared conversions](../adr/0016-musical-time.md) and [fractional placement](fractional-production.md) are implemented. Require the downstream block-boundary and pedal-restore replays from the [consumer review](musical-time-review.md). |
+| Signed PCM | [Packed conversion measurements](../migrations/pcm-performance.md) separate capture gains from the adapter change needed for render. Verify both paths in the caller. |
+| Loudness | [Channel processing](../migrations/channel-processing.md) and [meter placement](../migrations/loudness-placement.md) explain the six-channel measurements. Follow the [cache and reset rules](../../crates/audio/loudness/README.md) and measure the complete filter chain. |
+| FFT | [Grouped butterflies](../migrations/fft-performance.md) regress on some builds. Require an end-to-end consumer result before changing production. Keep [pitch extraction](pcm-review.md) deferred pending application compatibility. |
+| Resampling | [Consecutive output measurements](../migrations/resample-performance.md) favor different paths by rate and host. Keep the existing interfaces. |
 
-The [next review](primitive-review.md) qualifies MIDI note text and finite
-sample peak for library testing. Musical-time rounding needs a consumer
-decision before extraction. RMS and true peak remain with their callers.
-The [FFT experiment](../migrations/fft-performance.md) needs cross-target
-qualification before a production change.
-
-After Transit 0.8.0, start with signed PCM in one adapter under
-[ADR 0013](../adr/0013-pinned-adoption.md). Record parity, callback cost
-and removal of the duplicate before moving to another consumer.
-For later Gain and Trim smoothing trials, retain each caller's coefficient
-calculation and block policy.
-Measure the biquad in its actual filter chain before switching. The
-[SIMD study](../migrations/simd-feasibility.md) led to
-[planar filtering and channel energy measurements](../migrations/channel-processing.md).
-For loudness,
-check the K-weighting boundary, channel weights and missing-reading policy
-in both monitoring and bounce.
-
-Defer the three-way crossover until a second matching consumer appears.
-Keep complete processors and the state-record test codec with Transit.
-Application migration and package publication remain separate decisions.
+For smoothing, retain each caller's coefficient calculation and block policy.
+Measure biquad in its actual filter chain. Keep RMS, true peak, complete
+processors and the state-record test codec with their callers. Defer the
+three-way crossover until a second matching consumer appears.
+See the [primitive review](primitive-review.md) for MIDI note text and
+sample peak, and the [release checklist](../release-readiness.md) for
+publication gates.
 
 ## Original candidate order
 

@@ -1,7 +1,10 @@
 # First release checklist
 
-**Pending approval.** All eight packages are at 0.1.0. Use a separate
+**Publication is on hold.** Check the [workspace inventory](../README.md)
+and record the candidate version from each package manifest. Use a separate
 release record per package under [ADR 0003](adr/0003-releases.md).
+[Adoption at a pinned commit](adr/0013-pinned-adoption.md) is a separate
+decision and supplies no registry verification.
 
 ## Provenance hold
 
@@ -9,13 +12,12 @@ Publication is on hold for every package. Review the [source record](../ATTRIBUT
 and [archive checks](adr/0007-source-credit.md) before seeking approval.
 Prior verification does not qualify modified packages.
 
-[Timecode](adr/0009-timecode.md) is an independent implementation. Verify
-its exact integer boundaries and isolated consumer separately before release.
-Its dependency graph does not require portable to ship first. Caller adoption
-and stored offset migration remain outside Transit 0.8.0.
-
-Smoothing and biquad can be verified and released independently. See
-[0010](adr/0010-audio-primitives.md) for boundaries and qualification.
+Check the [production dependency graph](architecture/dependencies.md)
+on the candidate revision. Packages without production dependencies can
+qualify independently. FFT, gain, resample and loudness need a verified
+portable release before registry adoption. Verify musical time with its
+[caller resource policy](adr/0019-explicit-policy.md) and include allocation
+requirements in consumer checks.
 
 ## Original three packages as of 2026-12-15
 
