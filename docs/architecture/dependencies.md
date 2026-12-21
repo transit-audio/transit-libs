@@ -43,7 +43,7 @@ a build label.
 
 ~~~mermaid
 flowchart LR
-    n0(["autocfg 1.5.1"])
+    n0(["autocfg 1.5.2"])
     n1(["libm 0.2.16"])
     n2(["num-complex 0.4.6"])
     n3(["num-integer 0.1.47"])

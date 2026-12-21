@@ -1,9 +1,9 @@
 {
   "nodes": [
     {
-      "id": "autocfg@1.5.1",
+      "id": "autocfg@1.5.2",
       "name": "autocfg",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "workspace": false,
       "features": [],
       "production": false,
@@ -221,7 +221,7 @@
   ],
   "links": [
     {
-      "source": "autocfg@1.5.1",
+      "source": "autocfg@1.5.2",
       "target": "num-traits@0.2.19",
       "kind": "build",
       "platform": null
