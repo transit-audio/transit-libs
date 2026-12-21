@@ -143,7 +143,10 @@ rotate order over twelve trials after warm-up. Units are ns per stereo
 frame, reported as minimum / median / MAD. The harness excludes disk
 cache management, loop wrapping, fades and mixing.
 
-Manual native verification runs both experiments. On Linux with GNU
+Manual native verification runs both experiments. Linux jobs install
+missing GNU binutils and GDB from the runner's Ubuntu repositories after
+timing. These GPL tools inspect development binaries only. No package
+links or distributes them. For a local Linux run with GNU
 binutils and GDB, run `python tools/verification/positions.py --save pos`
 and `python tools/verification/fft.py --save transform` followed by
 `python tools/verification/trace_studies.py pos/positions transform/fft`.
