@@ -31,3 +31,5 @@ pass. Reopen for rate sources, precision, bounds, allocation or fractional
 queries. No registry release.
 
 Extended by [0017](0017-fractional-time.md) for fractional positions and off-thread retiming.
+
+[Caller budgets](0018-resource-policy.md) supersede the count, work and scratch limits.

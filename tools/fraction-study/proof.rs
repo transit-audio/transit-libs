@@ -1,7 +1,8 @@
 extern crate std;
 use self::std::{alloc::System, eprintln, format, hint::black_box, println, time::Instant, vec, vec::Vec};
 use super::*;
-use crate::{Change, MAX, Row, Tempo};
+use crate::{Change, Resources, Row, Tempo};
+const MAX: usize = 98_304;
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 #[global_allocator]
 static ALLOC: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
@@ -171,7 +172,7 @@ fn capacity() {
     let b = build(48_000, &second).unwrap();
     assert_eq!(size_of::<Row>(), 64);
     changes.push(event(lead + MAX as i64, 120.));
-    assert_eq!(build(48_000, &changes).unwrap_err(), Failure::Map(Error::Count));
+    assert!(build(48_000, &changes).is_ok());
     changes.pop();
     let mut prep = vec![];
     for _ in 0..9 {
@@ -234,7 +235,7 @@ fn replay() {
         v.push(event(t, 120.));
         let start = Instant::now();
         let region = Region::new(ALLOC);
-        let result = build(48_000, &v);
+        let result = PreparedMap::prepare_with(48_000, &v, &mut Resources { visits: Some(331_380_000), ..Resources::default() }, || false);
         let mem = region.change();
         eprintln!(
             "replay rows={} peak={} elapsed_ms={} failure={:?}",
@@ -248,10 +249,10 @@ fn replay() {
             let mut polls = 0;
             let cancelled = PreparedMap::prepare_extended(48_000, &v, || {
                 polls += 1;
-                polls > v.len()
+                polls > v.len() + 1
             });
             assert_eq!(cancelled.unwrap_err(), Failure::Cancelled);
-            assert_eq!(polls, v.len() + 1);
+            assert_eq!(polls, v.len() + 2);
             let m = result.unwrap();
             assert_eq!(mem.allocations, 2);
             assert_eq!(m.at(i128::from(t) * G).unwrap().code(), 2 * i128::from(count) * 16_777_216 * G);
@@ -408,7 +409,7 @@ fn native_edits() {
         let x = Frame(40 * n);
         let start = Instant::now();
         let mem = Region::new(ALLOC);
-        let result = left.place_in(&right, x, || false);
+        let result = left.place_in_with(&right, x, &mut Resources { visits: Some(1 << 20), ..Resources::default() }, || false);
         let usage = mem.change();
         eprintln!("placement n={n} elapsed_us={} peak={} result={result:?}", start.elapsed().as_micros(), usage.bytes_allocated);
         assert_eq!(usage.bytes_allocated, usage.bytes_deallocated);
@@ -417,7 +418,10 @@ fn native_edits() {
             assert_eq!(result, Err(Failure::WorkLimit));
             let begin = Instant::now();
             let region = Region::new(ALLOC);
-            assert_eq!(Retime::prepare(&left, &right, || false).unwrap_err(), Failure::WorkLimit);
+            assert_eq!(
+                Retime::prepare_with(&left, &right, &mut Resources { visits: Some(1 << 24), ..Resources::default() }, || false).unwrap_err(),
+                Failure::WorkLimit
+            );
             let mem = region.change();
             assert_eq!(mem.bytes_allocated, mem.bytes_deallocated);
             eprintln!("bulk work limit n={n} elapsed_us={} peak={}", begin.elapsed().as_micros(), mem.bytes_allocated);

@@ -15,3 +15,5 @@ Integer adoption can continue at the prior pin. Adopt new capabilities
 separately after verifying native arithmetic, read allocations, resource
 failure and the downstream consumers. Reopen for changes to precision,
 limits, scratch, cancellation or supported source representations.
+
+[Caller budgets](0018-resource-policy.md) supersede the count, work and scratch limits.

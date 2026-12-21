@@ -43,3 +43,5 @@ split-invariance, range, collision and native allocation tests. Reopen
 for any change to the bounds, preparation, rate sources or projections.
 
 [0002](0002-fractional.md) supersedes the internal intercept representation and adds opt-in extended preparation. Original integer projections and preparation limits are unchanged.
+
+[Caller budgets](0003-resources.md) supersede the count, work and scratch limits.

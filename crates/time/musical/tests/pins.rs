@@ -111,7 +111,7 @@ fn rejects_invalid_maps_and_out_of_domain_results() {
         assert_eq!(err(48_000, &[at(0, b)]), Error::Tempo);
     }
     assert_eq!(err(8000, &[]), Error::Count);
-    assert_eq!(err(8000, &vec![zero; 10_002]), Error::Count);
+    assert_eq!(err(8000, &vec![zero; 10_002]), Error::Order);
     assert_eq!(err(8000, &[zero, zero]), Error::Order);
     assert_eq!(err(8000, &[at(1, zero.tempo)]), Error::Order);
     assert_eq!(err(768_000, &[zero, at(1 << 41, zero.tempo)]), Error::Range);
@@ -228,6 +228,18 @@ fn reversed_prefixes_cancel_at_exact_half() {
         Err(Failure::Cancelled)
     );
     assert_eq!(Retime::prepare(&m, &n, || true).unwrap_err(), Failure::Cancelled);
+    use transit_time_musical::{Estimate, Resources};
+    let mut r = Resources::default();
+    let expected = Estimate::placement(a.len(), b.len()).unwrap().scratch;
+    assert_eq!(m.place_in_with(&n, Frame(3000), &mut r, || false), Ok(Frame(2988)));
+    assert_eq!(r.usage.peak_bytes, expected);
+    assert!(r.usage.limbs > 0);
+    r.visits = Some(r.usage.rows + r.usage.limbs - 1);
+    assert_eq!(m.place_in_with(&n, Frame(3000), &mut r, || false), Err(Failure::WorkLimit));
+    r.visits = None;
+    r.bytes = Some(expected - 1);
+    assert_eq!(m.place_in_with(&n, Frame(3000), &mut r, || false), Err(Failure::ByteLimit));
+    assert_eq!(r.usage.peak_bytes, 0);
     assert_eq!(m.place_in(&n, Frame(3000), || false), Ok(Frame(2988)));
     assert_eq!(Retime::prepare(&m, &n, || false).unwrap().place(Frame(3000)), Ok(Frame(2988)));
 }
@@ -244,4 +256,52 @@ fn signed_wide_joint_offsets() {
         assert_eq!(a.place_in(&b, Frame(x), || false), Ok(Frame(want)));
         assert_eq!(Retime::prepare(&a, &b, || false).unwrap().place(Frame(x)), Ok(Frame(want)));
     }
+}
+
+#[test]
+fn caller_budgets_and_long_midi_map() {
+    use transit_time_musical::{Estimate, Failure, Resources, Usage};
+    let events: Vec<_> = (0..260_000).map(|i| at(i * 240, Micros(400_000 + (i * 97 % 200_001) as u32))).collect();
+    let estimate = Estimate::map(&events).unwrap();
+    assert_eq!(estimate.scratch, 0);
+    let mut cost = Resources { bytes: Some(estimate.rows), visits: Some(260_000), ..Resources::default() };
+    let map = PreparedMap::prepare_with(48_000, &events, &mut cost, || false).unwrap();
+    assert_eq!(cost.usage, Usage { rows: 260_000, limbs: 0, peak_bytes: estimate.rows });
+    let sum: i64 = (0..260_000).map(|i| 400_000 + i * 97 % 200_001).sum();
+    // Each 240-tick span lasts 3*us/250 frames at 48 kHz.
+    let end = map.frame_at(Tick(260_000 * 240)).unwrap();
+    assert_eq!(end.nearest, Frame((3 * sum + 125) / 250));
+    assert_eq!(end.at_or_after, Frame((3 * sum + 249) / 250));
+    assert_eq!(map.active_change(end.at_or_after), Ok(259_999));
+    cost.bytes = Some(estimate.rows - 1);
+    assert_eq!(PreparedMap::prepare_with(48_000, &events, &mut cost, || false).unwrap_err(), Failure::ByteLimit);
+    assert_eq!(cost.usage, Usage::default());
+    cost.bytes = None;
+    cost.visits = Some(3);
+    assert_eq!(PreparedMap::prepare_with(48_000, &events, &mut cost, || false).unwrap_err(), Failure::WorkLimit);
+    assert_eq!(cost.usage.rows, 3);
+    assert_eq!(cost.usage.peak_bytes, estimate.rows);
+    assert_eq!(PreparedMap::prepare_with(48_000, &events, &mut cost, || true).unwrap_err(), Failure::Cancelled);
+    assert_eq!(cost.usage, Usage::default());
+    assert_eq!(Estimate::retime(usize::MAX, 1), Err(Error::Storage));
+    assert_eq!(Estimate::placement(0, 1), Err(Error::Count));
+}
+
+#[test]
+fn bulk_allowances_match_reservations() {
+    use transit_time_musical::{Estimate, Failure, Resources, Retime, Usage};
+    let a = fixed(Hundredths(12000));
+    let b = fixed(Hundredths(24000));
+    let table = Estimate::retime(1, 1).unwrap().rows;
+    let mut r = Resources { bytes: Some(table), visits: Some(1), ..Resources::default() };
+    let batch = Retime::prepare_with(&a, &b, &mut r, || false).unwrap();
+    assert_eq!(r.usage, Usage { peak_bytes: table, rows: 1, limbs: 0 });
+    assert_eq!(batch.place(Frame(-5)), Ok(Frame(-3)));
+    r.visits = Some(0);
+    assert_eq!(Retime::prepare_with(&a, &b, &mut r, || false).unwrap_err(), Failure::WorkLimit);
+    r.bytes = Some(0);
+    assert_eq!(Retime::prepare_with(&a, &b, &mut r, || false).unwrap_err(), Failure::ByteLimit);
+    assert_eq!(r.usage, Usage::default());
+    assert_eq!(a.place_in_with(&b, Frame(8), &mut r, || false), Ok(Frame(4)));
+    assert_eq!(r.usage, Usage::default());
 }

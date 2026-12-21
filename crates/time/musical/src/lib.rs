@@ -77,7 +77,7 @@ pub enum Error {
     Order,
     /// Input or exact result outside the position limits.
     Range,
-    /// Empty map or count beyond the selected preparation limit.
+    /// Empty map.
     Count,
     /// Could not reserve the table or scratch space.
     Storage,
@@ -105,13 +105,13 @@ mod fractional;
 pub use exact::Retime;
 use fractional::{F, G};
 pub use fractional::{LiveFrame, Position};
-const MAX: usize = 98_304;
-const WORK: usize = 331_380_000;
+mod resources;
+pub use resources::{Estimate, Resources, Usage};
 
 /// Extended preparation, conversion and off-thread placement failures.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// Original input, output or storage error. Extended count limit is 98,304.
+    /// Original input, output or storage error.
     Map(Error),
     /// The two revisions use different sample rates.
     RateMismatch,
@@ -119,7 +119,9 @@ pub enum Failure {
     UncertainRange,
     /// Caller requested abandonment. No partial result is returned.
     Cancelled,
-    /// Exact work exceeded the bounded limb-visit allowance.
+    /// The next reservation exceeds the caller byte allowance.
+    ByteLimit,
+    /// The next scan exceeds the caller visit allowance.
     WorkLimit,
 }
 impl From<Error> for Failure {
@@ -131,10 +133,6 @@ type Checked<T> = Result<T, Failure>;
 
 fn poll(stop: &mut impl FnMut() -> bool) -> Checked<()> {
     if stop() { Err(Failure::Cancelled) } else { Ok(()) }
-}
-fn charge(work: &mut usize, visits: usize) -> Checked<()> {
-    *work += visits;
-    if *work > WORK { Err(Failure::WorkLimit) } else { Ok(()) }
 }
 #[derive(Debug, PartialEq)]
 struct Row {
@@ -199,16 +197,16 @@ fn reserved<T>(n: usize) -> Res<Vec<T>> {
 struct Residual {
     limbs: Vec<(u32, u32)>,
     through: usize,
-    work: usize,
 }
 impl Residual {
-    fn advance(&mut self, rows: &[Row], end: i64, count: usize, stop: &mut impl FnMut() -> bool) -> Checked<()> {
+    fn advance(&mut self, rows: &[Row], end: i64, count: usize, resources: &mut Resources, stop: &mut impl FnMut() -> bool) -> Checked<()> {
         if self.limbs.is_empty() {
-            self.limbs = reserved((53 * count + 128).div_ceil(32))?;
+            self.limbs = resources.reserve(resources::slots(count))?;
             self.limbs.push((0, 1));
         }
         for i in self.through..rows.len() {
             poll(stop)?;
+            resources.charge(1, 0)?;
             let row = &rows[i];
             let next = rows.get(i + 1).map_or(end, |r| r.tick);
             let (_, _, r) = duration(row, next);
@@ -217,7 +215,7 @@ impl Residual {
             }
             let (mut a, mut d) = (0u128, 0u128);
 
-            charge(&mut self.work, self.limbs.len())?;
+            resources.charge(0, self.limbs.len())?;
             for (x, y) in &mut self.limbs {
                 a += *x as u128 * row.q as u128 + *y as u128 * r as u128;
                 d += *y as u128 * row.q as u128;
@@ -226,6 +224,9 @@ impl Residual {
                 d >>= 32;
             }
             while a != 0 || d != 0 {
+                if self.limbs.len() == self.limbs.capacity() {
+                    return Err(Error::Storage.into());
+                }
                 self.limbs.push((a as u32, d as u32));
                 a >>= 32;
                 d >>= 32;
@@ -253,7 +254,7 @@ impl Residual {
     }
 }
 // Hold the omitted fractional units over a small common denominator.
-// The sum is below 98,304 and the multiplier below 2^54.
+// The sum is at most 2^41 and the multiplier below 2^54.
 fn extend((num, den): (u128, u128), r: u64, q: u64) -> Option<(u128, u128)> {
     if r == 0 {
         return Some((num, den));
@@ -268,17 +269,14 @@ fn extend((num, den): (u128, u128), r: u64, q: u64) -> Option<(u128, u128)> {
 }
 
 impl PreparedMap {
-    /// Original count limit and error contract. Prepare and drop off-thread.
+    /// Prepare and drop off-thread. No implicit resource limit.
     pub fn prepare(hz: u32, events: &[Change]) -> Res<Self> {
         if !(8000..=768_000).contains(&hz) {
             return Err(Error::Rate);
         }
-        if events.len() > 10_001 {
-            return Err(Error::Count);
-        }
         Self::prepare_extended(hz, events, || false).map_err(|err| match err {
             Failure::Map(e) => e,
-            // No cancellation, and the original count fits the full replay budget.
+            // No cancellation or caller allowances.
             _ => Error::Storage,
         })
     }
@@ -307,23 +305,29 @@ impl PreparedMap {
         }
         Ok(self.frame_index(i128::from(frame.0) * G))
     }
-    /// Off-thread preparation of up to 98,304 starts. Polls before each
-    /// change and replayed duration. May fail before reaching the count
-    /// limit if exact replay would exceed 331,380,000 limb visits.
-    pub fn prepare_extended(hz: u32, events: &[Change], mut stop: impl FnMut() -> bool) -> Checked<Self> {
+    /// Off-thread preparation with cancellation and no policy limits.
+    /// Polls before allocation, each change and replayed duration.
+    pub fn prepare_extended(hz: u32, events: &[Change], stop: impl FnMut() -> bool) -> Checked<Self> {
+        Self::prepare_with(hz, events, &mut Resources::default(), stop)
+    }
+    /// Prepare with caller allowances and per-operation accounting.
+    pub fn prepare_with(hz: u32, events: &[Change], resources: &mut Resources, mut stop: impl FnMut() -> bool) -> Checked<Self> {
+        resources.reset();
         if !(8000..=768_000).contains(&hz) {
             return Err(Error::Rate.into());
         }
-        if events.is_empty() || events.len() > MAX {
+        if events.is_empty() {
             return Err(Error::Count.into());
         }
-        let mut rows: Vec<Row> = reserved(events.len())?;
+        poll(&mut stop)?;
+        let mut rows: Vec<Row> = resources.reserve(events.len())?;
         let (mut whole, mut frac, mut width) = (0u128, 0u128, 0u128);
         let mut exact = Residual::default();
         let mut small = Some((0, 1));
 
         for ev in events {
             poll(&mut stop)?;
+            resources.charge(1, 0)?;
             let t = ev.tick.0;
             if !(0..=2 * LIMIT).contains(&t) {
                 return Err(Error::Range.into());
@@ -354,13 +358,25 @@ impl PreparedMap {
             let gap = U - residue;
             let uncertain = width > 0 && gap < width * m;
             if uncertain && small.is_none() {
-                exact.advance(&rows, t, events.len(), &mut stop)?;
-                charge(&mut exact.work, exact.limbs.len())?;
+                exact.advance(&rows, t, events.len(), resources, &mut stop)?;
+                resources.charge(0, exact.limbs.len())?;
             }
             // Even codes preserve equality, odd codes identify open intervals.
             // Only whole, frac and the residual propagate to the next start.
             let code = if uncertain {
-                let side = if let Some((a, d)) = small { (a * m).cmp(&(d * gap)) as i128 } else { exact.compare(m, gap) };
+                let side = if let Some((a, d)) = small {
+                    // Compare a*m/d with gap without a potentially 151-bit product.
+                    let whole = (a / d) * m;
+                    if whole > gap {
+                        1
+                    } else if gap - whole >= m {
+                        -1
+                    } else {
+                        ((a % d) * m).cmp(&(d * (gap - whole))) as i128
+                    }
+                } else {
+                    exact.compare(m, gap)
+                };
                 2 * (cell as i128 + 1) + side
             } else {
                 2 * cell as i128 + i128::from(residue != 0 || width != 0)

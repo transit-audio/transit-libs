@@ -84,3 +84,5 @@ during a limb scan. Cross-revision operations can fail even when both
 maps prepared successfully. No partial table, clamping or fallback to
 live estimates. Successful exact placements preserve non-decreasing
 order. A bulk context needs neither map after preparation.
+
+[Caller budgets](0003-resources.md) supersede the count, work and scratch limits.

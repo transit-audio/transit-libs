@@ -1,5 +1,5 @@
 //! Joint threshold decisions for stored frames. No published pair data.
-use super::{Checked, Error, F, Failure, Frame, G, LIMIT, PreparedMap, Row, poll, reserved};
+use super::{Checked, Error, F, Failure, Frame, G, LIMIT, PreparedMap, Resources, Row, poll, resources};
 use super::{
     Res, Vec,
     fractional::{Segment, Value, mul_div, round_ratio},
@@ -9,7 +9,12 @@ impl PreparedMap {
     /// Off-thread placement of a stored integer frame at the same beat in
     /// another revision of the same sample rate. Polls before starting and
     /// during replay. Returns an exact result or an explicit failure.
-    pub fn place_in(&self, new: &Self, frame: Frame, mut stop: impl FnMut() -> bool) -> Checked<Frame> {
+    pub fn place_in(&self, new: &Self, frame: Frame, stop: impl FnMut() -> bool) -> Checked<Frame> {
+        self.place_in_with(new, frame, &mut Resources::default(), stop)
+    }
+    /// Place one frame with caller allowances and accounting.
+    pub fn place_in_with(&self, new: &Self, frame: Frame, resources: &mut Resources, mut stop: impl FnMut() -> bool) -> Checked<Frame> {
+        resources.reset();
         if self.hz != new.hz {
             return Err(Failure::RateMismatch);
         }
@@ -44,6 +49,7 @@ impl PreparedMap {
             let mut same = true;
             for (l, r) in self.rows[..=i].iter().zip(&new.rows) {
                 poll(&mut stop)?;
+                resources.charge(1, 0)?;
                 if l != r {
                     same = false;
                     break;
@@ -53,7 +59,7 @@ impl PreparedMap {
                 return Ok(frame);
             }
         }
-        let mut sum = Sum::single();
+        let mut sum = Sum::new(resources);
         sum.prefix(&self.rows[..=i], 0, i + j, &mut stop)?;
         sum.prefix(&new.rows[..=j], 1, i + j, &mut stop)?;
         poll(&mut stop)?;
@@ -71,31 +77,20 @@ impl PreparedMap {
 // Two nonnegative sums of proper remainders over a common denominator.
 // Keep small repeated denominators cheap. Promote once, then extend by
 // one factor per nonzero duration. All limbs are little endian.
-#[derive(Default)]
-struct Sum {
+struct Sum<'a> {
     whole: [i128; 2],
     small: [u128; 3],
     limbs: Vec<[u32; 3]>,
-    remaining: usize,
-    slots: usize,
+    resources: &'a mut Resources,
 }
-impl Sum {
-    fn single() -> Self {
-        Self { remaining: 1 << 20, slots: 2048, ..Self::default() }
-    }
-    fn bulk() -> Self {
-        Self { remaining: 1 << 24, slots: 8192, ..Self::default() }
-    }
-    fn charge(&mut self) -> Checked<()> {
-        self.remaining = self.remaining.checked_sub(self.limbs.len()).ok_or(Failure::WorkLimit)?;
-        Ok(())
+impl<'a> Sum<'a> {
+    fn new(resources: &'a mut Resources) -> Self {
+        Self { whole: [0; 2], small: [0, 0, 1], limbs: Vec::new(), resources }
     }
     fn prefix(&mut self, rows: &[Row], index: usize, count: usize, stop: &mut impl FnMut() -> bool) -> Checked<()> {
-        if self.small[2] == 0 {
-            self.small[2] = 1
-        }
         for window in rows.windows(2) {
             poll(stop)?;
+            self.resources.charge(1, 0)?;
             let r = &window[0];
             let n = i128::from(window[1].tick - r.tick) * r.p;
             let q = i128::from(r.q);
@@ -122,10 +117,10 @@ impl Sum {
                 self.small[index] += r * (d / a);
                 return Ok(());
             }
-            self.limbs = reserved((53 * count + 128).div_ceil(32).min(self.slots))?;
-            push(&mut self.limbs, self.small, self.slots)?;
+            self.limbs = self.resources.reserve(resources::slots(count))?;
+            push(&mut self.limbs, self.small)?;
         }
-        self.charge()?;
+        self.resources.charge(0, self.limbs.len())?;
         let mut carry = [0u128; 3];
         for limb in &mut self.limbs {
             carry[index] += u128::from(limb[2]) * r;
@@ -135,7 +130,7 @@ impl Sum {
                 carry[k] >>= 32;
             }
         }
-        push(&mut self.limbs, carry, self.slots)?;
+        push(&mut self.limbs, carry)?;
         Ok(())
     }
 
@@ -144,7 +139,7 @@ impl Sum {
     // h is twice the requested threshold. Clear the shared denominator
     // and stream signed base-2^32 digits through this expression.
     fn compare(&mut self, a: &Row, b: &Row, frame: Frame, h: i128, offset: i128) -> Checked<i128> {
-        self.charge()?;
+        self.resources.charge(0, self.limbs.len())?;
         let mut carry = [0i128; 6];
         // The batch threshold may occupy up to 125 bits. Subtract
         // its high part two radix digits after the low part.
@@ -165,7 +160,7 @@ impl Sum {
             }
         };
         if self.limbs.is_empty() {
-            for shift in [0, 32, 64] {
+            for shift in [0, 32, 64, 96] {
                 visit(self.small.map(|x| (x >> shift) as u32))
             }
         } else {
@@ -182,10 +177,10 @@ impl Sum {
         Ok(sign)
     }
 }
-fn push(limbs: &mut Vec<[u32; 3]>, mut carry: [u128; 3], limit: usize) -> Checked<()> {
+fn push(limbs: &mut Vec<[u32; 3]>, mut carry: [u128; 3]) -> Checked<()> {
     while carry != [0; 3] {
-        if limbs.len() >= limit || limbs.len() == limbs.capacity() {
-            return Err(Failure::WorkLimit);
+        if limbs.len() == limbs.capacity() {
+            return Err(Error::Storage.into());
         }
         limbs.push(carry.map(|x| x as u32));
         carry = carry.map(|x| x >> 32);
@@ -211,18 +206,25 @@ pub struct Retime {
 impl Retime {
     /// Build an ordered pair from two same-rate revisions. Cancellation
     /// and resource exhaustion never return a partial context.
-    pub fn prepare(old: &PreparedMap, new: &PreparedMap, mut stop: impl FnMut() -> bool) -> Checked<Self> {
+    pub fn prepare(old: &PreparedMap, new: &PreparedMap, stop: impl FnMut() -> bool) -> Checked<Self> {
+        Self::prepare_with(old, new, &mut Resources::default(), stop)
+    }
+    /// Prepare a bulk edit with caller allowances and accounting.
+    pub fn prepare_with(old: &PreparedMap, new: &PreparedMap, resources: &mut Resources, mut stop: impl FnMut() -> bool) -> Checked<Self> {
+        resources.reset();
         if old.hz != new.hz {
             return Err(Failure::RateMismatch);
         }
         let count = old.rows.len() + new.rows.len() - 1;
-        let mut segments = reserved(count)?;
+        poll(&mut stop)?;
+        let mut segments = resources.reserve(count)?;
         let mut beyond = i128::from(LIMIT) + 1;
-        let mut sum = Sum::bulk();
+        let mut sum = Sum::new(resources);
         let mut identical = true;
         let (mut i, mut j, mut through_i, mut through_j) = (0, 0, 0, 0);
         loop {
             poll(&mut stop)?;
+            sum.resources.charge(1, 0)?;
             let a = &old.rows[i];
             let b = &new.rows[j];
             let t = i128::from(a.tick.max(b.tick)) * G;
