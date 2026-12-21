@@ -258,9 +258,12 @@ impl Estimator {
 
     fn refit(&mut self) -> Update {
         let mut result = self.try_map();
-        // The compatibility profile probes the latest four points on
-        // every non-warmup failure, including checked endpoint failures.
-        if result.is_err() && self.len >= STEP_POINTS {
+        // A consistent tail cannot establish a step after a range failure.
+        let probe = match result {
+            Err(FitError::ZeroSpread | FitError::InvalidSlope | FitError::Rate | FitError::Residual) => true,
+            Err(FitError::Arithmetic | FitError::RevisionOverflow) | Ok(_) => false,
+        };
+        if probe && self.len >= STEP_POINTS {
             let start = self.len - STEP_POINTS;
             if fit::model(&self.points[start..self.len], fit::Mode::Step).is_ok() {
                 self.counts.discontinuities = self.counts.discontinuities.saturating_add(1);
@@ -305,7 +308,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exhausted_revision_never_wraps_and_uses_normal_step_recovery() {
+    fn exhausted_revision_never_wraps_or_triggers_step_recovery() {
         let key = Key { generation: 1, domain: 2, direction: Direction::Output };
         let mut clock = Estimator::new(key);
         clock.counts.fitted = u64::MAX - 1;
@@ -332,7 +335,7 @@ mod tests {
         assert_eq!(clock.snapshot(), Err(ReadError::Absent));
         assert_eq!(clock.counts().fitted, u64::MAX);
         assert_eq!(clock.counts().rejected, u64::MAX);
-        assert_eq!(clock.counts().invalidations(), 1);
+        assert_eq!(clock.counts().invalidations(), 0);
         clock.counts.invalid = u64::MAX;
         clock.counts.discontinuities = 1;
         assert_eq!(clock.counts().invalidations(), u64::MAX);

@@ -219,6 +219,108 @@ fn step_reacquires_before_it_can_publish() {
 }
 
 #[test]
+fn arithmetic_offset_is_not_warmup_even_when_the_tail_spans_only_60_ms() {
+    use transit_time_device_clock::FitError;
+    for (direction, sign) in [(Direction::Input, -1_i64), (Direction::Output, 1)] {
+        let key = Key { direction, ..KEY };
+        for magnitude in [1_i64 << 40, (1_i64 << 40) + 1] {
+            let mut fit = Estimator::new(key);
+            for i in 0..=8_u32 {
+                let ns = i64::from(i) * 20_000_000;
+                let p = Observation {
+                    key,
+                    first_frame: FIRST + u64::from(i) * 2_560,
+                    frames: 2_560,
+                    host_ns: HOST + ns as u64,
+                    backend_callback_ns: ns,
+                    backend_frame_ns: ns + sign * magnitude,
+                    ..point(0)
+                };
+                let result = fit.update(p);
+                if i < 5 {
+                    assert_eq!(result, Update::Warmup);
+                    assert_eq!(fit.snapshot(), Err(ReadError::Warmup));
+                } else if magnitude == 1 << 40 {
+                    assert_eq!(result, Update::Fitted);
+                    let map = fit.snapshot().unwrap();
+                    assert_eq!(map.frame_to_host(key, FIRST, p.host_ns).unwrap().value, HOST.checked_add_signed(sign * magnitude).unwrap());
+                } else {
+                    assert_eq!(result, Update::Rejected(FitError::Arithmetic));
+                    assert_eq!(fit.snapshot(), Err(ReadError::Absent));
+                    assert_eq!(fit.counts().rejected, u64::from(i - 4));
+                }
+                assert_eq!(fit.len(), i as usize + 1);
+                assert_eq!(fit.counts().invalidations(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn arithmetic_span_withdraws_a_map_until_normal_eviction() {
+    use transit_time_device_clock::FitError;
+    // At 10 kHz, frame floor(2^40 / 100_000) + 1 first exceeds the local
+    // time bound. A large initial ordinal gap puts that frame at point 4.
+    // Its four-point tail already spans 150 ms and would fit immediately
+    // if an arithmetic error incorrectly triggered step recovery.
+    let limit_frames = (1_u64 << 40) / 100_000;
+    let mut fit = Estimator::new(KEY);
+    for i in 0..=64_u64 {
+        let frame = if i == 0 { 0 } else { limit_frames + 1 - 1_500 + (i - 1) * 500 };
+        let ns = frame * 100_000;
+        let result = fit.update(Observation {
+            nominal_hz: 10_000,
+            first_frame: FIRST + frame,
+            frames: 500,
+            host_ns: HOST + ns,
+            backend_callback_ns: ns as i64,
+            backend_frame_ns: ns as i64,
+            ..point(0)
+        });
+        match i {
+            0 | 1 => assert_eq!(result, Update::Warmup),
+            2 | 3 | 64 => {
+                assert_eq!(result, Update::Fitted);
+                let info = fit.snapshot().unwrap().info();
+                assert_eq!(info.revision, if i == 64 { 3 } else { i - 1 });
+                assert_eq!(info.first_frame, if i == 64 { FIRST + limit_frames + 1 - 1_500 } else { FIRST });
+            }
+            _ => {
+                assert_eq!(result, Update::Rejected(FitError::Arithmetic), "point {i}");
+                assert_eq!(fit.snapshot(), Err(ReadError::Absent));
+                assert_eq!(fit.counts().fitted, 2);
+            }
+        }
+        assert_eq!(fit.len(), (i as usize + 1).min(64));
+        assert_eq!(fit.counts().discontinuities, 0);
+    }
+    assert_eq!(fit.counts().rejected, 60);
+}
+
+#[test]
+fn arithmetic_deadline_failure_does_not_count_a_restart() {
+    use transit_time_device_clock::FitError;
+    // The previous map ends exactly at u64::MAX. A retry on the last
+    // four points would fail identically but change history and counters.
+    let mut fit = Estimator::new(KEY);
+    for i in 0..=4 {
+        let mut p = point(i);
+        p.host_ns = u64::MAX - 250_000_000 + (p.host_ns - HOST);
+        let update = fit.update(p);
+        if i == 3 {
+            assert_eq!(fit.snapshot().unwrap().info().valid_until_ns, u64::MAX);
+        }
+        if i == 4 {
+            assert_eq!(update, Update::Rejected(FitError::Arithmetic));
+            assert_eq!(fit.snapshot(), Err(ReadError::Absent));
+        }
+    }
+    assert_eq!(fit.counts().discontinuities, 0);
+    assert_eq!(fit.counts().rejected, 1);
+    assert_eq!(fit.len(), 5);
+}
+
+#[test]
 fn projection_overflow_and_bad_observations_fail_closed() {
     use transit_time_device_clock::FitError;
     for host_overflow in [false, true] {

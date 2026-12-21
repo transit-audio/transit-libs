@@ -46,3 +46,6 @@ outcome separately from snapshot availability. An overlapping observation
 is refused while the previous fit survives. A missing snapshot, a stale
 read and an out-of-coverage query have different meanings. The caller
 chooses whether to wait, drop the event or use another time source.
+
+[Arithmetic and revision failures](docs/adr/0002-arithmetic.md) withdraw
+the map and report rejection. They do not initiate clock-step recovery.

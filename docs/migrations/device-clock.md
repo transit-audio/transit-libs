@@ -37,6 +37,31 @@ The native ARM64 suite used the independent package and shared fixtures.
 It did not run these external pairs. Pin order, worker settlement,
 fallback, calibration, take labels and placement remain application gates.
 
+### Arithmetic guard correction
+
+The expanded provisional set at Transit
+`9cda423a2c0acc63b35fd133372670324a56496b` exposed a false match.
+At `9e5dd1c` all 42 cases matched because an out-of-range fit could
+restart as warmup. [Decision 0002](../../crates/time/device-clock/docs/adr/0002-arithmetic.md)
+keeps arithmetic rejection visible.
+
+The strict checker must now fail on the unadapted legacy pair
+`replay871_fit_arithmetic_guard` at event 84, stream b, observation 82.
+The 21 fits from 84 through 120, 126 through 158 and 168 through 172
+(step four within each group) report arithmetic failure with no map.
+Read 162 reports 19 rejected fits and zero discontinuities in place of
+zero and two. The other 41 pairs remain exact. Verify the original
+restart, counters and placement through the application adapter before
+adoption. Keep this comparison separate from the signed limit and
+bounded history tests in the library.
+
+Three independent regressions fail on `9e5dd1c`. A consistent 60 ms
+tail masks the range error as warmup. A 150 ms tail after a large gap
+can immediately publish a map. A validity deadline overflowing by one
+callback preserves the error but changes the break count and history.
+Checking the error label alone misses the last case. Check the retained
+window, counters, map availability and next revision as well.
+
 ## Cost
 
 Subtract timestamps and ordinals in i128. After checking the absolute

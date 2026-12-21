@@ -27,6 +27,9 @@ Never upgrade a synthesized timestamp to a hardware measurement.
 
 ## Update outcomes
 
+[0002](0002-arithmetic.md) supersedes the step eligibility rule below
+for arithmetic and revision failures.
+
 Validate before thinning. Report the update separately from map availability.
 
 | Condition in evaluation order | Effect |
