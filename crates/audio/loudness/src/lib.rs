@@ -49,7 +49,8 @@ pub struct Integrated<const N: usize> {
     frames: u32,
     squares: [f64; N],
     recent: [f64; 4],
-    filled: usize,
+    filled: u8,
+    weighted_end: u8,
     accepted: u64,
     histogram: [Bin; BINS],
 }
@@ -57,6 +58,11 @@ pub struct Integrated<const N: usize> {
 impl<const N: usize> Integrated<N> {
     fn valid_weights(weights: &[f32; N]) -> bool {
         weights.iter().all(|w| w.is_finite() && *w >= 0.0)
+    }
+
+    // Called only for validated layouts of at most 64 channels.
+    fn weighted_end(weights: &[f32; N]) -> u8 {
+        weights.iter().rposition(|&weight| weight != 0.0).map_or(0, |i| (i + 1) as u8)
     }
 
     /// Starts an empty measurement at the given sample rate in Hz.
@@ -75,6 +81,7 @@ impl<const N: usize> Integrated<N> {
             squares: [0.0; N],
             recent: [0.0; 4],
             filled: 0,
+            weighted_end: Self::weighted_end(&weights),
             accepted: 0,
             histogram: [Bin::default(); BINS],
         })
@@ -104,6 +111,7 @@ impl<const N: usize> Integrated<N> {
             return false;
         }
         self.weights = weights;
+        self.weighted_end = Self::weighted_end(&weights);
         self.reset();
         true
     }
@@ -120,7 +128,9 @@ impl<const N: usize> Integrated<N> {
         if self.accepted == u64::MAX {
             return;
         }
-        for (sum, &sample) in self.squares.iter_mut().zip(frame) {
+        // Keep common stereo and surround layouts statically sized.
+        let end = if N <= 8 { N } else { usize::from(self.weighted_end) };
+        for (sum, &sample) in self.squares[..end].iter_mut().zip(frame) {
             // Zero energy leaves the nonnegative sum unchanged. Selecting
             // before widening lets independent channels advance together.
             let x = match (sample.is_finite(), N) {
@@ -222,6 +232,7 @@ mod tests {
         assert_eq!(a.squares.map(f64::to_bits), b.squares.map(f64::to_bits));
         assert_eq!(a.recent.map(f64::to_bits), b.recent.map(f64::to_bits));
         assert_eq!(a.filled, b.filled);
+        assert_eq!(a.weighted_end, b.weighted_end);
         assert_eq!(a.accepted, b.accepted);
         for (x, y) in a.histogram.iter().zip(&b.histogram) {
             assert_eq!(x.count, y.count);
@@ -258,6 +269,28 @@ mod tests {
             meter.push(&[0., 1.]);
         }
         assert_eq!(meter.gated_blocks(), 1);
+    }
+
+    #[test]
+    fn empty_prefix_still_advances_and_resets() {
+        let mut m = Integrated::new(1_000, [-0.; 16]).unwrap();
+        assert_eq!(m.weighted_end, 0);
+        for _ in 0..499 {
+            m.push(&[f32::MAX; 16]);
+        }
+        assert_eq!((m.frames, m.filled, m.accepted), (99, 4, 0));
+        assert_eq!(m.squares.map(f64::to_bits), [0; 16]);
+        m.reset();
+        assert_same_state(&m, &Integrated::new(1_000, [-0.; 16]).unwrap());
+        let mut sparse = [0.; 16];
+        sparse[8] = f32::from_bits(1);
+        assert!(m.reset_with_weights(sparse));
+        assert_eq!(m.weighted_end, 9);
+        m.push(&[1.; 16]);
+        assert_eq!(&m.squares[..9], &[1.; 9]);
+        assert_eq!(&m.squares[9..], &[0.; 7]);
+        assert!(!m.reset_with_weights([f32::NAN; 16]));
+        assert_eq!(m.weighted_end, 9);
     }
 
     fn check_sums<const N: usize>() {

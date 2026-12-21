@@ -15,3 +15,5 @@ public contract, layout and initialization. No caller migration is needed.
 Check per-channel sums against a skipping reference, compare the shared
 fixtures and measure the public method on native targets. Revisit if
 scalar targets regress or the implementation requires different rounding.
+
+[0004](0004-weighted-prefix.md) extends the loop to skip trailing zero weights.

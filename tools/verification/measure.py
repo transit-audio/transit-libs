@@ -11,6 +11,9 @@ from run import HERE, libraries, run
 BASE = "c93cac5638ff6eb2ce878d11e4a26b661e1af127"
 
 
+PADDING_BASE = "272f8611ad48f37ecce5575cd1ba1071b33871d8"
+
+
 def build(directory):
     version = run("rustc", "-vV").stdout
     host = next(line.split()[1] for line in version.splitlines() if line.startswith("host:"))
@@ -22,9 +25,14 @@ def build(directory):
     prior = directory / "libprior.rlib"
     run(*compiler, "--crate-type=lib", source, "-o", prior,
         "--extern", f"transit_math_portable={artifacts['transit_math_portable']}")
+    dense = directory / "dense.rs"
+    dense.write_text(run("git", "show", f"{PADDING_BASE}:crates/audio/loudness/src/lib.rs").stdout, encoding="utf8")
+    original = directory / "libdense.rlib"
+    run(*compiler, "--crate-type=lib", dense, "-o", original,
+        "--extern", f"transit_math_portable={artifacts['transit_math_portable']}")
     exe = directory / ("measure.exe" if os.name == "nt" else "measure")
     run(*compiler, HERE / "measure.rs", "-Dwarnings", f"--emit=asm={directory / 'measure.s'},link={exe}",
-        "--extern", f"prior={prior}",
+        "--extern", f"prior={prior}", "--extern", f"dense={original}",
         "--extern", f"transit_audio_loudness={artifacts['transit_audio_loudness']}",
         "--extern", f"transit_audio_biquad={artifacts['transit_audio_biquad']}")
     return exe

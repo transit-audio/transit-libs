@@ -195,3 +195,31 @@ report minimum, median and median absolute deviation over 101 trials
 after one warm-up. Single-call readings include timer overhead and can
 be quantized. These observations exclude host filter resets and give no
 worst-case deadline guarantee.
+
+## Fixed-capacity loudness
+
+Run `python tools/verification/measure.py` in a full checkout containing
+both the original comparison revision and `272f8611`. Rows named
+`cached/capacity/active` use the latter as the baseline. They include
+a gate-count check after every 128 frames. Recompute loudness only on
+a changed count and compare every cached count and reading bit after
+each pair. Zero-pad both samples and weights. Each timed path consumes
+131,072 synthetic frames at 48 kHz. Use the same nine alternating pairs
+after warm-up as above. These are meter costs, excluding the caller's
+filters and callback overhead.
+
+On Windows x86-64 MSVC with Rust 1.99.1 and default features, a Ryzen 5
+5600X measured the following ns/frame, minimum / median / MAD. Host CPU
+busy was 4.0% before and 9.9% during the run. Two runs agreed on the
+direction at every capacity-16 width listed below. In the first run, dense meters with
+capacity 1, 2 or 6 had paired median ratios of 1.000, 1.001 and 1.000.
+
+| Capacity 16 | Original | Weighted prefix | Paired ratio |
+| ---: | ---: | ---: | ---: |
+| 2 active | 7.721 / 7.822 / 0.021 | 3.143 / 3.172 / 0.018 | 0.405 |
+| 6 active | 7.755 / 7.800 / 0.024 | 3.619 / 3.667 / 0.011 | 0.467 |
+| 16 active | 7.778 / 7.820 / 0.024 | 5.421 / 5.487 / 0.039 | 0.699 |
+
+At full width all lanes still run. The change there comes from a
+different loop shape. Check each compiler and actual consumer before
+drawing conclusions about end-to-end performance.

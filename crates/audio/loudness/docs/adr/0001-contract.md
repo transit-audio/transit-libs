@@ -44,3 +44,5 @@ consumers require different windows, storage or exact per-block gating.
 
 [0003](0003-weight-reset.md) adds a way to start a fresh measurement
 with new weights in the existing storage.
+
+[0004](0004-weighted-prefix.md) permits omitting unobservable trailing sums.

@@ -134,3 +134,76 @@ fn window_expiry_and_long_stream() {
     }
     check(&m, 3997, Some(0xc0d6c56d)); // E = 1/4 in every window
 }
+
+fn padding(i: usize) -> f32 {
+    let values = [f32::MAX, f32::MIN, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.];
+    values[i % values.len()]
+}
+
+#[test]
+fn the_smallest_positive_weight_is_active_at_every_lane() {
+    // E = 2^-149 * (2^74)^2 = 1/2. A normal-weight mono control
+    // reaches the same energy without relying on subnormal arithmetic.
+    let mut mono = Integrated::new(1_000, [0.5]).unwrap();
+    feed(&mut mono, [1.], 400);
+    check(&mono, 1, Some(0xc06ce219));
+    for lane in 0..64 {
+        let mut weights = core::array::from_fn(|i| if i % 2 == 0 { -0. } else { 0. });
+        weights[lane] = f32::from_bits(1);
+        let mut meter = Integrated::<64>::new(1_000, weights).unwrap();
+        for i in 0..400 {
+            let mut frame = core::array::from_fn(|j| padding(i + j));
+            frame[lane] = f32::from_bits((127 + 74) << 23);
+            meter.push(&frame);
+        }
+        assert_eq!(meter.gated_blocks(), mono.gated_blocks(), "lane {lane}");
+        assert_eq!(meter.integrated_lufs().map(f32::to_bits), mono.integrated_lufs().map(f32::to_bits), "lane {lane}");
+    }
+}
+
+#[test]
+fn changing_sparse_layouts_match_full_width_with_silent_inputs() {
+    // The control always accumulates all 16 lanes. Replace the excluded
+    // samples with zero before they reach it, retaining channel order.
+    let dense = core::array::from_fn(|i| if i % 2 == 0 { 1.41 } else { 0.25 });
+    let mut meter = Integrated::<16>::new(1_005, dense).unwrap();
+    for end in [16, 3, 0, 12, 2, 16] {
+        let active = |i: usize| i < end && (i == 0 || i + 1 == end || i % 4 == 1);
+        let weights = core::array::from_fn(|i| {
+            if active(i) {
+                dense[i]
+            } else if i % 2 == 0 {
+                -0.
+            } else {
+                0.
+            }
+        });
+        assert!(meter.reset_with_weights(weights));
+        check(&meter, 0, None);
+        let mut control = Integrated::new(1_005, dense).unwrap();
+        // Leave a partial 101-frame step at rejection and at each change.
+        for i in 1..=853 {
+            let frame = core::array::from_fn(|j| {
+                if !active(j) {
+                    padding(i + j)
+                } else if (i + j) % 23 == 0 {
+                    f32::NAN
+                } else {
+                    ((i * 5 + j * 13) % 97) as f32 / 128.
+                }
+            });
+            meter.push(&frame);
+            control.push(&core::array::from_fn(|j| if active(j) { frame[j] } else { 0. }));
+            if i == 447 {
+                let mut invalid = [0.; 16];
+                invalid[0] = -1.;
+                assert!(!meter.reset_with_weights(invalid));
+            }
+            assert_eq!(meter.gated_blocks(), control.gated_blocks(), "end {end}, frame {i}");
+            if i % 101 == 0 || i == 447 || i == 853 {
+                assert_eq!(meter.integrated_lufs().map(f32::to_bits), control.integrated_lufs().map(f32::to_bits), "end {end}, frame {i}");
+            }
+        }
+        assert_eq!(meter.integrated_lufs().is_some(), end != 0);
+    }
+}
