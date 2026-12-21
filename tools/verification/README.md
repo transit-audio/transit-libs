@@ -105,3 +105,27 @@ Use `python tools/verification/measure.py --placement` for the optional
 six-channel x86-64 placement sweep. This requires a layout that covers
 all 512 eight-byte offsets modulo 4096. It fails if coverage is incomplete.
 See the [placement measurements](../../docs/migrations/loudness-placement.md).
+
+## Grouped FFT experiment
+
+Run `python tools/verification/fft.py --qualify` from the repository root.
+Repeat with `--avx2` on supported x86-64 machines. A baseline executable
+checks support before the accelerated build runs. Use `--save DIR` with a
+new directory for assembly and the executable. Feature flags alone say
+nothing about which instructions executed.
+
+The runner replaces the stage loop in a temporary copy with
+[grouped butterflies](grouped.rs). It compares both scalar components
+of each complex result by bits and reports the first differing index.
+Real inverse outputs use one scalar per sample. Sizes range from 256
+through 524,288, with exact, double and quadruple tables where supported.
+The optional qualification step runs package release tests in another
+temporary workspace with that substitution. Production sources stay intact.
+
+Each row shows precision, length, table capacity, operation and three
+minimum/median/MAD triples over seven alternating pairs after warm-up.
+Times in microseconds cover the original and grouped transform, followed
+by the paired grouped/original ratio. Complex operations include input
+restoration. Real transforms use separate output storage. Allocation,
+table preparation and comparison are outside timing. This measures
+transform cost only. No application consumer is switched by the study.
