@@ -36,3 +36,6 @@ intentionally approximates the relative decision at bin centers. Keep
 both consumers on the same grid. Verify edge decisions, fixed storage,
 weighting, reset and long streams before adoption. Reopen if actual
 consumers require different windows, storage or exact per-block gating.
+
+[0003](0003-weight-reset.md) adds a way to start a fresh measurement
+with new weights in the existing storage.

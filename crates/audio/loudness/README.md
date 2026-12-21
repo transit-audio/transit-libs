@@ -11,16 +11,24 @@ for _ in 0..19_200 {
 }
 assert_eq!(meter.gated_blocks(), 1);
 assert!((meter.integrated_lufs().unwrap() + 3.7013).abs() < 0.0001);
-meter.reset();
+assert!(meter.reset_with_weights([1.0, 0.0]));
 assert_eq!(meter.integrated_lufs(), None);
+assert!(!meter.reset_with_weights([1.0, f32::NAN]));
 ~~~
 
 Supply already K-weighted samples. Choose energy weights for the channel
 layout. For example, use `[1.0, 1.0, 1.0, 0.0, 1.41, 1.41]` for L, R, C,
-LFE, Ls, Rs. Recreate the meter on a layout or rate change. Nonfinite
-samples contribute zero. Each 400 ms window advances by 100 ms. No partial
+LFE, Ls, Rs. Nonfinite samples contribute zero. Each 400 ms window advances by 100 ms. No partial
 window is emitted at the end. The relative gate uses 0.05 LU bin centers.
 Read at display cadence. A missing estimate is `None`.
+
+On a layout change, reset the upstream filters and call
+[`reset_with_weights`](docs/adr/0003-weight-reset.md) with finite,
+nonnegative weights. Set unused channels to zero weight. Success clears
+all history even for identical weights. Failure returns `false` and leaves
+the entire measurement intact. Use `reset()` to keep the current weights.
+Both successful resets clear 1,800 bins in place without allocation.
+Construct a new meter for a different sample rate or channel capacity.
 
 The compiler can process [independent channel energies](docs/adr/0002-channel-energy.md)
 in parallel. Each sum keeps its original frame order.

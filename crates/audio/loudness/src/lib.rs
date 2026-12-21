@@ -55,13 +55,17 @@ pub struct Integrated<const N: usize> {
 }
 
 impl<const N: usize> Integrated<N> {
+    fn valid_weights(weights: &[f32; N]) -> bool {
+        weights.iter().all(|w| w.is_finite() && *w >= 0.0)
+    }
+
     /// Starts an empty measurement at the given sample rate in Hz.
     ///
     /// Returns `None` unless there are 1 to 64 channels, the rate is between
     /// 1,000 and 1,536,000 Hz inclusive, and every energy weight is finite
     /// and nonnegative. A weight of zero excludes that channel.
     pub fn new(hz: u32, weights: [f32; N]) -> Option<Self> {
-        if !(1..=64).contains(&N) || !(1000..=1_536_000).contains(&hz) || weights.iter().any(|w| !w.is_finite() || *w < 0.0) {
+        if !(1..=64).contains(&N) || !(1000..=1_536_000).contains(&hz) || !Self::valid_weights(&weights) {
             return None;
         }
         Some(Self {
@@ -84,6 +88,24 @@ impl<const N: usize> Integrated<N> {
         self.filled = 0;
         self.accepted = 0;
         self.histogram.fill(Bin::default());
+    }
+
+    /// Starts a fresh measurement with new energy weights at the same rate.
+    ///
+    /// Returns false without changing any state if a weight is negative or
+    /// nonfinite. Otherwise returns true and clears all history, even when
+    /// the weights are unchanged. A zero weight excludes that channel.
+    ///
+    /// This allocates nothing. Success clears all 1,800 bins in place.
+    /// Callers detect layout changes and reset their K-weighting filters.
+    #[must_use]
+    pub fn reset_with_weights(&mut self, weights: [f32; N]) -> bool {
+        if !Self::valid_weights(&weights) {
+            return false;
+        }
+        self.weights = weights;
+        self.reset();
+        true
     }
 
     /// Consumes one K-weighted sample per channel, in weight order.
@@ -181,6 +203,51 @@ impl<const N: usize> Integrated<N> {
 #[cfg(test)]
 mod tests {
     use super::Integrated;
+
+    fn assert_same_state<const N: usize>(a: &Integrated<N>, b: &Integrated<N>) {
+        assert_eq!(a.weights.map(f32::to_bits), b.weights.map(f32::to_bits));
+        assert_eq!(a.frames_per_step, b.frames_per_step);
+        assert_eq!(a.frames, b.frames);
+        assert_eq!(a.squares.map(f64::to_bits), b.squares.map(f64::to_bits));
+        assert_eq!(a.recent.map(f64::to_bits), b.recent.map(f64::to_bits));
+        assert_eq!(a.filled, b.filled);
+        assert_eq!(a.accepted, b.accepted);
+        for (x, y) in a.histogram.iter().zip(&b.histogram) {
+            assert_eq!(x.count, y.count);
+            assert_eq!(x.energy.to_bits(), y.energy.to_bits());
+        }
+    }
+
+    #[test]
+    fn rejection_preserves_every_field_and_success_clears_saturation() {
+        let mut meter = Integrated::new(1_005, [1., -0.]).unwrap();
+        let mut control = Integrated::new(1_005, [1., -0.]).unwrap();
+        for m in [&mut meter, &mut control] {
+            for i in 0..477 {
+                m.push(&[i as f32 / 512., 0.25]);
+            }
+        }
+        assert!(!meter.reset_with_weights([0., f32::NAN]));
+        assert_same_state(&meter, &control);
+
+        // Seed the counter at its limit without processing 2^64 windows.
+        for m in [&mut meter, &mut control] {
+            m.accepted = u64::MAX;
+            let bin = m.histogram.iter_mut().find(|bin| bin.count == 1).unwrap();
+            bin.count = u64::MAX;
+            bin.energy *= u64::MAX as f64;
+        }
+        assert!(!meter.reset_with_weights([2., -1.]));
+        meter.push(&[1., 1.]);
+        assert_same_state(&meter, &control);
+        assert!(meter.reset_with_weights([0., 1.]));
+        let fresh = Integrated::new(1_005, [0., 1.]).unwrap();
+        assert_same_state(&meter, &fresh);
+        for _ in 0..404 {
+            meter.push(&[0., 1.]);
+        }
+        assert_eq!(meter.gated_blocks(), 1);
+    }
 
     fn check_sums<const N: usize>() {
         let mut meter = Integrated::new(48_000, [1.; N]).unwrap();

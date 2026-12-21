@@ -57,14 +57,14 @@ def controls():
             raise RuntimeError("negative control escaped detection")
 
 
-def libraries(directory, host, profile, flags):
+def libraries(directory, host, profile, flags, *, extra_targets=()):
     # Keep dependency and harness compilation on identical target settings.
     env = os.environ.copy()
     for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET"):
         env.pop(key, None)
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     args = ["cargo", "build", "--lib", "--locked", "--message-format=json",
-            "--target", host, "--target-dir", directory]
+            "--target", host, "--target-dir", directory, *extra_targets]
     for package in PACKAGES:
         args.extend(["-p", package])
     if profile == "release":

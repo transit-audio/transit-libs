@@ -37,6 +37,9 @@ jobs:
       - if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable'
         run: python tools/fraction-study/capacity.py
       - run: python tools/verification/measure.py
+      - run: rustfmt --edition 2024 --check tools/verification/reset.rs
+      - run: cargo test --locked --release -p transit-audio-loudness
+      - run: python tools/verification/reset.py
       - if: github.event_name == 'workflow_dispatch'
         run: |
           rustfmt --edition 2024 --check tools/verification/fft.rs tools/verification/grouped.rs

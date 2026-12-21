@@ -155,3 +155,21 @@ identified candidate function. For the reader it looks for four binary32
 lanes in the outlined group. An absent instruction or missing debugger
 supplies no execution evidence. This diagnostic cannot establish that
 every loop, input or compiler uses the same instructions.
+
+## Loudness layout reset
+
+Run `python tools/verification/reset.py` on the native host. This standalone
+release probe links the locked allocation counter already built by the
+reader's realtime test. A positive control checks the counter. The probe
+requires zero allocations, reallocations and deallocations for invalid,
+unchanged and changed weights at capacities 1, 16 and 64. The loudness
+package and its consumers have no dependency on the counter.
+
+The 16-lane timing alternates stereo and six active channels at 48 kHz.
+A populated call follows 24,137 frames, leaving two accepted windows and
+137 pending frames. Input preparation is outside the timer. The repeated
+case measures 1,024 changes per batch on the same warm storage. Both
+report minimum, median and median absolute deviation over 101 trials
+after one warm-up. Single-call readings include timer overhead and can
+be quantized. These observations exclude host filter resets and give no
+worst-case deadline guarantee.
