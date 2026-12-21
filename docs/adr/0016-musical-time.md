@@ -29,3 +29,5 @@ before landing. Use [0013](0013-pinned-adoption.md) for any later adoption.
 Keep DAW #862 and #863 open until both integrated paths and their controls
 pass. Reopen for rate sources, precision, bounds, allocation or fractional
 queries. No registry release.
+
+Extended by [0017](0017-fractional-time.md) for fractional positions and off-thread retiming.

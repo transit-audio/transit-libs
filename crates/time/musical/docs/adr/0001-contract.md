@@ -41,3 +41,5 @@ an allocator. Reads are bounded, immutable and allocation-free. Keep
 clock and snapshot policy with the caller. Require exact reference,
 split-invariance, range, collision and native allocation tests. Reopen
 for any change to the bounds, preparation, rate sources or projections.
+
+[0002](0002-fractional.md) supersedes the internal intercept representation and adds opt-in extended preparation. Original integer projections and preparation limits are unchanged.

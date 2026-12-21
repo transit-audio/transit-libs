@@ -127,3 +127,121 @@ fn rejects_invalid_maps_and_out_of_domain_results() {
         assert_eq!(map.active_change(Frame(x)), Err(Error::Range));
     }
 }
+
+#[test]
+fn fractional_views_and_signed_placement() {
+    let m = fixed(Binary64(135.));
+    for sign in [-1, 1] {
+        let p = m.frame_at_pulse(sign as f64 * 9. / 128.).unwrap();
+        assert_eq!(p.nearest(), Frame(sign * 63));
+        assert_eq!(p.as_f64(), sign as f64 * 62.5);
+        assert_eq!(m.fractional_frame(sign as f64 * 45. / 16.).unwrap().nearest(), p.nearest());
+        let inv = m.fractional_tick(p.as_f64()).unwrap();
+        assert_eq!(inv.as_pulses(), sign as f64 * 9. / 128.);
+        assert_eq!(inv.nearest(), Tick(sign * 3));
+    }
+    let m = fixed(Binary64(120.));
+    let start = m.fractional_frame(1.).unwrap();
+    let end = m.fractional_frame(2.5).unwrap();
+    assert_eq!(end.difference(start), 37.5);
+    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+        assert_eq!(m.frame_at_pulse(v).unwrap_err(), Error::Range);
+        assert_eq!(m.fractional_tick(v).unwrap_err(), Error::Range);
+        assert_eq!(m.fractional_frame(v).unwrap_err(), Error::Range);
+    }
+}
+
+#[test]
+fn live_and_stored_positions_across_edits() {
+    use transit_time_musical::{Failure, Retime};
+    let a = PreparedMap::prepare(48_000, &[at(0, Binary64(72.)), at(1, Binary64(120.))]).unwrap();
+    let b = PreparedMap::prepare(48_000, &[at(0, Binary64(72.)), at(1, Binary64(48.))]).unwrap();
+    let batch = Retime::prepare(&a, &b, || false).unwrap();
+    assert_eq!(a.reanchor(&b, Frame(42), 0.).unwrap().as_f64(), 42.5);
+    assert_eq!(a.place_in(&b, Frame(42), || false), Ok(Frame(43)));
+    assert_eq!(batch.place(Frame(42)), Ok(Frame(43)));
+    let mut prev = Frame(i64::MIN);
+    for x in -200..=4000 {
+        let f = batch.place(Frame(x)).unwrap();
+        assert!(prev <= f);
+        prev = f;
+        assert_eq!(a.place_in(&b, Frame(x), || false), Ok(f));
+    }
+    let m = fixed(Binary64(120.));
+    let n = fixed(Binary64(144.));
+    assert_eq!(m.place_in(&n, Frame(-4875), || false), Ok(Frame(-4063)));
+    assert_eq!(Retime::prepare(&m, &n, || false).unwrap().place(Frame(4875)), Ok(Frame(4063)));
+    let other = PreparedMap::prepare(8000, &[at(0, Binary64(1000.))]).unwrap();
+    assert_eq!(m.place_in(&other, Frame(0), || false), Err(Failure::RateMismatch));
+    assert_eq!(m.reanchor(&other, Frame(0), 0.).unwrap_err(), Failure::RateMismatch);
+    assert_eq!(Retime::prepare(&m, &other, || false).unwrap_err(), Failure::RateMismatch);
+}
+
+#[test]
+fn explicit_limits_include_subnormal_direction() {
+    use transit_time_musical::{Failure, Retime};
+    let m = fixed(Binary64(120.));
+    let n = fixed(Binary64(60.));
+    let pair = Retime::prepare(&m, &n, || false).unwrap();
+    let near = PreparedMap::prepare(48_000, &[at(0, Binary64(144.)), at(1, Binary64(120.))]).unwrap();
+    let edge = 1_i64 << 40;
+    assert_eq!(near.reanchor(&near, Frame(edge), 0.).unwrap_err(), Failure::UncertainRange);
+    assert_eq!(near.place_in(&near, Frame(edge), || false), Ok(Frame(edge)));
+    for sign in [-1, 1] {
+        let x = sign * edge;
+        assert_eq!(m.reanchor(&m, Frame(x), 0.).unwrap().as_f64(), x as f64);
+        assert_eq!(m.reanchor(&m, Frame(x), sign as f64 * f64::from_bits(1)).unwrap_err(), Failure::Map(Error::Range));
+        assert_eq!(m.reanchor(&m, Frame(x), -0.125 * sign as f64).unwrap().as_f64(), x as f64 - 0.125 * sign as f64);
+        for v in [1., -1., f64::NAN, f64::INFINITY] {
+            assert!(m.reanchor(&m, Frame(0), v).is_err());
+        }
+        assert_eq!(m.place_in(&n, Frame(x / 2), || false), Ok(Frame(x)));
+        assert_eq!(pair.place(Frame(x / 2)), Ok(Frame(x)));
+        assert_eq!(m.place_in(&n, Frame(x / 2 + sign), || false), Err(Failure::Map(Error::Range)));
+        assert_eq!(pair.place(Frame(x / 2 + sign)), Err(Error::Range));
+        assert_eq!(m.reanchor(&n, Frame(x), 0.).unwrap_err(), Failure::Map(Error::Range));
+    }
+    for x in [i64::MIN, i64::MAX] {
+        assert!(m.reanchor(&m, Frame(x), 0.).is_err());
+        assert!(m.place_in(&n, Frame(x), || false).is_err());
+        assert!(pair.place(Frame(x)).is_err());
+    }
+}
+
+#[test]
+fn reversed_prefixes_cancel_at_exact_half() {
+    use transit_time_musical::{Failure, Retime};
+    let v: Vec<_> = (0..64).map(|i| Binary64(100.1 + i as f64 / 73.)).collect();
+    let mut a: Vec<_> = v.iter().enumerate().map(|(i, &b)| at(i as i64, b)).collect();
+    let mut b: Vec<_> = v.iter().rev().enumerate().map(|(i, &b)| at(i as i64, b)).collect();
+    a.push(at(64, Binary64(120.)));
+    b.extend([at(64, Binary64(240.)), at(65, Binary64(120.))]);
+    assert_eq!(PreparedMap::prepare_extended(48_000, &a, || true).unwrap_err(), Failure::Cancelled);
+    let m = PreparedMap::prepare(48_000, &a).unwrap();
+    let n = PreparedMap::prepare(48_000, &b).unwrap();
+    let mut count = 0;
+    assert_eq!(
+        m.place_in(&n, Frame(3000), || {
+            count += 1;
+            count == 30
+        }),
+        Err(Failure::Cancelled)
+    );
+    assert_eq!(Retime::prepare(&m, &n, || true).unwrap_err(), Failure::Cancelled);
+    assert_eq!(m.place_in(&n, Frame(3000), || false), Ok(Frame(2988)));
+    assert_eq!(Retime::prepare(&m, &n, || false).unwrap().place(Frame(3000)), Ok(Frame(2988)));
+}
+
+#[test]
+fn signed_wide_joint_offsets() {
+    use transit_time_musical::Retime;
+    let slow = 20.00000000000001;
+    let fast = 80.00000000000004;
+    for (first, old, new, x, want) in [(144., fast, slow, 21, 22), (72., slow, fast, 45, 43)] {
+        let make = |b| PreparedMap::prepare(48_000, &[at(0, Binary64(first)), at(1, Binary64(b))]).unwrap();
+        let a = make(old);
+        let b = make(new);
+        assert_eq!(a.place_in(&b, Frame(x), || false), Ok(Frame(want)));
+        assert_eq!(Retime::prepare(&a, &b, || false).unwrap().place(Frame(x)), Ok(Frame(want)));
+    }
+}

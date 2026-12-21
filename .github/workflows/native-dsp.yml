@@ -32,7 +32,7 @@ jobs:
       - run: cargo fetch --locked
       - run: rustfmt --edition 2024 --check tools/tempo-study/probe.rs
       - run: python tools/tempo-study/run.py --production
-      - run: rustfmt --edition 2024 --check tools/fraction-study/kernel.rs
+      - run: rustfmt --edition 2024 --check tools/fraction-study/proof.rs
       - run: python tools/fraction-study/run.py
       - if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable'
         run: python tools/fraction-study/capacity.py

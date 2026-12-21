@@ -1,6 +1,8 @@
 # Fractional musical time qualification
 
-This is a development study. [0016](../adr/0016-musical-time.md) and the
+Historical study at dabc58f. See [production qualification](fractional-production.md)
+for the implemented limits, API, native evidence and changes to this runner.
+The study results below describe the experimental code. [0016](../adr/0016-musical-time.md) and the
 [integer contract](../../crates/time/musical/docs/adr/0001-contract.md)
 remain in force. No new package, supported limit or public API. The
 [consumer evidence](musical-time-review.md) motivates conversion in both
@@ -71,7 +73,7 @@ bits fit under 128 bits. Run bounded exact replay only during preparation.
 For grid input x, anchors a,b, positive reduced slope p/q and exact
 origins A,B, set a = ceil(A), b = ceil(B). Define z = q(B−b)−p(A−a).
 Store c = 2 floor(2z) plus one if 2z is nonintegral. The single
-[kernel](../../tools/fraction-study/kernel.rs) evaluates
+[kernel](../../crates/time/musical/src/fractional.rs) evaluates
 
     b + (4p(x−a) + c) / (4q)
 

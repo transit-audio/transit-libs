@@ -1,6 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Exact integer projections between signed ticks and frames.
+//! Exact signed placement and fractional continuation over prepared tempo maps.
 //! Prepare and retire snapshots off the render thread. Use nearest for
 //! placement and the first eligible frame for crossing a tempo boundary.
 //!
@@ -15,6 +15,27 @@
 //! assert_eq!(map.active_change(Frame(999)).unwrap(), 0);
 //! assert_eq!(map.active_change(Frame(1000)).unwrap(), 1);
 //! assert_eq!(map.tick_at(Frame(1000)).unwrap().at_or_before, Tick(53));
+//! ```
+//!
+//! Keep the result until the final decision. Prepare any bulk retime off-thread.
+//! ```rust
+//! use transit_time_musical::{Change,Frame,PreparedMap,Retime,Tempo,Tick};
+//! let map = |b| PreparedMap::prepare_extended(48_000,
+//!     &[Change {tick:Tick(0),tempo:Tempo::Binary64(b)}], ||false).unwrap();
+//! let old=map(135.0);
+//! let end=old.frame_at_pulse(9.0/128.0).unwrap();
+//! assert_eq!(end.nearest(),Frame(63));
+//! assert_eq!(end.as_f64(),62.5);
+//! let start=old.fractional_frame(0.0).unwrap();
+//! assert_eq!(end.difference(start),62.5);
+//! let tick=old.fractional_tick(62.5).unwrap();
+//! assert_eq!(tick.as_pulses(),9.0/128.0);
+//! assert_eq!(tick.nearest(),Tick(3));
+//! let new=map(120.0);
+//! assert_eq!(old.reanchor(&new,Frame(62),0.5).unwrap().as_f64(),70.3125);
+//! let edit=Retime::prepare(&old,&new,||false).unwrap();
+//! assert_eq!(edit.place(Frame(60)).unwrap(),Frame(68));
+//! assert_eq!(old.place_in(&new,Frame(60),||false).unwrap(),Frame(68));
 //! ```
 
 extern crate alloc;
@@ -42,7 +63,7 @@ pub enum Tempo {
 pub struct Change {
     /// Absolute start.
     pub tick: Tick,
-    /// Tempo tempo, in the inclusive range 5 to 1000 BPM.
+    /// Source tempo, in the inclusive range 5 to 1000 BPM.
     pub tempo: Tempo,
 }
 /// Preparation or conversion failed without saturation.
@@ -56,7 +77,7 @@ pub enum Error {
     Order,
     /// Input or exact result outside the position limits.
     Range,
-    /// Expected 1 to 10,001 changes.
+    /// Empty map or count beyond the selected preparation limit.
     Count,
     /// Could not reserve the table or scratch space.
     Storage,
@@ -75,9 +96,73 @@ pub struct Projection<T> {
 #[derive(Debug)]
 pub struct PreparedMap {
     rows: Vec<Row>,
+    hz: u32,
 }
 const LIMIT: i64 = 1 << 40;
-const MAX: usize = 10_001;
+
+mod exact;
+mod fractional;
+pub use exact::Retime;
+use fractional::{F, G};
+pub use fractional::{LiveFrame, Position};
+const MAX: usize = 98_304;
+const WORK: usize = 331_380_000;
+
+/// Extended preparation, conversion and off-thread placement failures.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// Original input, output or storage error. Extended count limit is 98,304.
+    Map(Error),
+    /// The two revisions use different sample rates.
+    RateMismatch,
+    /// The live estimate cannot certify the output is within range.
+    UncertainRange,
+    /// Caller requested abandonment. No partial result is returned.
+    Cancelled,
+    /// Exact work exceeded the bounded limb-visit allowance.
+    WorkLimit,
+}
+impl From<Error> for Failure {
+    fn from(value: Error) -> Self {
+        Self::Map(value)
+    }
+}
+type Checked<T> = Result<T, Failure>;
+
+fn poll(stop: &mut impl FnMut() -> bool) -> Checked<()> {
+    if stop() { Err(Failure::Cancelled) } else { Ok(()) }
+}
+fn charge(work: &mut usize, visits: usize) -> Checked<()> {
+    *work += visits;
+    if *work > WORK { Err(Failure::WorkLimit) } else { Ok(()) }
+}
+#[derive(Debug, PartialEq)]
+struct Row {
+    p: i128,
+    phase: i128,
+    due: i128,
+    q: i64,
+    tick: i64,
+}
+impl Row {
+    // Project the same signed phase onto whole-unit half thresholds.
+    // Split at the radix point before multiplying to keep the product in i128.
+    fn origin(&self) -> i128 {
+        let m = 4 * i128::from(self.q);
+        let low = (self.due & (G - 1)) * m + self.phase;
+        (self.due >> 70) * m + 2 * (low >> 71) + i128::from(low & (2 * G - 1) != 0)
+    }
+}
+// Produce 70 additional bits before the same 96-bit lower bound.
+fn duration(row: &Row, end: i64) -> (u128, u128, u64) {
+    let n = (end - row.tick) as u128 * row.p as u128;
+    let q = row.q as u128;
+    let h = (n % q) << 70;
+    let a = (h % q) << 48;
+    let b = (a % q) << 48;
+    (((n / q) << 70) | (h / q), ((a / q) << 48) + (b / q), (b % q) as u64)
+}
+
 const U: u128 = 1 << 96;
 const MASK: u128 = U - 1;
 
@@ -103,49 +188,6 @@ fn ratio(hz: u32, src: Tempo) -> Res<(u128, u64)> {
     }
     Ok((p / a, (q / a) as u64))
 }
-#[derive(Debug, PartialEq)]
-struct Row {
-    p: i128,
-    intercept: i128,
-    q: i64,
-    tick: i64,
-    due: i64,
-}
-fn project<T>(n: i128, d: i128, bound: i64, unit: fn(i64) -> T) -> Res<Projection<T>> {
-    if n.abs() > d * bound as i128 {
-        return Err(Error::Range);
-    }
-    let lo = n.div_euclid(d) as i64;
-    let rem = n.rem_euclid(d);
-    Ok(Projection {
-        at_or_before: unit(lo),
-        at_or_after: unit(lo + i64::from(rem != 0)),
-        nearest: unit(lo + i64::from(2 * rem > d || (2 * rem == d && n >= 0))),
-    })
-}
-impl Row {
-    fn frame(&self, t: i64) -> Res<Projection<Frame>> {
-        if t.unsigned_abs() > 2 * LIMIT as u64 {
-            return Err(Error::Range);
-        }
-        project(4 * self.p * t as i128 + self.intercept, 4 * self.q as i128, LIMIT, Frame)
-    }
-    fn tick(&self, f: i64) -> Res<Projection<Tick>> {
-        if f.unsigned_abs() > LIMIT as u64 {
-            return Err(Error::Range);
-        }
-        project(4 * self.q as i128 * f as i128 - self.intercept, 4 * self.p, 2 * LIMIT, Tick)
-    }
-}
-// Divide a positive duration into whole frames, 96 fractional bits and
-// a remainder in units of 2^-96 / q. No 200-bit product.
-fn duration(row: &Row, end: i64) -> (u128, u128, u64) {
-    let n = (end - row.tick) as u128 * row.p as u128;
-    let q = row.q as u128;
-    let a = (n % q) << 48;
-    let b = (a % q) << 48;
-    (n / q, ((a / q) << 48) + (b / q), (b % q) as u64)
-}
 fn reserved<T>(n: usize) -> Res<Vec<T>> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| Error::Storage)?;
@@ -157,14 +199,16 @@ fn reserved<T>(n: usize) -> Res<Vec<T>> {
 struct Residual {
     limbs: Vec<(u32, u32)>,
     through: usize,
+    work: usize,
 }
 impl Residual {
-    fn advance(&mut self, rows: &[Row], end: i64, count: usize) -> Res<()> {
+    fn advance(&mut self, rows: &[Row], end: i64, count: usize, stop: &mut impl FnMut() -> bool) -> Checked<()> {
         if self.limbs.is_empty() {
             self.limbs = reserved((53 * count + 128).div_ceil(32))?;
             self.limbs.push((0, 1));
         }
         for i in self.through..rows.len() {
+            poll(stop)?;
             let row = &rows[i];
             let next = rows.get(i + 1).map_or(end, |r| r.tick);
             let (_, _, r) = duration(row, next);
@@ -173,6 +217,7 @@ impl Residual {
             }
             let (mut a, mut d) = (0u128, 0u128);
 
+            charge(&mut self.work, self.limbs.len())?;
             for (x, y) in &mut self.limbs {
                 a += *x as u128 * row.q as u128 + *y as u128 * r as u128;
                 d += *y as u128 * row.q as u128;
@@ -208,7 +253,7 @@ impl Residual {
     }
 }
 // Hold the omitted fractional units over a small common denominator.
-// The sum is below 10,001 and the multiplier below 2^54.
+// The sum is below 98,304 and the multiplier below 2^54.
 fn extend((num, den): (u128, u128), r: u64, q: u64) -> Option<(u128, u128)> {
     if r == 0 {
         return Some((num, den));
@@ -219,35 +264,58 @@ fn extend((num, den): (u128, u128), r: u64, q: u64) -> Option<(u128, u128)> {
     }
     let factor = (q / a) as u128;
     let next = den * factor;
-    if next >= 1 << 58 { None } else { Some((num * factor + r as u128 * (den / a as u128), next)) }
+    if next >= 1 << 56 { None } else { Some((num * factor + r as u128 * (den / a as u128), next)) }
 }
+
 impl PreparedMap {
-    /// Project an absolute tick. Negative ticks use the first rate.
-    /// Reject coordinates outside +/- 2^41 ticks or +/- 2^40 frames.
-    pub fn frame_at(&self, tick: Tick) -> Result<Projection<Frame>, Error> {
-        let i = self.rows.partition_point(|s| s.tick <= tick.0).saturating_sub(1);
-        self.rows[i].frame(tick.0)
-    }
-    /// Project an absolute frame, with the same limits as [Self::frame_at].
-    pub fn tick_at(&self, frame: Frame) -> Result<Projection<Tick>, Error> {
-        self.rows[self.active_change(frame)?].tick(frame.0)
-    }
-    /// Index of the last change due at this frame, including coincident starts.
-    /// Before zero return index zero. Only the frame input limit applies.
-    pub fn active_change(&self, frame: Frame) -> Result<usize, Error> {
-        if frame.0.unsigned_abs() > LIMIT as u64 {
-            return Err(Error::Range);
-        }
-        Ok(self.rows.partition_point(|s| s.due <= frame.0).saturating_sub(1))
-    }
-    /// Build a complete snapshot from strictly increasing starts beginning at zero.
-    /// Requires an allocator. Exact replay may cost quadratic time in the change count.
-    pub fn prepare(hz: u32, events: &[Change]) -> Result<Self, Error> {
+    /// Original count limit and error contract. Prepare and drop off-thread.
+    pub fn prepare(hz: u32, events: &[Change]) -> Res<Self> {
         if !(8000..=768_000).contains(&hz) {
             return Err(Error::Rate);
         }
-        if events.is_empty() || events.len() > MAX {
+        if events.len() > 10_001 {
             return Err(Error::Count);
+        }
+        Self::prepare_extended(hz, events, || false).map_err(|err| match err {
+            Failure::Map(e) => e,
+            // No cancellation, and the original count fits the full replay budget.
+            _ => Error::Storage,
+        })
+    }
+    /// Absolute tick to frames, including the negative pre-count.
+    pub fn frame_at(&self, tick: Tick) -> Res<Projection<Frame>> {
+        if tick.0.unsigned_abs() > 2 * LIMIT as u64 {
+            return Err(Error::Range);
+        }
+        let row = &self.rows[self.rows.partition_point(|r| r.tick <= tick.0).saturating_sub(1)];
+        let n = 4 * row.p * i128::from(tick.0 - row.tick) + row.origin();
+        fractional::integer(n, 4 * i128::from(row.q), LIMIT, Frame)
+    }
+    /// Absolute frame to ticks.
+    pub fn tick_at(&self, frame: Frame) -> Res<Projection<Tick>> {
+        if frame.0.unsigned_abs() > LIMIT as u64 {
+            return Err(Error::Range);
+        }
+        let row = &self.rows[self.frame_index(i128::from(frame.0) * G)];
+        let n = 4 * i128::from(row.q) * i128::from(frame.0) - row.origin() + 4 * row.p * i128::from(row.tick);
+        fractional::integer(n, 4 * row.p, 2 * LIMIT, Tick)
+    }
+    /// Index of the last eligible change, or zero before the first start.
+    pub fn active_change(&self, frame: Frame) -> Res<usize> {
+        if frame.0.unsigned_abs() > LIMIT as u64 {
+            return Err(Error::Range);
+        }
+        Ok(self.frame_index(i128::from(frame.0) * G))
+    }
+    /// Off-thread preparation of up to 98,304 starts. Polls before each
+    /// change and replayed duration. May fail before reaching the count
+    /// limit if exact replay would exceed 331,380,000 limb visits.
+    pub fn prepare_extended(hz: u32, events: &[Change], mut stop: impl FnMut() -> bool) -> Checked<Self> {
+        if !(8000..=768_000).contains(&hz) {
+            return Err(Error::Rate.into());
+        }
+        if events.is_empty() || events.len() > MAX {
+            return Err(Error::Count.into());
         }
         let mut rows: Vec<Row> = reserved(events.len())?;
         let (mut whole, mut frac, mut width) = (0u128, 0u128, 0u128);
@@ -255,13 +323,14 @@ impl PreparedMap {
         let mut small = Some((0, 1));
 
         for ev in events {
+            poll(&mut stop)?;
             let t = ev.tick.0;
             if !(0..=2 * LIMIT).contains(&t) {
-                return Err(Error::Range);
+                return Err(Error::Range.into());
             }
             if let Some(prev) = rows.last() {
                 if t <= prev.tick {
-                    return Err(Error::Order);
+                    return Err(Error::Order.into());
                 }
                 let (w, f, r) = duration(prev, t);
                 frac += f;
@@ -270,22 +339,23 @@ impl PreparedMap {
                 width += u128::from(r != 0);
                 small = small.and_then(|v| extend(v, r, prev.q as u64));
             } else if t != 0 {
-                return Err(Error::Order);
+                return Err(Error::Order.into());
             }
-            if whole > LIMIT as u128 || (whole == LIMIT as u128 && (frac != 0 || width != 0)) {
-                return Err(Error::Range);
+            if whole > F as u128 || (whole == F as u128 && (frac != 0 || width != 0)) {
+                return Err(Error::Range.into());
             }
             let (p, q) = ratio(hz, ev.tempo)?;
             // All integer queries compare 2q times the exact start with integers.
             // Split the 96-bit fraction to avoid overflowing the product.
             let m = 2 * q as u128;
             let product = ((((frac >> 64) * m) & 0xffff_ffff) << 64) + (frac as u64 as u128) * m;
-            let cell = whole * m + (((frac >> 64) * m) >> 32) + (product >> 96);
+            let cell = (((frac >> 64) * m) >> 32) + (product >> 96);
             let residue = product & MASK;
             let gap = U - residue;
             let uncertain = width > 0 && gap < width * m;
             if uncertain && small.is_none() {
-                exact.advance(&rows, t, events.len())?;
+                exact.advance(&rows, t, events.len(), &mut stop)?;
+                charge(&mut exact.work, exact.limbs.len())?;
             }
             // Even codes preserve equality, odd codes identify open intervals.
             // Only whole, frac and the residual propagate to the next start.
@@ -295,9 +365,15 @@ impl PreparedMap {
             } else {
                 2 * cell as i128 + i128::from(residue != 0 || width != 0)
             };
-            let due = project(code, 4 * q as i128, LIMIT, Frame)?.at_or_after.0;
-            rows.push(Row { p: p as i128, intercept: code - 4 * p as i128 * t as i128, q: q as i64, tick: t, due });
+
+            // The omitted residual can carry across a grid boundary.
+            let step = -(-code).div_euclid(4 * i128::from(q));
+            if whole as i128 + step > F {
+                return Err(Error::Range.into());
+            }
+            let phase = code - step * 4 * i128::from(q);
+            rows.push(Row { p: p as i128, q: q as i64, tick: t, due: whole as i128 + step, phase });
         }
-        Ok(Self { rows })
+        Ok(Self { rows, hz })
     }
 }

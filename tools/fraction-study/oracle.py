@@ -85,6 +85,12 @@ def verify(path):
             if op == "x":
                 tick = offline(rows[i,"old"],x,True)
                 assert offline(rows[i,"new"],tick,False) == y
+            if op == "clock":
+                assert c == 2*int((y*G)//1) + ((y*G).denominator != 1)
+                assert placement == int.from_bytes(pack(">d",float(Q(c,80*G))),"big")
+                pulse = Q(unpack(">d",placement.to_bytes(8,"big"))[0])
+                assert abs(pulse-y/40) <= Q(1,1<<18) + Q(3,80*G)
+                continue
             delta = abs(Q(c, 2*G) - y)
             maximum[op] = max(maximum.get(op, 0), delta)
             counts[op] = counts.get(op, 0) + 1

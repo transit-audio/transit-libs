@@ -1,4 +1,22 @@
+extern crate std;
+use self::std::{alloc::System, eprintln, format, hint::black_box, println, time::Instant, vec, vec::Vec};
 use super::*;
+use crate::{Change, MAX, Row, Tempo};
+use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
+#[global_allocator]
+static ALLOC: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
+
+fn build(hz: u32, v: &[Change]) -> Checked<PreparedMap> {
+    PreparedMap::prepare_extended(hz, v, || false)
+}
+
+// Independent joint coefficients prepared by the Python oracle.
+fn transfer(pair: &[Segment], f: i128) -> Res<Value> {
+    if !(-F..=F).contains(&f) {
+        return Err(Error::Range);
+    }
+    pair[pair.partition_point(|r| r.from <= f).saturating_sub(1)].project(f, F)
+}
 
 fn event(t: i64, b: f64) -> Change {
     Change { tick: Tick(t), tempo: Tempo::Binary64(b) }
@@ -9,9 +27,10 @@ fn emit(id: usize, op: &str, x: i128, y: Value) {
 }
 
 fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
-    let a = Map::prepare(hz, events).unwrap();
-    let revised = Map::prepare(hz, new).unwrap();
+    let a = build(hz, events).unwrap();
+    let revised = build(hz, new).unwrap();
     let pair = read_pair(id);
+    let batch = crate::Retime::prepare(&a, &revised, || false).unwrap();
 
     let integer = PreparedMap::prepare(hz, events).unwrap();
     for (tag, map) in [("old", &a), ("new", &revised)] {
@@ -50,6 +69,9 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
     for t in ticks {
         let y = a.at(t).unwrap();
         if t % G == 0 {
+            let public = a.fractional_frame((t / G) as f64).unwrap();
+            assert_eq!(public.as_f64().to_bits(), y.bits());
+            assert_eq!(public.nearest().0 as i128, y.nearest());
             let v = integer.frame_at(Tick((t / G) as i64)).unwrap();
             assert_eq!(y.nearest(), i128::from(v.nearest.0));
             assert_eq!(y.code().div_euclid(2 * G), i128::from(v.at_or_before.0));
@@ -70,6 +92,10 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
     for f in frames {
         let y = a.inverse(f).unwrap();
         if f % G == 0 {
+            let public = a.fractional_tick((f / G) as f64).unwrap();
+            assert_eq!(public.as_f64().to_bits(), y.bits());
+            assert_eq!(public.nearest().0 as i128, y.nearest());
+            println!("{id} clock {f} {} {}", y.code(), public.as_pulses().to_bits());
             let v = integer.tick_at(Frame((f / G) as i64)).unwrap();
             assert_eq!(y.nearest(), i128::from(v.nearest.0));
             assert_eq!(y.code().div_euclid(2 * G), i128::from(v.at_or_before.0));
@@ -83,28 +109,36 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
             assert_eq!(revised.inverse(f).unwrap().code(), y.code());
         }
         emit(id, "i", f, y);
-        emit(id, "x", f, transfer(&pair, f).unwrap());
-        let live = a.reanchor(&revised, f).unwrap();
+        let joint = transfer(&pair, f).unwrap();
+        if f % G == 0 {
+            let stored = Frame((f / G) as i64);
+            let live = a.reanchor(&revised, stored, 0.).unwrap();
+            assert_eq!(live.as_f64().to_bits(), a.estimate(&revised, f).unwrap().bits());
+            assert_eq!(batch.place(stored), Ok(Frame(joint.nearest() as i64)), "map {id}, input {stored:?}");
+            assert_eq!(a.place_in(&revised, stored, || false), Ok(Frame(joint.nearest() as i64)));
+        }
+        emit(id, "x", f, joint);
+        let live = a.estimate(&revised, f).unwrap();
         println!("{id} live {f} {} {}", live.code(), live.bits());
     }
 }
 fn capacity() {
     let small: Vec<_> = (0..128).map(|i| event(960 * i, 100. + i as f64 / 73.)).collect();
     let region = Region::new(ALLOC);
-    let ordinary = Map::prepare(48_000, &small).unwrap();
+    let ordinary = build(48_000, &small).unwrap();
     let m = region.change();
     assert_eq!(m.bytes_allocated - m.bytes_deallocated, 8192);
     assert_eq!(ordinary.rows.len(), 128);
     let mut polls = 0;
-    let rejected = Map::until(48_000, &small, || {
+    let rejected = PreparedMap::prepare_extended(48_000, &small, || {
         polls += 1;
         polls == 10
     });
-    assert_eq!(rejected.unwrap_err(), Error::Storage);
+    assert_eq!(rejected.unwrap_err(), Failure::Cancelled);
     assert_eq!(polls, 10);
     let now = Instant::now();
     for _ in 0..1000 {
-        black_box(Map::prepare(48_000, black_box(&small)).unwrap());
+        black_box(build(48_000, black_box(&small)).unwrap());
     }
     eprintln!("128 changes: retained=8192 avg_ns={}", now.elapsed().as_nanos() / 1000);
     let lead = 1_i64 << 34;
@@ -113,10 +147,10 @@ fn capacity() {
         changes.push(event(lead + i as i64, if i % 2 == 0 { 144. } else { 120. }));
     }
     let start = Region::new(ALLOC);
-    let witness = Map::prepare(48_000, &changes[..96_001]).unwrap();
+    let witness = build(48_000, &changes[..96_001]).unwrap();
     let mem = start.change();
     assert_eq!(mem.reallocations, 0);
-    assert_eq!(witness.work, 0);
+    assert_eq!(mem.allocations, 1);
     let end = (i128::from(lead) + 96_000) * G;
     let target = ((1_i128 << 39) + 2_200_000) * G;
     assert_eq!(witness.at(end).unwrap().code(), 2 * target);
@@ -133,16 +167,16 @@ fn capacity() {
     for (j, e) in second.iter_mut().enumerate().skip(1) {
         e.tempo = Tempo::Binary64(if j % 2 == 0 { 120.1 } else { 144.1 });
     }
-    let a = Map::prepare(48_000, &changes).unwrap();
-    let b = Map::prepare(48_000, &second).unwrap();
+    let a = build(48_000, &changes).unwrap();
+    let b = build(48_000, &second).unwrap();
     assert_eq!(size_of::<Row>(), 64);
     changes.push(event(lead + MAX as i64, 120.));
-    assert_eq!(Map::prepare(48_000, &changes).unwrap_err(), Error::Count);
+    assert_eq!(build(48_000, &changes).unwrap_err(), Failure::Map(Error::Count));
     changes.pop();
     let mut prep = vec![];
     for _ in 0..9 {
         let s = Instant::now();
-        black_box(Map::prepare(48_000, black_box(&changes)).unwrap());
+        black_box(build(48_000, black_box(&changes)).unwrap());
         prep.push(s.elapsed().as_nanos());
     }
     prep.sort();
@@ -163,7 +197,7 @@ fn capacity() {
                 let start = Instant::now();
                 let out = match op {
                     "forward" => left.at(black_box(i128::from(r.tick) * G + G / 3)),
-                    "live" => left.reanchor(&a, black_box(f)),
+                    "live" => left.reanchor(&a, Frame(black_box((f / G) as i64)), 0.125).map(|v| v.0).map_err(|_| Error::Range),
                     "inverse" => left.inverse(black_box(f)),
                     _ => transfer(&stress, black_box(2 * k as i128 * G + G / 7)),
                 }
@@ -178,7 +212,7 @@ fn capacity() {
             *time = before.elapsed().as_nanos() / 1024;
         }
         for x in [i128::MAX, i128::MIN] {
-            assert!(left.at(x).is_err() && left.inverse(x).is_err() && transfer(&stress, x).is_err() && left.reanchor(&a, x).is_err());
+            assert!(left.at(x).is_err() && left.inverse(x).is_err() && transfer(&stress, x).is_err() && left.estimate(&a, x).is_err());
         }
         let m = region.change();
         assert_eq!((m.allocations, m.deallocations, m.reallocations), (0, 0, 0));
@@ -200,34 +234,34 @@ fn replay() {
         v.push(event(t, 120.));
         let start = Instant::now();
         let region = Region::new(ALLOC);
-        let result = Map::prepare(48_000, &v);
+        let result = build(48_000, &v);
         let mem = region.change();
         eprintln!(
-            "replay rows={} peak={} elapsed_ms={} work={:?}",
+            "replay rows={} peak={} elapsed_ms={} failure={:?}",
             v.len(),
             mem.bytes_allocated,
             start.elapsed().as_millis(),
-            result.as_ref().map(|m| m.work)
+            result.as_ref().err()
         );
         if count == 4999 {
             // More polls than starts proves we can interrupt exact replay.
             let mut polls = 0;
-            let cancelled = Map::until(48_000, &v, || {
+            let cancelled = PreparedMap::prepare_extended(48_000, &v, || {
                 polls += 1;
                 polls > v.len()
             });
-            assert_eq!(cancelled.unwrap_err(), Error::Storage);
+            assert_eq!(cancelled.unwrap_err(), Failure::Cancelled);
             assert_eq!(polls, v.len() + 1);
             let m = result.unwrap();
-            assert!(m.work > 0);
+            assert_eq!(mem.allocations, 2);
             assert_eq!(m.at(i128::from(t) * G).unwrap().code(), 2 * i128::from(count) * 16_777_216 * G);
         } else {
-            assert_eq!(result.unwrap_err(), Error::Storage);
+            assert_eq!(result.unwrap_err(), Failure::WorkLimit);
         }
     }
 }
 
-pub(super) fn run() {
+pub fn run() {
     let counter = Region::new(ALLOC);
     drop(black_box(vec![0u8; black_box(16)]));
     assert_eq!(counter.change().allocations, 1);
@@ -248,15 +282,16 @@ pub(super) fn run() {
     pair(7, 48_000, &[event(0, 72.), event(1, 120.)], &[event(0, 72.), event(1, 48.)]);
     pair(8, 8000, &[event(0, 1000.)], &[event(0, 1000.)]);
     pair(9, 767_999, &[event(0, 5.000000000000001), event(1, 999.9999999999999)], &[event(0, 999.9999999999999), event(2, 5.000000000000001)]);
-    let pulses = Map::prepare(48_000, &[event(0, 135.)]).unwrap();
+    let pulses = build(48_000, &[event(0, 135.)]).unwrap();
     for x in [9.0_f64 / 128., -9. / 128., 0.1, -0.1, f64::from_bits(1), -0., (9.0_f64 / 128.).next_down(), (9.0_f64 / 128.).next_up()] {
         let v = input(x.to_bits(), true).unwrap();
+        assert_eq!(pulses.frame_at_pulse(x).unwrap().as_f64().to_bits(), pulses.at(v).unwrap().bits());
         emit(7, "p", i128::from(x.to_bits()), pulses.at(v).unwrap());
     }
     for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
         assert!(input(x.to_bits(), false).is_err());
     }
-    let m = Map::prepare(8000, &[event(0, 1000.)]).unwrap();
+    let m = build(8000, &[event(0, 1000.)]).unwrap();
     for sign in [-1, 1] {
         assert_eq!(m.at(sign * T).unwrap().code(), sign * 2 * F);
         assert_eq!(m.inverse(sign * F).unwrap().code(), sign * 2 * T);
@@ -266,7 +301,7 @@ pub(super) fn run() {
 
     emit(1, "x", 4875 * G, transfer(&read_pair(1), 4875 * G).unwrap());
     // Direct evaluation of an integer product would overflow here.
-    let extreme = Map::prepare(767_999, &[event(0, 5.000000000000001)]).unwrap();
+    let extreme = build(767_999, &[event(0, 5.000000000000001)]).unwrap();
     for sign in [-1, 1] {
         assert_eq!(extreme.at(sign * T).unwrap_err(), Error::Range);
         if sign > 0 {
@@ -281,8 +316,8 @@ pub(super) fn run() {
     for j in 1..=4096 {
         long.push(event(j, 120.1));
     }
-    let split = Map::prepare(48_000, &long).unwrap();
-    let original = Map::prepare(48_000, &long[..1]).unwrap();
+    let split = build(48_000, &long).unwrap();
+    let original = build(48_000, &long[..1]).unwrap();
     for i in 1..=4096 {
         for delta in [-1, 0, 1] {
             let t = i * G + delta;
@@ -302,7 +337,7 @@ pub(super) fn run() {
             t += words.next().unwrap();
         }
         events.push(event(t, 120.));
-        let map = Map::prepare(48_000, &events).unwrap();
+        let map = build(48_000, &events).unwrap();
         let integer = PreparedMap::prepare(48_000, &events).unwrap();
         let due = i128::from(f) * G + i128::from(side > 0);
         assert_eq!(map.rows.last().unwrap().due, due);
@@ -310,15 +345,33 @@ pub(super) fn run() {
         assert_eq!(map.inverse(i128::from(f) * G).unwrap().code(), 2 * i128::from(t) * G - side);
         assert_eq!(integer.frame_at(Tick(t)).unwrap().at_or_after, Frame(f + i64::from(side > 0)));
         assert_eq!(integer.active_change(Frame(f)).unwrap(), events.len() - 1 - usize::from(side > 0));
+        // Exact placement on each side of a half and the positive limit.
+        let one = build(48_000, &[event(0, 120.)]).unwrap();
+        let threshold = Frame((1 << 40) - f + 25 * t);
+        if threshold.0 <= 1 << 40 {
+            let want = if side > 0 { Err(Error::Range) } else { Ok(Frame(1 << 40)) };
+            assert_eq!(crate::Retime::prepare(&one, &map, || false).unwrap().place(threshold), want);
+            assert_eq!(one.place_in(&map, threshold, || false), want.map_err(Failure::Map));
+        }
+        events.pop();
+        events.push(event(t, 240.));
+        events.push(event(t + 1, 120.));
+        let edited = build(48_000, &events).unwrap();
+        let stored = Frame(25 * (t + 12));
+        let placed = Frame(f + 287 + i64::from(side > 0));
+        assert_eq!(one.place_in(&edited, stored, || false), Ok(placed));
+        assert_eq!(crate::Retime::prepare(&one, &edited, || false).unwrap().place(stored), Ok(placed));
         println!("11 near {side} {t} {f}");
     }
     for sign in [-1, 1] {
         let tiny = input((sign as f64 * 0.125).to_bits(), false).unwrap();
         let split = sign * F - tiny;
-        let live = m.reanchor(&m, split).unwrap();
+        let live = m.estimate(&m, split).unwrap();
         assert_eq!(live.code(), 2 * split);
         assert_eq!(live.bits(), (sign as f64 * ((1_u64 << 40) as f64 - 0.125)).to_bits());
     }
+    assert_eq!(crate::reserved::<u64>(usize::MAX).unwrap_err(), Error::Storage);
+    native_edits();
     capacity();
     replay();
 }
@@ -338,4 +391,85 @@ fn read_pair(id: usize) -> Vec<Segment> {
             }
         })
         .collect()
+}
+
+fn native_edits() {
+    use crate::Retime;
+    for n in [128, 512, 10_000, 98_302] {
+        let mut a: Vec<_> = (0..n).map(|i| event(i, 100.1 + i as f64 / 100_000.)).collect();
+        let mut b: Vec<_> = (0..n).map(|i| event(i, 100.1 + (n - 1 - i) as f64 / 100_000.)).collect();
+        a.push(event(n, 120.));
+        b.push(event(n, 240.));
+        if n < 98_303 {
+            b.push(event(n + 1, 120.));
+        }
+        let left = build(48_000, &a).unwrap();
+        let right = build(48_000, &b).unwrap();
+        let x = Frame(40 * n);
+        let start = Instant::now();
+        let mem = Region::new(ALLOC);
+        let result = left.place_in(&right, x, || false);
+        let usage = mem.change();
+        eprintln!("placement n={n} elapsed_us={} peak={} result={result:?}", start.elapsed().as_micros(), usage.bytes_allocated);
+        assert_eq!(usage.bytes_allocated, usage.bytes_deallocated);
+        assert_eq!(usage.reallocations, 0);
+        if n >= 10_000 {
+            assert_eq!(result, Err(Failure::WorkLimit));
+            let begin = Instant::now();
+            let region = Region::new(ALLOC);
+            assert_eq!(Retime::prepare(&left, &right, || false).unwrap_err(), Failure::WorkLimit);
+            let mem = region.change();
+            assert_eq!(mem.bytes_allocated, mem.bytes_deallocated);
+            eprintln!("bulk work limit n={n} elapsed_us={} peak={}", begin.elapsed().as_micros(), mem.bytes_allocated);
+            assert_eq!(left.place_in(&left, Frame(1 << 40), || false), Ok(Frame(1 << 40)));
+            assert_eq!(Retime::prepare(&left, &left, || false).unwrap().place(Frame(1 << 40)), Ok(Frame(1 << 40)));
+            assert_eq!(left.frame_at(Tick(0)).unwrap().nearest, Frame(0));
+        } else {
+            assert_eq!(result, Ok(Frame(x.0 - 12)));
+        }
+    }
+
+    for count in [128, 98_304] {
+        let first: Vec<_> = (0..count).map(|i| event(i * 2, 100.1 + i as f64 / 100_000.)).collect();
+        let second: Vec<_> = (0..count).map(|i| event((i * 2 - 1).max(0), 111.1 + i as f64 / 100_000.)).collect();
+        let a = build(48_000, &first).unwrap();
+        let b = build(48_000, &second).unwrap();
+        let before = Instant::now();
+        let region = Region::new(ALLOC);
+        let batch = Retime::prepare(&a, &b, || false).unwrap();
+        let mem = region.change();
+        eprintln!(
+            "bulk n={count} prep_us={} retained={} peak={}",
+            before.elapsed().as_micros(),
+            mem.bytes_allocated - mem.bytes_deallocated,
+            mem.bytes_allocated
+        );
+        let mut batches = [0u128; 9];
+        let region = Region::new(ALLOC);
+        for time in &mut batches {
+            let mut prev = Frame(i64::MIN);
+            let begin = Instant::now();
+            for i in 0..100_000 {
+                let frame = Frame(i * count * 58 / 100_000);
+                let output = batch.place(black_box(frame)).unwrap();
+                assert!(output >= prev);
+                prev = output;
+                if i % 1000 == 0 {
+                    assert_eq!(a.place_in(&b, frame, || false), Ok(output));
+                }
+            }
+            *time = begin.elapsed().as_nanos() / 100_000;
+        }
+        let calls = region.change();
+        assert_eq!((calls.allocations, calls.reallocations, calls.deallocations), (0, 0, 0));
+        batches.sort();
+        eprintln!("bulk n={count} min/median/max ns={}/{}/{}", batches[0], batches[4], batches[8]);
+        let start = Instant::now();
+        let region = Region::new(ALLOC);
+        for i in 0..10_000 {
+            black_box(a.place_in(&b, Frame(black_box(i * count * 57 / 10_000)), || false).unwrap());
+        }
+        let single = region.change();
+        eprintln!("individual n={count} avg_ns={} allocations={}", start.elapsed().as_nanos() / 10_000, single.allocations);
+    }
 }
