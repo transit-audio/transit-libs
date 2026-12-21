@@ -135,7 +135,50 @@ fn loudness<const N: usize>() {
         });
     }
 }
+// One extra word makes the stride odd in units of eight bytes on the
+// measured layouts. Verify coverage instead of assuming a Rust field order.
+#[repr(C)]
+struct Slot<T> {
+    state: T,
+    pad: u64,
+}
+
+fn placements<T>(mut make: impl FnMut() -> T) -> Vec<Slot<T>> {
+    (0..512).map(|_| Slot { state: make(), pad: 0 }).collect()
+}
+
+fn ordered<T>(slots: &mut [Slot<T>]) -> Vec<(usize, &mut T)> {
+    let mut states: Vec<_> = slots.iter_mut().map(|s| (std::ptr::from_ref(&s.state).addr() % 4096, &mut s.state)).collect();
+    states.sort_unstable_by_key(|pair| pair.0);
+    for (i, (offset, _)) in states.iter().enumerate() {
+        assert_eq!(*offset, i * 8, "layout cannot cover every eight-byte offset");
+    }
+    states
+}
+
+fn placement_sweep() {
+    let data: Vec<[f32; 6]> = (0..LEN).map(|i| std::array::from_fn(|j| signal(i + 17 * j))).collect();
+    let mut base = placements(|| prior::Integrated::new(48_000, [1.; 6]).unwrap());
+    let mut candidate = placements(|| Integrated::new(48_000, [1.; 6]).unwrap());
+    for ((offset, a), (_, b)) in ordered(&mut base).into_iter().zip(ordered(&mut candidate)) {
+        measure(&format!("placement/6/{offset}"), LEN, |new| {
+            let t = Instant::now();
+            if new {
+                current(b, opaque(&data));
+            } else {
+                previous(a, opaque(&data));
+            }
+            t.elapsed().as_secs_f64()
+        });
+        assert_eq!(a.gated_blocks(), b.gated_blocks(), "offset={offset}");
+        assert_eq!(a.integrated_lufs().map(f32::to_bits), b.integrated_lufs().map(f32::to_bits), "offset={offset}");
+    }
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--placement") {
+        return placement_sweep();
+    }
     for block in [32, 512] {
         for kind in ["active", "silent", "threshold"] {
             biquad::<4>(block, kind);

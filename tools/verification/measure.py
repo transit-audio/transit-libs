@@ -1,4 +1,5 @@
 """Compare the public APIs with the pre-change meter and single-channel filter."""
+import argparse
 import os
 import platform
 import re
@@ -74,9 +75,9 @@ def cpu_times():
     return None
 
 
-def timed_run(executable):
+def timed_run(executable, *args):
     before = cpu_times()
-    result = run(executable)
+    result = run(executable, *args)
     after = cpu_times()
     if before and after and after[1] > before[1]:
         idle = (after[0] - before[0]) / (after[1] - before[1])
@@ -87,9 +88,12 @@ def timed_run(executable):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--placement", action="store_true", help="sweep all 512 eight-byte offsets modulo 4096")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         executable = build(Path(tmp))
         print("ns per channel-sample (biquad) or frame (loudness), min median MAD")
         print("new/base is the dimensionless within-pair ratio")
-        timed_run(executable)
+        timed_run(executable, *(["--placement"] if args.placement else []))
         report(Path(tmp))

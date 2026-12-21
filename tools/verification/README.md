@@ -100,3 +100,8 @@ path outside the repository. This compares all builds with the first run,
 then writes a new file exclusively. Review its diff against the contract,
 independent package fixtures and other native targets. Never select
 different expectations per platform. Ordinary CI cannot refresh pins.
+
+Use `python tools/verification/measure.py --placement` for the optional
+six-channel x86-64 placement sweep. This requires a layout that covers
+all 512 eight-byte offsets modulo 4096. It fails if coverage is incomplete.
+See the [placement measurements](../../docs/migrations/loudness-placement.md).
