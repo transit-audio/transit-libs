@@ -129,3 +129,26 @@ by the paired grouped/original ratio. Complex operations include input
 restoration. Real transforms use separate output storage. Allocation,
 table preparation and comparison are outside timing. This measures
 transform cost only. No application consumer is switched by the study.
+
+## Consecutive reader positions
+
+Run `python tools/verification/positions.py` to compare two mono reads,
+the current stereo reader and groups of four output positions, both
+outlined and inlined. The synthetic resident planar source has unequal
+channel lengths and offsets. Every measured starting position is
+checked by bits along with source edges, short groups, odd tails and
+a rate switch after seven frames. Each timed call includes mapping,
+tap ranges, interpolation, gathers, scaling and stores. The four paths
+rotate order over twelve trials after warm-up. Units are ns per stereo
+frame, reported as minimum / median / MAD. The harness excludes disk
+cache management, loop wrapping, fades and mixing.
+
+Manual native verification runs both experiments. On Linux with GNU
+binutils and GDB, run `python tools/verification/positions.py --save pos`
+and `python tools/verification/fft.py --save transform` followed by
+`python tools/verification/trace_studies.py pos/positions transform/fft`.
+The debugger separately steps the first reached packed multiply in each
+identified candidate function. For the reader it looks for four binary32
+lanes in the outlined group. An absent instruction or missing debugger
+supplies no execution evidence. This diagnostic cannot establish that
+every loop, input or compiler uses the same instructions.

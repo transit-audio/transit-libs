@@ -40,6 +40,18 @@ jobs:
       - if: github.event_name == 'workflow_dispatch'
         run: |
           rustfmt --edition 2024 --check tools/verification/fft.rs tools/verification/grouped.rs
-          python tools/verification/fft.py --qualify
+          rustfmt --edition 2024 --check tools/verification/positions.rs
+          python tools/verification/positions.py --save positions-study
+          python tools/verification/fft.py --qualify --save fft-study
       - if: github.event_name == 'workflow_dispatch' && runner.arch == 'X64'
-        run: python tools/verification/fft.py --avx2 --qualify
+        run: python tools/verification/fft.py --avx2 --qualify --save fft-avx
+      - if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        run: |
+          if command -v gdb && command -v objdump && command -v nm; then
+            python tools/verification/trace_studies.py positions-study/positions fft-study/fft
+            if [ -f fft-avx/fft ]; then
+              python tools/verification/trace_studies.py fft-avx/fft
+            fi
+          else
+            echo "::warning::No debugger evidence for this host"
+          fi
