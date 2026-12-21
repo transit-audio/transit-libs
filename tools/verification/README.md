@@ -165,10 +165,11 @@ requires zero allocations, reallocations and deallocations for invalid,
 unchanged and changed weights at capacities 1, 16 and 64. The loudness
 package and its consumers have no dependency on the counter.
 
-The 16-lane timing alternates stereo and six active channels at 48 kHz.
+The 16-lane timing alternates stereo and a six-channel layout at 48 kHz.
+The six-channel layout excludes LFE.
 A populated call follows 24,137 frames, leaving two accepted windows and
 137 pending frames. Input preparation is outside the timer. The repeated
-case measures 1,024 changes per batch on the same warm storage. Both
+case measures 1,024 resets per batch on the same warm storage. Both
 report minimum, median and median absolute deviation over 101 trials
 after one warm-up. Single-call readings include timer overhead and can
 be quantized. These observations exclude host filter resets and give no
