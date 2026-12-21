@@ -265,6 +265,7 @@ fn arithmetic_span_withdraws_a_map_until_normal_eviction() {
     // if an arithmetic error incorrectly triggered step recovery.
     let limit_frames = (1_u64 << 40) / 100_000;
     let mut fit = Estimator::new(KEY);
+    let mut pinned = None;
     for i in 0..=64_u64 {
         let frame = if i == 0 { 0 } else { limit_frames + 1 - 1_500 + (i - 1) * 500 };
         let ns = frame * 100_000;
@@ -281,6 +282,9 @@ fn arithmetic_span_withdraws_a_map_until_normal_eviction() {
             0 | 1 => assert_eq!(result, Update::Warmup),
             2 | 3 | 64 => {
                 assert_eq!(result, Update::Fitted);
+                if i == 3 {
+                    pinned = Some(fit.snapshot().unwrap());
+                }
                 let info = fit.snapshot().unwrap().info();
                 assert_eq!(info.revision, if i == 64 { 3 } else { i - 1 });
                 assert_eq!(info.first_frame, if i == 64 { FIRST + limit_frames + 1 - 1_500 } else { FIRST });
@@ -289,12 +293,92 @@ fn arithmetic_span_withdraws_a_map_until_normal_eviction() {
                 assert_eq!(result, Update::Rejected(FitError::Arithmetic), "point {i}");
                 assert_eq!(fit.snapshot(), Err(ReadError::Absent));
                 assert_eq!(fit.counts().fitted, 2);
+                let old = pinned.unwrap();
+                let frame = old.info().observed_frame;
+                let reading = old.frame_to_host(KEY, frame, HOST + ns);
+                if i <= 5 {
+                    // The second rejection is exactly at the old deadline.
+                    assert_eq!(reading.unwrap().info.revision, 2);
+                    if i == 5 {
+                        assert_eq!(old.frame_to_host(KEY, frame, HOST + ns + 1), Err(ReadError::Stale));
+                    }
+                } else {
+                    assert_eq!(reading, Err(ReadError::Stale));
+                }
             }
         }
         assert_eq!(fit.len(), (i as usize + 1).min(64));
         assert_eq!(fit.counts().discontinuities, 0);
     }
     assert_eq!(fit.counts().rejected, 60);
+}
+
+#[test]
+fn arithmetic_recovery_counts_window_advances_after_the_last_bad_stamp() {
+    use transit_time_device_clock::FitError;
+    // Keep the frame clock affine. The backend callback catches up to
+    // it after a single oversized delay or a whole window of them.
+    let delay = (1_i64 << 40) + 1;
+    for bad in [1_u64, 80] {
+        for (first_ms, interval_ms, restored) in [(4_u64, 4_u64, 64_u64), (1, 4, 65), (1, 1, 253)] {
+            let mut fit = Estimator::new(KEY);
+            for n in 1..=bad + restored {
+                let ms = if n <= bad { 4 * (n - 1) } else { 4 * (bad - 1) + first_ms + interval_ms * (n - bad - 1) };
+                let ns = ms * 1_000_000;
+                let result = fit.update(Observation {
+                    first_frame: FIRST + ms * 128,
+                    frames: 128,
+                    host_ns: HOST + ns,
+                    backend_frame_ns: ns as i64 + delay,
+                    backend_callback_ns: ns as i64 + if n <= bad { 0 } else { delay },
+                    ..point(0)
+                });
+                if n == bad + restored {
+                    assert_eq!(result, Update::Fitted);
+                    assert_eq!(fit.snapshot().unwrap().info().revision, 1);
+                    assert_eq!(fit.len(), 64);
+                } else if ms < 100 {
+                    assert_eq!(result, Update::Warmup);
+                } else {
+                    assert_eq!(result, Update::Rejected(FitError::Arithmetic));
+                    assert_eq!(fit.snapshot(), Err(ReadError::Absent));
+                }
+                assert_eq!(fit.counts().discontinuities, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_later_residual_step_can_extend_warmup_past_eviction() {
+    // Once the oversized delays age out, the last 3 ms outlier becomes
+    // visible to the model. The four-point step starts a new span.
+    let mut fit = Estimator::new(KEY);
+    let delay = (1_i64 << 40) + 1;
+    for n in 0..=111_u64 {
+        let ns = (n * 4_000_000) as i64;
+        let update = fit.update(Observation {
+            first_frame: FIRST + n * 512,
+            frames: 512,
+            host_ns: HOST + ns as u64,
+            backend_frame_ns: ns + delay + if n == 26 { 3_000_000 } else { 0 },
+            backend_callback_ns: ns + if n < 26 { 0 } else { delay },
+            ..point(0)
+        });
+        match n {
+            0..=24 => assert_eq!(update, Update::Warmup),
+            25..=88 => assert_eq!(update, Update::Rejected(transit_time_device_clock::FitError::Arithmetic)),
+            89..=110 => {
+                assert_eq!(update, Update::Warmup);
+                assert_eq!(fit.counts().discontinuities, 1);
+                assert_eq!(fit.snapshot(), Err(ReadError::Warmup));
+            }
+            _ => {
+                assert_eq!(update, Update::Fitted);
+                assert_eq!(fit.snapshot().unwrap().info().span_ns, 100_000_000);
+            }
+        }
+    }
 }
 
 #[test]

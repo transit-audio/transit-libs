@@ -50,10 +50,11 @@ The strict checker must now fail on the unadapted legacy pair
 The 21 fits from 84 through 120, 126 through 158 and 168 through 172
 (step four within each group) report arithmetic failure with no map.
 Read 162 reports 19 rejected fits and zero discontinuities in place of
-zero and two. The other 41 pairs remain exact. Verify the original
-restart, counters and placement through the application adapter before
-adoption. Keep this comparison separate from the signed limit and
-bounded history tests in the library.
+zero and two. The other 41 pairs remain exact. Accept this declared
+[recovery difference](../../crates/time/device-clock/README.md#recovery-after-a-rejected-fit).
+The application must preserve the cause, apply existing wait, fallback
+and uncertainty rules during recovery and leave committed placements
+unchanged. Verify those behaviors through the adapter before adoption.
 
 Three independent regressions fail on `9e5dd1c`. A consistent 60 ms
 tail masks the range error as warmup. A 150 ms tail after a large gap

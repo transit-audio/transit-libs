@@ -16,9 +16,10 @@ after a genuine model failure still reports its own result.
 Reporting the error while silently pruning the window would leave a
 false break in the counters and affect subsequent fits. Retrying cannot
 restore an exhausted revision. Consumers must handle rejection separately
-from warmup and fence withdrawn snapshots. Any legacy restart and its
-visible counters belong in the application adapter. Compare that adapter
-to legacy records and test the library rejection directly. Keep the
+from warmup and fence withdrawn snapshots. Accept a longer recovery
+interval instead of reconstructing the legacy restart. The application
+can apply its warmup policy while preserving the rejection cause.
+Check application placement separately from library recovery. Keep the
 unadapted replay strict to expose differences.
 
 No change to valid fit arithmetic, observation thinning, bounds or
