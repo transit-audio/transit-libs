@@ -31,6 +31,11 @@ No estimate until at least one block survives both gates.
   −70 + (index + 0.5) × 0.05 is strictly above it. Return LUFS of their
   mean energy, or None if none remain. No fusion or reassociation.
 
+Only an accepted block changes the histogram during a measurement, and
+each such change increments the count. The reading depends solely on
+these inputs. Callers may cache the reading by count within a measurement,
+including at saturation. Discard the cache when a new measurement starts.
+
 A complete list of blocks would grow without bound. Histogram gating
 intentionally approximates the relative decision at bin centers. Keep
 both consumers on the same grid. Verify edge decisions, fixed storage,

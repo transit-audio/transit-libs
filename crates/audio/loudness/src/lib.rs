@@ -168,6 +168,13 @@ impl<const N: usize> Integrated<N> {
 
     /// Counts completed blocks strictly above the absolute gate of −70 LUFS,
     /// before applying the relative gate.
+    ///
+    /// Within one measurement, an unchanged count guarantees the same
+    /// [integrated reading](Self::integrated_lufs), including `None` or the
+    /// exact bits of `Some`. This holds at saturation. Invalidate cached
+    /// readings on [reset](Self::reset), a successful
+    /// [weight reset](Self::reset_with_weights) or meter replacement.
+    /// A rejected reset leaves the cache valid.
     pub fn gated_blocks(&self) -> u64 {
         self.accepted
     }
