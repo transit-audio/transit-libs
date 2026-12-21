@@ -18,6 +18,11 @@ transit-math-portable.workspace = true
 rustfft = "6.4.1"
 stats_alloc = "0.1.10"
 
+# Keep process-wide allocation counts independent of libtest activity.
+[[test]]
+name = "fft_no_alloc"
+harness = false
+
 [[bench]]
 name = "fft"
 harness = false

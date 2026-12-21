@@ -1,8 +1,8 @@
-//! Count process allocations in this single-test binary.
+//! Run without libtest because the allocator counts the whole process.
 mod fft_support;
 
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
-use std::alloc::System;
+use std::{alloc::System, hint::black_box};
 use transit_math_fft::{self as fft, Complex, Float, MAX_LEN, MIN_LEN};
 
 #[global_allocator]
@@ -30,14 +30,20 @@ fn every_entry_point<T: Float>() {
             assert!(fft::inverse_real(&tw, &spec, &mut y, &mut scratch[..n / 2 - 1]).is_err());
             Ok::<(), fft::FftError>(())
         })();
+        black_box((&tw, &x, &spec, &y, &scratch));
         let stats = region.change();
         assert_eq!(res, Ok(()));
         assert!(stats.allocations == 0 && stats.deallocations == 0 && stats.reallocations == 0, "n = {n}: {stats:?}");
     }
 }
 
-#[test]
-fn no_entry_point_allocates() {
+fn main() {
+    let control = Region::new(ALLOC);
+    drop(black_box(vec![0u8; 64]));
+    let stats = control.change();
+    assert!(stats.allocations > 0 && stats.deallocations > 0, "allocator control failed");
+
     every_entry_point::<f32>();
     every_entry_point::<f64>();
+    println!("FFT allocation checks passed for f32 and f64 at {MIN_LEN} and {MAX_LEN}");
 }
