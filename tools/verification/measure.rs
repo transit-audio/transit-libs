@@ -135,6 +135,53 @@ fn loudness<const N: usize>() {
         });
     }
 }
+// Compare the same capacity, input and cache policy against the adoption pin.
+fn padded<const N: usize>(active: usize) {
+    let mut weights = [0.; N];
+    weights[..active].fill(1.);
+    let data: Vec<[f32; N]> = (0..LEN).map(|i| std::array::from_fn(|j| if j < active { signal(i + 17 * j) } else { 0. })).collect();
+    let mut old = dense::Integrated::new(48_000, opaque(weights)).unwrap();
+    let mut new = Integrated::new(48_000, opaque(weights)).unwrap();
+    let mut reads = [vec![(0, None); LEN / 128], vec![(0, None); LEN / 128]];
+    let mut calls = 0;
+    let mut cache = [(0, None); 2];
+    measure(&format!("cached/{N}/{active}"), LEN, |candidate| {
+        let index = candidate as usize;
+        let output = &mut reads[index];
+        let cached = &mut cache[index];
+        macro_rules! feed {
+            ($meter:ident) => {{
+                let meter = opaque(&mut $meter);
+                for (block, reading) in opaque(&data).chunks_exact(128).zip(output) {
+                    for frame in block {
+                        meter.push(frame);
+                    }
+                    let count = meter.gated_blocks();
+                    if cached.0 != count {
+                        *cached = (count, meter.integrated_lufs().map(f32::to_bits));
+                    }
+                    *reading = *cached;
+                }
+            }};
+        }
+        let start = Instant::now();
+        if candidate {
+            feed!(new)
+        } else {
+            feed!(old)
+        }
+        opaque(&reads[index]);
+        let elapsed = start.elapsed().as_secs_f64();
+        calls += 1;
+        if calls % 2 == 0 {
+            for (i, (a, b)) in reads[0].iter().zip(&reads[1]).enumerate() {
+                assert_eq!(a, b, "capacity={N} active={active} read={i}");
+            }
+        }
+        elapsed
+    });
+}
+
 // One extra word makes the stride odd in units of eight bytes on the
 // measured layouts. Verify coverage instead of assuming a Rust field order.
 #[repr(C)]
@@ -190,4 +237,10 @@ fn main() {
     loudness::<4>();
     loudness::<6>();
     loudness::<8>();
+    padded::<1>(1);
+    padded::<2>(2);
+    padded::<6>(6);
+    for active in [0, 1, 2, 6, 8, 16] {
+        padded::<16>(active);
+    }
 }

@@ -29,6 +29,11 @@ highest center (about +19.975 LUFS), even a positive count gives `None`.
 This can happen when the loudness of the accepted blocks' mean energy
 reaches about +29.975 LUFS.
 
+At capacities above eight, the meter skips trailing zero-weight lanes
+during sample accumulation.
+Interior zero weights retain their place in channel order. A frame with
+no weighted lanes still advances time. See the [proof](docs/adr/0004-weighted-prefix.md).
+
 On a layout change, reset the upstream filters and call
 [`reset_with_weights`](docs/adr/0003-weight-reset.md) with finite,
 nonnegative weights. Set unused channels to zero weight. Success clears
