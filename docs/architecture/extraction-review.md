@@ -29,9 +29,10 @@ and record parity, callback cost and removal of the duplicate.
 
 | Area | Evidence and remaining work |
 | --- | --- |
+| Device clock | [Measurement and replay results](../migrations/device-clock.md) cover the library. Require application placement replays before adoption. |
 | Musical time | [Prepared conversions](../adr/0016-musical-time.md) and [fractional placement](fractional-production.md) are implemented. Require the downstream block-boundary and pedal-restore replays from the [consumer review](musical-time-review.md). |
 | Signed PCM | [Packed conversion measurements](../migrations/pcm-performance.md) separate capture gains from the adapter change needed for render. Verify both paths in the caller. |
-| Loudness | [Channel processing](../migrations/channel-processing.md) and [meter placement](../migrations/loudness-placement.md) explain the six-channel measurements. Follow the [cache and reset rules](../../crates/audio/loudness/README.md) and measure the complete filter chain. |
+| Loudness | [Meter placement](../migrations/loudness-placement.md) and [fixed-capacity measurements](../../tools/verification/README.md#fixed-capacity-loudness) cover different costs. Follow the [cache and reset rules](../../crates/audio/loudness/README.md) and measure the complete filter chain. |
 | FFT | [Grouped butterflies](../migrations/fft-performance.md) regress on some builds. Require an end-to-end consumer result before changing production. Keep [pitch extraction](pcm-review.md) deferred pending application compatibility. |
 | Resampling | [Consecutive output measurements](../migrations/resample-performance.md) favor different paths by rate and host. Keep the existing interfaces. |
 
