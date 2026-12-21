@@ -60,6 +60,13 @@ open until the actual consumers and controls pass.
 
 ## Resource evidence
 
+These measurements describe the original [fractional contract](../../crates/time/musical/docs/adr/0002-fractional.md).
+[Explicit caller limits](../../crates/time/musical/docs/adr/0004-policy.md)
+supersede the historical ceilings. The study now supplies visit allowances
+to exercise refusal. Run `python tools/fraction-study/run.py` for observed
+poll intervals, including preflight and the final gap before return.
+Timings include instrumentation and scheduling. No deadline is implied.
+
 Windows x86-64, Ryzen 9 5900X, Rust 1.99.1, release with overflow checks.
 Load before and after the production run was 65% and 57%. Timings
 include scheduling noise. They cannot establish callback deadlines.

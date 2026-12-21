@@ -1,14 +1,19 @@
+use crate::{
+    Limit::{AtMost, Unlimited},
+    Limits, Stop,
+};
+const UNLIMITED: Limits = Limits { bytes: Unlimited, visits: Unlimited };
 extern crate std;
 use self::std::{alloc::System, eprintln, format, hint::black_box, println, time::Instant, vec, vec::Vec};
 use super::*;
-use crate::{Change, Resources, Row, Tempo};
+use crate::{Change, Row, Tempo};
 const MAX: usize = 98_304;
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 #[global_allocator]
 static ALLOC: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 
 fn build(hz: u32, v: &[Change]) -> Checked<PreparedMap> {
-    PreparedMap::prepare_extended(hz, v, || false)
+    PreparedMap::prepare(hz, v, UNLIMITED, Stop::Never).result
 }
 
 // Independent joint coefficients prepared by the Python oracle.
@@ -31,9 +36,9 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
     let a = build(hz, events).unwrap();
     let revised = build(hz, new).unwrap();
     let pair = read_pair(id);
-    let batch = crate::Retime::prepare(&a, &revised, || false).unwrap();
+    let batch = crate::Retime::prepare(&a, &revised, UNLIMITED, Stop::Never).result.unwrap();
 
-    let integer = PreparedMap::prepare(hz, events).unwrap();
+    let integer = PreparedMap::prepare(hz, events, UNLIMITED, Stop::Never).result.unwrap();
     for (tag, map) in [("old", &a), ("new", &revised)] {
         for row in &map.rows {
             println!("{id} {tag} {} {} {}", row.tick, row.p, row.q);
@@ -116,7 +121,7 @@ fn pair(id: usize, hz: u32, events: &[Change], new: &[Change]) {
             let live = a.reanchor(&revised, stored, 0.).unwrap();
             assert_eq!(live.as_f64().to_bits(), a.estimate(&revised, f).unwrap().bits());
             assert_eq!(batch.place(stored), Ok(Frame(joint.nearest() as i64)), "map {id}, input {stored:?}");
-            assert_eq!(a.place_in(&revised, stored, || false), Ok(Frame(joint.nearest() as i64)));
+            assert_eq!(a.place_in(&revised, stored, UNLIMITED, Stop::Never).result, Ok(Frame(joint.nearest() as i64)));
         }
         emit(id, "x", f, joint);
         let live = a.estimate(&revised, f).unwrap();
@@ -131,10 +136,16 @@ fn capacity() {
     assert_eq!(m.bytes_allocated - m.bytes_deallocated, 8192);
     assert_eq!(ordinary.rows.len(), 128);
     let mut polls = 0;
-    let rejected = PreparedMap::prepare_extended(48_000, &small, || {
-        polls += 1;
-        polls == 10
-    });
+    let rejected = PreparedMap::prepare(
+        48_000,
+        &small,
+        UNLIMITED,
+        Stop::Poll(&mut || {
+            polls += 1;
+            polls == 10
+        }),
+    )
+    .result;
     assert_eq!(rejected.unwrap_err(), Failure::Cancelled);
     assert_eq!(polls, 10);
     let now = Instant::now();
@@ -221,7 +232,65 @@ fn capacity() {
         eprintln!("{op} ns min/median/max={}/{}/{} max_single={worst}", batches[0], batches[50], batches[100]);
     }
 }
+// Wall-clock observations only. Include entry, terminal cleanup and
+// scheduling delays. Do not turn noisy timings into acceptance thresholds.
+fn gaps<T>(label: &str, call: impl FnOnce(Stop<'_>) -> crate::Report<T>) -> crate::Report<T> {
+    let mut polls = 0;
+    let mut first = 0;
+    let mut longest = 0;
+    let start = Instant::now();
+    let mut previous = start;
+    let report = call(Stop::Poll(&mut || {
+        let now = Instant::now();
+        let gap = now.duration_since(previous).as_nanos();
+        if polls == 0 {
+            first = gap
+        } else {
+            longest = longest.max(gap)
+        }
+        previous = now;
+        polls += 1;
+        false
+    }));
+    let exit = previous.elapsed().as_nanos();
+    eprintln!("poll {label} calls={polls} entry_ns={first} between_max_ns={longest} exit_ns={exit}");
+    report
+}
+
+fn poll_cases() {
+    let mut events: Vec<_> =
+        (0..260_000).map(|i| Change { tick: Tick(i * 240), tempo: Tempo::Micros(400_000 + (i * 97 % 200_001) as u32) }).collect();
+    for label in ["midi", "mixed"] {
+        if label == "mixed" {
+            events[259_998].tempo = Tempo::Hundredths(11_111);
+            events[259_999].tempo = Tempo::Binary64(120.3);
+        }
+        let pre = gaps(&format!("preflight-{label}"), |stop| crate::Estimate::map(&events, UNLIMITED, stop));
+        assert!(pre.result.is_ok());
+        let m = gaps(label, |stop| PreparedMap::prepare(48_000, &events, UNLIMITED, stop));
+        assert!(m.result.is_ok());
+        assert_eq!(m.usage.retained_bytes, pre.result.unwrap().rows);
+    }
+    let limited = Limits { visits: AtMost(8192), ..UNLIMITED };
+    assert_eq!(gaps("refusal", |stop| PreparedMap::prepare(48_000, &events, limited, stop)).result.unwrap_err(), Failure::WorkLimit);
+    let mut remaining = 8192;
+    let cancelled = gaps("cancel", |mut stop| {
+        PreparedMap::prepare(
+            48_000,
+            &events,
+            UNLIMITED,
+            Stop::Poll(&mut || {
+                remaining -= 1;
+                stop.poll().is_err() || remaining == 0
+            }),
+        )
+    });
+    assert_eq!(cancelled.result.unwrap_err(), Failure::Cancelled);
+    assert_eq!(cancelled.usage.retained_bytes, 0);
+}
+
 fn replay() {
+    poll_cases();
     for count in [4999, 49_151] {
         let mut v = vec![];
         let mut t = 0;
@@ -235,7 +304,8 @@ fn replay() {
         v.push(event(t, 120.));
         let start = Instant::now();
         let region = Region::new(ALLOC);
-        let result = PreparedMap::prepare_with(48_000, &v, &mut Resources { visits: Some(331_380_000), ..Resources::default() }, || false);
+        let report = PreparedMap::prepare(48_000, &v, Limits { visits: AtMost(331_380_000), ..UNLIMITED }, Stop::Never);
+        let result = report.result;
         let mem = region.change();
         eprintln!(
             "replay rows={} peak={} elapsed_ms={} failure={:?}",
@@ -244,13 +314,23 @@ fn replay() {
             start.elapsed().as_millis(),
             result.as_ref().err()
         );
+        assert_eq!(report.usage.peak_bytes, mem.bytes_allocated);
+        assert_eq!(report.usage.retained_bytes, mem.bytes_allocated - mem.bytes_deallocated);
         if count == 4999 {
+            let again = gaps("map-replay", |stop| PreparedMap::prepare(48_000, &v, UNLIMITED, stop));
+            assert_eq!(again.usage, report.usage);
             // More polls than starts proves we can interrupt exact replay.
             let mut polls = 0;
-            let cancelled = PreparedMap::prepare_extended(48_000, &v, || {
-                polls += 1;
-                polls > v.len() + 1
-            });
+            let cancelled = PreparedMap::prepare(
+                48_000,
+                &v,
+                UNLIMITED,
+                Stop::Poll(&mut || {
+                    polls += 1;
+                    polls > v.len() + 1
+                }),
+            )
+            .result;
             assert_eq!(cancelled.unwrap_err(), Failure::Cancelled);
             assert_eq!(polls, v.len() + 2);
             let m = result.unwrap();
@@ -339,7 +419,7 @@ pub fn run() {
         }
         events.push(event(t, 120.));
         let map = build(48_000, &events).unwrap();
-        let integer = PreparedMap::prepare(48_000, &events).unwrap();
+        let integer = PreparedMap::prepare(48_000, &events, UNLIMITED, Stop::Never).result.unwrap();
         let due = i128::from(f) * G + i128::from(side > 0);
         assert_eq!(map.rows.last().unwrap().due, due);
         assert_eq!(map.at(i128::from(t) * G).unwrap().code(), 2 * i128::from(f) * G + side);
@@ -351,8 +431,8 @@ pub fn run() {
         let threshold = Frame((1 << 40) - f + 25 * t);
         if threshold.0 <= 1 << 40 {
             let want = if side > 0 { Err(Error::Range) } else { Ok(Frame(1 << 40)) };
-            assert_eq!(crate::Retime::prepare(&one, &map, || false).unwrap().place(threshold), want);
-            assert_eq!(one.place_in(&map, threshold, || false), want.map_err(Failure::Map));
+            assert_eq!(crate::Retime::prepare(&one, &map, UNLIMITED, Stop::Never).result.unwrap().place(threshold), want);
+            assert_eq!(one.place_in(&map, threshold, UNLIMITED, Stop::Never).result, want.map_err(Failure::Map));
         }
         events.pop();
         events.push(event(t, 240.));
@@ -360,8 +440,8 @@ pub fn run() {
         let edited = build(48_000, &events).unwrap();
         let stored = Frame(25 * (t + 12));
         let placed = Frame(f + 287 + i64::from(side > 0));
-        assert_eq!(one.place_in(&edited, stored, || false), Ok(placed));
-        assert_eq!(crate::Retime::prepare(&one, &edited, || false).unwrap().place(stored), Ok(placed));
+        assert_eq!(one.place_in(&edited, stored, UNLIMITED, Stop::Never).result, Ok(placed));
+        assert_eq!(crate::Retime::prepare(&one, &edited, UNLIMITED, Stop::Never).result.unwrap().place(stored), Ok(placed));
         println!("11 near {side} {t} {f}");
     }
     for sign in [-1, 1] {
@@ -409,9 +489,26 @@ fn native_edits() {
         let x = Frame(40 * n);
         let start = Instant::now();
         let mem = Region::new(ALLOC);
-        let result = left.place_in_with(&right, x, &mut Resources { visits: Some(1 << 20), ..Resources::default() }, || false);
+        let report = left.place_in(&right, x, Limits { visits: AtMost(1 << 20), ..UNLIMITED }, Stop::Never);
+        let result = report.result;
         let usage = mem.change();
         eprintln!("placement n={n} elapsed_us={} peak={} result={result:?}", start.elapsed().as_micros(), usage.bytes_allocated);
+        assert_eq!(report.usage.peak_bytes, usage.bytes_allocated);
+        assert_eq!(report.usage.retained_bytes, 0);
+        if n == 512 {
+            assert_eq!(gaps("isolated-replay", |stop| left.place_in(&right, x, UNLIMITED, stop)).result, result);
+            let bulk = gaps("bulk-replay", |stop| {
+                let region = Region::new(ALLOC);
+                let report = Retime::prepare(&left, &right, UNLIMITED, stop);
+                let mem = region.change();
+                assert_eq!(mem.reallocations, 0);
+                assert_eq!(report.usage.peak_bytes, mem.bytes_allocated);
+                assert_eq!(report.usage.retained_bytes, mem.bytes_allocated - mem.bytes_deallocated);
+                assert!(report.usage.peak_bytes > report.usage.retained_bytes);
+                report
+            });
+            assert_eq!(bulk.result.unwrap().place(x).map_err(Failure::Map), result);
+        }
         assert_eq!(usage.bytes_allocated, usage.bytes_deallocated);
         assert_eq!(usage.reallocations, 0);
         if n >= 10_000 {
@@ -419,14 +516,14 @@ fn native_edits() {
             let begin = Instant::now();
             let region = Region::new(ALLOC);
             assert_eq!(
-                Retime::prepare_with(&left, &right, &mut Resources { visits: Some(1 << 24), ..Resources::default() }, || false).unwrap_err(),
+                Retime::prepare(&left, &right, Limits { visits: AtMost(1 << 24), ..UNLIMITED }, Stop::Never).result.unwrap_err(),
                 Failure::WorkLimit
             );
             let mem = region.change();
             assert_eq!(mem.bytes_allocated, mem.bytes_deallocated);
             eprintln!("bulk work limit n={n} elapsed_us={} peak={}", begin.elapsed().as_micros(), mem.bytes_allocated);
-            assert_eq!(left.place_in(&left, Frame(1 << 40), || false), Ok(Frame(1 << 40)));
-            assert_eq!(Retime::prepare(&left, &left, || false).unwrap().place(Frame(1 << 40)), Ok(Frame(1 << 40)));
+            assert_eq!(left.place_in(&left, Frame(1 << 40), UNLIMITED, Stop::Never).result, Ok(Frame(1 << 40)));
+            assert_eq!(Retime::prepare(&left, &left, UNLIMITED, Stop::Never).result.unwrap().place(Frame(1 << 40)), Ok(Frame(1 << 40)));
             assert_eq!(left.frame_at(Tick(0)).unwrap().nearest, Frame(0));
         } else {
             assert_eq!(result, Ok(Frame(x.0 - 12)));
@@ -440,8 +537,11 @@ fn native_edits() {
         let b = build(48_000, &second).unwrap();
         let before = Instant::now();
         let region = Region::new(ALLOC);
-        let batch = Retime::prepare(&a, &b, || false).unwrap();
+        let report = Retime::prepare(&a, &b, UNLIMITED, Stop::Never);
+        let batch = report.result.unwrap();
         let mem = region.change();
+        assert_eq!(report.usage.peak_bytes, mem.bytes_allocated);
+        assert_eq!(report.usage.retained_bytes, mem.bytes_allocated - mem.bytes_deallocated);
         eprintln!(
             "bulk n={count} prep_us={} retained={} peak={}",
             before.elapsed().as_micros(),
@@ -459,7 +559,7 @@ fn native_edits() {
                 assert!(output >= prev);
                 prev = output;
                 if i % 1000 == 0 {
-                    assert_eq!(a.place_in(&b, frame, || false), Ok(output));
+                    assert_eq!(a.place_in(&b, frame, UNLIMITED, Stop::Never).result, Ok(output));
                 }
             }
             *time = begin.elapsed().as_nanos() / 100_000;
@@ -471,7 +571,7 @@ fn native_edits() {
         let start = Instant::now();
         let region = Region::new(ALLOC);
         for i in 0..10_000 {
-            black_box(a.place_in(&b, Frame(black_box(i * count * 57 / 10_000)), || false).unwrap());
+            black_box(a.place_in(&b, Frame(black_box(i * count * 57 / 10_000)), UNLIMITED, Stop::Never).result.unwrap());
         }
         let single = region.change();
         eprintln!("individual n={count} avg_ns={} allocations={}", start.elapsed().as_nanos() / 10_000, single.allocations);

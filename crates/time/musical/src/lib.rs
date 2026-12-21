@@ -6,11 +6,13 @@
 //!
 //! ```rust
 //! use transit_time_musical::{Change, Frame, PreparedMap, Tempo, Tick};
+//! use transit_time_musical::{Limit::AtMost, Limits, Stop};
+//! let limits = Limits { bytes: AtMost(4096), visits: AtMost(100) };
 //! let changes = [
 //!     Change { tick: Tick(0), tempo: Tempo::Binary64(159.0) },
 //!     Change { tick: Tick(53), tempo: Tempo::Hundredths(12_000) },
 //! ];
-//! let map = PreparedMap::prepare(48_000, &changes).unwrap();
+//! let map = PreparedMap::prepare(48_000, &changes, limits, Stop::Never).result.unwrap();
 //! assert_eq!(map.frame_at(Tick(53)).unwrap().at_or_after, Frame(1000));
 //! assert_eq!(map.active_change(Frame(999)).unwrap(), 0);
 //! assert_eq!(map.active_change(Frame(1000)).unwrap(), 1);
@@ -20,8 +22,10 @@
 //! Keep the result until the final decision. Prepare any bulk retime off-thread.
 //! ```rust
 //! use transit_time_musical::{Change,Frame,PreparedMap,Retime,Tempo,Tick};
-//! let map = |b| PreparedMap::prepare_extended(48_000,
-//!     &[Change {tick:Tick(0),tempo:Tempo::Binary64(b)}], ||false).unwrap();
+//! use transit_time_musical::{Limit::AtMost, Limits, Stop};
+//! let limits = Limits { bytes: AtMost(4096), visits: AtMost(100) };
+//! let map = |b| PreparedMap::prepare(48_000,
+//!     &[Change {tick:Tick(0),tempo:Tempo::Binary64(b)}], limits, Stop::Never).result.unwrap();
 //! let old=map(135.0);
 //! let end=old.frame_at_pulse(9.0/128.0).unwrap();
 //! assert_eq!(end.nearest(),Frame(63));
@@ -33,9 +37,9 @@
 //! assert_eq!(tick.nearest(),Tick(3));
 //! let new=map(120.0);
 //! assert_eq!(old.reanchor(&new,Frame(62),0.5).unwrap().as_f64(),70.3125);
-//! let edit=Retime::prepare(&old,&new,||false).unwrap();
+//! let edit=Retime::prepare(&old,&new,limits,Stop::Never).result.unwrap();
 //! assert_eq!(edit.place(Frame(60)).unwrap(),Frame(68));
-//! assert_eq!(old.place_in(&new,Frame(60),||false).unwrap(),Frame(68));
+//! assert_eq!(old.place_in(&new,Frame(60),limits,Stop::Never).result.unwrap(),Frame(68));
 //! ```
 
 extern crate alloc;
@@ -106,7 +110,8 @@ pub use exact::Retime;
 use fractional::{F, G};
 pub use fractional::{LiveFrame, Position};
 mod resources;
-pub use resources::{Estimate, Resources, Usage};
+use resources::Resources;
+pub use resources::{Estimate, Limit, Limits, Report, Stop, Usage};
 
 /// Extended preparation, conversion and off-thread placement failures.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -131,9 +136,6 @@ impl From<Error> for Failure {
 }
 type Checked<T> = Result<T, Failure>;
 
-fn poll(stop: &mut impl FnMut() -> bool) -> Checked<()> {
-    if stop() { Err(Failure::Cancelled) } else { Ok(()) }
-}
 #[derive(Debug, PartialEq)]
 struct Row {
     p: i128,
@@ -199,13 +201,13 @@ struct Residual {
     through: usize,
 }
 impl Residual {
-    fn advance(&mut self, rows: &[Row], end: i64, count: usize, resources: &mut Resources, stop: &mut impl FnMut() -> bool) -> Checked<()> {
+    fn advance(&mut self, rows: &[Row], end: i64, count: usize, resources: &mut Resources, stop: &mut Stop<'_>) -> Checked<()> {
         if self.limbs.is_empty() {
             self.limbs = resources.reserve(resources::slots(count))?;
             self.limbs.push((0, 1));
         }
         for i in self.through..rows.len() {
-            poll(stop)?;
+            stop.poll()?;
             resources.charge(1, 0)?;
             let row = &rows[i];
             let next = rows.get(i + 1).map_or(end, |r| r.tick);
@@ -269,17 +271,6 @@ fn extend((num, den): (u128, u128), r: u64, q: u64) -> Option<(u128, u128)> {
 }
 
 impl PreparedMap {
-    /// Prepare and drop off-thread. No implicit resource limit.
-    pub fn prepare(hz: u32, events: &[Change]) -> Res<Self> {
-        if !(8000..=768_000).contains(&hz) {
-            return Err(Error::Rate);
-        }
-        Self::prepare_extended(hz, events, || false).map_err(|err| match err {
-            Failure::Map(e) => e,
-            // No cancellation or caller allowances.
-            _ => Error::Storage,
-        })
-    }
     /// Absolute tick to frames, including the negative pre-count.
     pub fn frame_at(&self, tick: Tick) -> Res<Projection<Frame>> {
         if tick.0.unsigned_abs() > 2 * LIMIT as u64 {
@@ -305,28 +296,31 @@ impl PreparedMap {
         }
         Ok(self.frame_index(i128::from(frame.0) * G))
     }
-    /// Off-thread preparation with cancellation and no policy limits.
-    /// Polls before allocation, each change and replayed duration.
-    pub fn prepare_extended(hz: u32, events: &[Change], stop: impl FnMut() -> bool) -> Checked<Self> {
-        Self::prepare_with(hz, events, &mut Resources::default(), stop)
+    /// Prepare and drop off-thread. Optional [Estimate::map] costs at
+    /// most n visits. Reserve n rows and, only for wide replay, linear
+    /// scratch. Usually linear work, always linear for MIDI-only input,
+    /// quadratic worst case. Poll before allocation and between rows.
+    /// Visits exclude fixed work and polls. Bytes exclude inputs, stack
+    /// and allocator metadata. Invalid input, storage failure, cancellation
+    /// or either limit returns charges and no table. No implicit preflight.
+    pub fn prepare(hz: u32, events: &[Change], limits: Limits, stop: Stop<'_>) -> Report<Self> {
+        Resources::run(limits, |resources| Self::build(hz, events, resources, stop))
     }
-    /// Prepare with caller allowances and per-operation accounting.
-    pub fn prepare_with(hz: u32, events: &[Change], resources: &mut Resources, mut stop: impl FnMut() -> bool) -> Checked<Self> {
-        resources.reset();
+    fn build(hz: u32, events: &[Change], resources: &mut Resources, mut stop: Stop<'_>) -> Checked<Self> {
         if !(8000..=768_000).contains(&hz) {
             return Err(Error::Rate.into());
         }
         if events.is_empty() {
             return Err(Error::Count.into());
         }
-        poll(&mut stop)?;
-        let mut rows: Vec<Row> = resources.reserve(events.len())?;
+        stop.poll()?;
+        let mut rows: Vec<Row> = resources.table(events.len())?;
         let (mut whole, mut frac, mut width) = (0u128, 0u128, 0u128);
         let mut exact = Residual::default();
         let mut small = Some((0, 1));
 
         for ev in events {
-            poll(&mut stop)?;
+            stop.poll()?;
             resources.charge(1, 0)?;
             let t = ev.tick.0;
             if !(0..=2 * LIMIT).contains(&t) {

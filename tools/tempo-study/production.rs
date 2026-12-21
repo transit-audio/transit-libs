@@ -1,3 +1,5 @@
+use transit_time_musical::{Limit::Unlimited, Limits, Stop};
+const UNLIMITED: Limits = Limits { bytes: Unlimited, visits: Unlimited };
 use super::{ALLOC, Event, Instant, Mode, Region, Row, Source, at_frame, at_tick, black_box, events, prepare, rate, stats};
 use transit_time_musical::{Change, Frame, PreparedMap, Tempo, Tick};
 
@@ -16,7 +18,7 @@ fn changes(data: &[Event]) -> Vec<Change> {
 
 // The oracle checks the corresponding dump independently with Fraction.
 pub(super) fn check(name: &str, data: &[Event], rows: &[Row]) {
-    let map = PreparedMap::prepare(rate(name), &changes(data)).unwrap();
+    let map = PreparedMap::prepare(rate(name), &changes(data), UNLIMITED, Stop::Never).result.unwrap();
     for row in rows {
         for offset in -1..=1 {
             let t = row.tick + offset;
@@ -38,7 +40,7 @@ pub(super) fn bench(name: &str) {
     let rows = &study.rows;
     let input = changes(&data);
     let start = Region::new(ALLOC);
-    let map = PreparedMap::prepare(rate(name), &input).unwrap();
+    let map = PreparedMap::prepare(rate(name), &input, UNLIMITED, Stop::Never).result.unwrap();
     let mem = start.change();
     assert_eq!(mem.reallocations, 0);
     let live = mem.bytes_allocated - mem.bytes_deallocated;
@@ -71,7 +73,7 @@ pub(super) fn bench(name: &str) {
     for _ in 0..9 {
         let t = Instant::now();
         for _ in 0..reps {
-            black_box(PreparedMap::prepare(rate(name), black_box(&input)).unwrap());
+            black_box(PreparedMap::prepare(rate(name), black_box(&input), UNLIMITED, Stop::Never).result.unwrap());
         }
         prep.push(t.elapsed().as_secs_f64() * 1e6 / reps as f64);
         let t = Instant::now();

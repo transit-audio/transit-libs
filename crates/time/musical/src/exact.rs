@@ -1,27 +1,30 @@
 //! Joint threshold decisions for stored frames. No published pair data.
-use super::{Checked, Error, F, Failure, Frame, G, LIMIT, PreparedMap, Resources, Row, poll, resources};
+use super::{Checked, Error, F, Failure, Frame, G, LIMIT, Limits, PreparedMap, Report, Resources, Row, Stop, resources};
 use super::{
     Res, Vec,
     fractional::{Segment, Value, mul_div, round_ratio},
 };
 
 impl PreparedMap {
-    /// Off-thread placement of a stored integer frame at the same beat in
-    /// another revision of the same sample rate. Polls before starting and
-    /// during replay. Returns an exact result or an explicit failure.
-    pub fn place_in(&self, new: &Self, frame: Frame, stop: impl FnMut() -> bool) -> Checked<Frame> {
-        self.place_in_with(new, frame, &mut Resources::default(), stop)
+    /// Place a stored frame at the same beat off-thread. Optional
+    /// [crate::Estimate::placement] is constant time. Normally two searches
+    /// with zero charges. A difficult boundary can require linear scratch
+    /// and quadratic replay in the combined start count. Poll before
+    /// lookup and between replay rows. Visits exclude searches, fixed work
+    /// and polls. Bytes exclude pinned maps, stack and allocator metadata.
+    /// Rate, range, storage, limit or cancellation failures return charges
+    /// without a placement. No approximate fallback.
+    pub fn place_in(&self, new: &Self, frame: Frame, limits: Limits, stop: Stop<'_>) -> Report<Frame> {
+        Resources::run(limits, |resources| self.place_stored(new, frame, resources, stop))
     }
-    /// Place one frame with caller allowances and accounting.
-    pub fn place_in_with(&self, new: &Self, frame: Frame, resources: &mut Resources, mut stop: impl FnMut() -> bool) -> Checked<Frame> {
-        resources.reset();
+    fn place_stored(&self, new: &Self, frame: Frame, resources: &mut Resources, mut stop: Stop<'_>) -> Checked<Frame> {
         if self.hz != new.hz {
             return Err(Failure::RateMismatch);
         }
         if frame.0.unsigned_abs() > LIMIT as u64 {
             return Err(Error::Range.into());
         }
-        poll(&mut stop)?;
+        stop.poll()?;
         let x = i128::from(frame.0) * G;
         let estimate = self.estimate(new, x)?;
         let n = estimate.code();
@@ -48,7 +51,7 @@ impl PreparedMap {
         if edge && i == j {
             let mut same = true;
             for (l, r) in self.rows[..=i].iter().zip(&new.rows) {
-                poll(&mut stop)?;
+                stop.poll()?;
                 resources.charge(1, 0)?;
                 if l != r {
                     same = false;
@@ -62,7 +65,7 @@ impl PreparedMap {
         let mut sum = Sum::new(resources);
         sum.prefix(&self.rows[..=i], 0, i + j, &mut stop)?;
         sum.prefix(&new.rows[..=j], 1, i + j, &mut stop)?;
-        poll(&mut stop)?;
+        stop.poll()?;
         let side = sum.compare(a, b, frame, target, 0)?;
         if edge {
             if side == n.signum() {
@@ -87,9 +90,9 @@ impl<'a> Sum<'a> {
     fn new(resources: &'a mut Resources) -> Self {
         Self { whole: [0; 2], small: [0, 0, 1], limbs: Vec::new(), resources }
     }
-    fn prefix(&mut self, rows: &[Row], index: usize, count: usize, stop: &mut impl FnMut() -> bool) -> Checked<()> {
+    fn prefix(&mut self, rows: &[Row], index: usize, count: usize, stop: &mut Stop<'_>) -> Checked<()> {
         for window in rows.windows(2) {
-            poll(stop)?;
+            stop.poll()?;
             self.resources.charge(1, 0)?;
             let r = &window[0];
             let n = i128::from(window[1].tick - r.tick) * r.p;
@@ -204,26 +207,29 @@ pub struct Retime {
 }
 
 impl Retime {
-    /// Build an ordered pair from two same-rate revisions. Cancellation
-    /// and resource exhaustion never return a partial context.
-    pub fn prepare(old: &PreparedMap, new: &PreparedMap, stop: impl FnMut() -> bool) -> Checked<Self> {
-        Self::prepare_with(old, new, &mut Resources::default(), stop)
+    /// Prepare and drop off-thread. Optional [crate::Estimate::retime]
+    /// is constant time. Reserve at most n−1 union rows for n combined
+    /// starts, plus linear scratch if necessary. O(n log n) traversal,
+    /// O(n²) worst case with replay. Poll before allocation and between
+    /// rows. Visits exclude searches, fixed work and polls. Bytes exclude
+    /// pinned maps, stack and allocator metadata. Rate mismatch, storage
+    /// failure, limits or cancellation return charges without a context.
+    pub fn prepare(old: &PreparedMap, new: &PreparedMap, limits: Limits, stop: Stop<'_>) -> Report<Self> {
+        Resources::run(limits, |resources| Self::build(old, new, resources, stop))
     }
-    /// Prepare a bulk edit with caller allowances and accounting.
-    pub fn prepare_with(old: &PreparedMap, new: &PreparedMap, resources: &mut Resources, mut stop: impl FnMut() -> bool) -> Checked<Self> {
-        resources.reset();
+    fn build(old: &PreparedMap, new: &PreparedMap, resources: &mut Resources, mut stop: Stop<'_>) -> Checked<Self> {
         if old.hz != new.hz {
             return Err(Failure::RateMismatch);
         }
         let count = old.rows.len() + new.rows.len() - 1;
-        poll(&mut stop)?;
-        let mut segments = resources.reserve(count)?;
+        stop.poll()?;
+        let mut segments = resources.table(count)?;
         let mut beyond = i128::from(LIMIT) + 1;
         let mut sum = Sum::new(resources);
         let mut identical = true;
         let (mut i, mut j, mut through_i, mut through_j) = (0, 0, 0, 0);
         loop {
-            poll(&mut stop)?;
+            stop.poll()?;
             sum.resources.charge(1, 0)?;
             let a = &old.rows[i];
             let b = &new.rows[j];

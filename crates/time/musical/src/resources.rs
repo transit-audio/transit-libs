@@ -22,15 +22,26 @@ fn bytes<T>(n: usize) -> Result<usize, Error> {
 }
 
 impl Estimate {
-    /// Scan source tags without allocating. All-MIDI maps need no wide scratch.
-    /// Does not validate ordering or values.
-    pub fn map(events: &[Change]) -> Result<Self, Error> {
-        if events.is_empty() {
-            return Err(Error::Count);
-        }
-        let rows = bytes::<Row>(events.len())?;
-        let scratch = if events.iter().all(|e| matches!(e.tempo, Tempo::Micros(_))) { 0 } else { bytes::<[u32; 2]>(slots(events.len()))? };
-        Ok(Self { rows, scratch })
+    /// Optional off-thread preflight. Scan through the first non-MIDI tag,
+    /// at most n row visits, no allocation. Poll before each tag. Counts
+    /// exclude polls and fixed work. Report cancellation, work refusal,
+    /// empty input or size overflow without a partial estimate. Ordering
+    /// and tempo values are validated only during preparation.
+    pub fn map(events: &[Change], limits: Limits, mut stop: Stop<'_>) -> Report<Self> {
+        Resources::run(limits, |resources| {
+            if events.is_empty() {
+                return Err(Error::Count.into());
+            }
+            let rows = bytes::<Row>(events.len())?;
+            for e in events {
+                stop.poll()?;
+                resources.charge(1, 0)?;
+                if !matches!(e.tempo, Tempo::Micros(_)) {
+                    return Ok(Self { rows, scratch: bytes::<[u32; 2]>(slots(events.len()))? });
+                }
+            }
+            Ok(Self { rows, scratch: 0 })
+        })
     }
 
     /// Estimate isolated exact placement from the two start counts.
@@ -50,7 +61,7 @@ impl Estimate {
     }
 }
 
-/// Charges for the most recent operation, including a failed attempt.
+/// Charges for one operation, including a failed attempt.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Usage {
     /// Input, union, identity and replay rows visited.
@@ -59,28 +70,86 @@ pub struct Usage {
     pub limbs: u128,
     /// Peak successfully reserved payload bytes, including scratch.
     pub peak_bytes: usize,
+    /// Payload held by the returned table. Zero on refusal or scalar output.
+    pub retained_bytes: usize,
 }
 
-/// Off-thread allowances and accounting. Default imposes no policy limits.
-/// A visit is a row or a wide digit scan. Fixed arithmetic and the searches
-/// inside each operation are not counted separately.
-#[derive(Default, Debug)]
-pub struct Resources {
-    /// Maximum simultaneous payload reservation, in bytes.
-    pub bytes: Option<usize>,
-    /// Maximum combined row and wide digit visits.
-    pub visits: Option<u128>,
-    /// Reset automatically on entry, available even on failure.
+/// A caller must explicitly allow unbounded consumption on each axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit<T> {
+    /// Inclusive ceiling. Zero permits only uncharged operations.
+    AtMost(T),
+    /// No policy ceiling. Storage and arithmetic can still fail.
+    Unlimited,
+}
+
+/// Per-operation allowances. A visit is one processed row or scanned
+/// wide digit. Zero visits still permits fixed work and table searches.
+///
+/// ```compile_fail
+/// use transit_time_musical::Limits;
+/// let _: Limits = Default::default();
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Concurrent heap payload requested by this call.
+    pub bytes: Limit<usize>,
+    /// Sum of row and wide digit visits in this call.
+    pub visits: Limit<u128>,
+}
+
+/// Required cooperative cancellation choice. A poll may wait for an
+/// allocation or a full limb scan. No elapsed-time guarantee.
+pub enum Stop<'a> {
+    /// Always continue within the supplied limits.
+    Never,
+    /// Stop if the callback returns true.
+    Poll(&'a mut dyn FnMut() -> bool),
+}
+impl Stop<'_> {
+    pub(super) fn poll(&mut self) -> Checked<()> {
+        if let Self::Poll(check) = self
+            && check()
+        {
+            return Err(Failure::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+/// A complete result or a distinct refusal, together with actual charges.
+#[must_use]
+#[derive(Debug)]
+pub struct Report<T> {
+    /// No partial value or approximate fallback on failure.
+    pub result: Result<T, Failure>,
+    /// Includes work completed before refusal. A denied charge is excluded.
     pub usage: Usage,
 }
 
+pub(super) struct Resources {
+    limits: Limits,
+    usage: Usage,
+}
+
 impl Resources {
-    pub(super) fn reset(&mut self) {
-        self.usage = Usage::default();
+    pub(super) fn run<T>(limits: Limits, work: impl FnOnce(&mut Self) -> Checked<T>) -> Report<T> {
+        let mut resources = Self { limits, usage: Usage::default() };
+        let result = work(&mut resources);
+        let mut usage = resources.usage;
+        if result.is_err() {
+            usage.retained_bytes = 0;
+        }
+        Report { result, usage }
+    }
+    pub(super) fn table<T>(&mut self, n: usize) -> Checked<Vec<T>> {
+        let rows = self.reserve(n)?;
+        self.usage.retained_bytes = self.usage.peak_bytes;
+        Ok(rows)
     }
     pub(super) fn charge(&mut self, rows: u128, limbs: usize) -> Checked<()> {
         let limbs = limbs as u128;
-        if self.visits.is_some_and(|max| self.usage.rows + self.usage.limbs + rows + limbs > max) {
+        if matches!(self.limits.visits, Limit::AtMost(max) if self.usage.rows + self.usage.limbs + rows + limbs > max) {
             return Err(Failure::WorkLimit);
         }
         self.usage.rows += rows;
@@ -90,7 +159,7 @@ impl Resources {
     // All operations retain at most one table and one concurrent scratch buffer.
     pub(super) fn reserve<T>(&mut self, n: usize) -> Checked<Vec<T>> {
         let total = self.usage.peak_bytes.checked_add(bytes::<T>(n)?).ok_or(Error::Storage)?;
-        if self.bytes.is_some_and(|max| total > max) {
+        if matches!(self.limits.bytes, Limit::AtMost(max) if total > max) {
             return Err(Failure::ByteLimit);
         }
         let v = reserved(n)?;

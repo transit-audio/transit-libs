@@ -10,7 +10,9 @@ let changes = [
     Change { tick: Tick(0), tempo: Tempo::Binary64(159.0) },
     Change { tick: Tick(53), tempo: Tempo::Hundredths(12_000) },
 ];
-let map = PreparedMap::prepare(48_000, &changes).unwrap();
+use transit_time_musical::{Limit::AtMost, Limits, Stop};
+let limits = Limits { bytes: AtMost(4096), visits: AtMost(100) };
+let map = PreparedMap::prepare(48_000, &changes, limits, Stop::Never).result.unwrap();
 assert_eq!(map.frame_at(Tick(53)).unwrap().at_or_after, Frame(1000));
 assert_eq!(map.active_change(Frame(999)).unwrap(), 0);
 assert_eq!(map.active_change(Frame(1000)).unwrap(), 1);
@@ -30,21 +32,23 @@ uses alloc for preparation and has no Cargo dependencies.
 | Event placement | `fractional_frame`, `frame_at_pulse` or `fractional_tick`, then `nearest` | One search, no allocation |
 | Fractional view | `as_f64`, tick `as_pulses`, or `end.difference(start)` | Fixed integer work |
 | Continue playback across revisions | `old.reanchor(&new, base, remainder)` | Two pinned maps, no allocation |
-| Place one stored frame exactly | `old.place_in(&new, frame, should_cancel)` | Off-thread, may allocate |
-| Move many stored frames | `Retime::prepare(&old, &new, should_cancel)`, then `place` | Prepare and drop off-thread, no per-position allocation |
+| Place one stored frame exactly | `old.place_in(&new, frame, limits, stop)` | Off-thread, may allocate |
+| Move many stored frames | `Retime::prepare(&old, &new, limits, stop)`, then `place` | Prepare and drop off-thread, no per-position allocation |
 
 ~~~rust
 use transit_time_musical::{Change, Frame, PreparedMap, Retime, Tempo, Tick};
-let map = |b| PreparedMap::prepare_extended(
-    48_000, &[Change { tick: Tick(0), tempo: Tempo::Binary64(b) }], || false
-).unwrap();
+use transit_time_musical::{Limit::AtMost, Limits, Stop};
+let limits = Limits { bytes: AtMost(4096), visits: AtMost(100) };
+let map = |b| PreparedMap::prepare(
+    48_000, &[Change { tick: Tick(0), tempo: Tempo::Binary64(b) }], limits, Stop::Never
+).result.unwrap();
 let old = map(135.0);
 let new = map(120.0);
 let end = old.frame_at_pulse(9.0 / 128.0).unwrap();
 assert_eq!(end.as_f64(), 62.5);
 assert_eq!(end.nearest(), Frame(63));
 assert_eq!(old.reanchor(&new, Frame(62), 0.5).unwrap().as_f64(), 70.3125);
-let edit = Retime::prepare(&old, &new, || false).unwrap();
+let edit = Retime::prepare(&old, &new, limits, Stop::Never).result.unwrap();
 assert_eq!(edit.place(Frame(60)).unwrap(), Frame(68));
 ~~~
 
@@ -55,34 +59,47 @@ For follower comparisons use the same pulse value for wrap and span.
 
 ## Off-thread cost
 
-Use [caller budgets](docs/adr/0003-resources.md) when admitting input.
-All constructors now accept any nonempty representable map. Existing
-wrappers impose **no implicit work or byte limits**. Before upgrading,
-replace any reliance on the previous limits with explicit allowances.
-Retain the previous revision on failure. Handle the new ByteLimit
-variant separately from WorkLimit and storage failure.
+Choose a byte ceiling and a visit ceiling independently with `AtMost`
+or `Unlimited`. Neither has a default. Pass `Stop::Never` or
+`Stop::Poll(&mut should_cancel)`. All limits apply to one call.
+Retire old tables off-thread. Keep the previous revision on failure.
 
 ~~~rust
-use transit_time_musical::{Change, Estimate, PreparedMap, Resources, Tempo, Tick};
+use transit_time_musical::{Change, Estimate, Limit::AtMost, Limits, PreparedMap, Stop, Tempo, Tick};
 let events = [Change { tick: Tick(0), tempo: Tempo::Micros(500_000) }];
-let estimate = Estimate::map(&events).unwrap();
-assert_eq!(estimate.scratch, 0);
-let mut budget = Resources {
-    bytes: Some(estimate.rows),
-    visits: Some(events.len() as u128),
-    ..Resources::default()
-};
-let result = PreparedMap::prepare_with(48_000, &events, &mut budget, || false);
-assert_eq!(budget.usage.peak_bytes, estimate.rows);
-assert!(result.is_ok());
+let mut should_cancel = || false;
+let limits = Limits { bytes: AtMost(4096), visits: AtMost(100) };
+let preflight = Estimate::map(&events, limits, Stop::Poll(&mut should_cancel));
+assert_eq!(preflight.result.unwrap().scratch, 0);
+let report = PreparedMap::prepare(48_000, &events, limits, Stop::Poll(&mut should_cancel));
+assert_eq!(report.usage.retained_bytes, report.usage.peak_bytes);
+assert!(report.result.is_ok());
 ~~~
 
-Use Estimate::placement and Estimate::retime with the original two
-start counts before place_in_with or Retime::prepare_with. Budget
-usage resets per call. A visit counts one processed row or one scanned
-wide digit. Fixed work, lookup comparisons and cancellation polls are
-excluded. Cancellation can wait for a whole limb scan. Payload bytes
-exclude the input, pinned maps, allocator overhead and stack.
+Map preflight is optional. It polls before each source tag and charges
+up to one visit per start. The estimate describes possible reservations,
+even if the supplied byte allowance would refuse them. The scan allocates
+nothing. Placement and retime estimates use only the two start counts
+and take constant time. Preparation never runs preflight implicitly.
+
+A visit is a processed row or scanned wide digit. Searches, fixed work
+and polls are excluded. Zero visits can still permit a fast placement.
+Bytes cover requested heap payload, excluding inputs, pinned maps,
+allocator overhead and stack. A poll can wait for an entire limb scan
+or allocation. Cancellation has no promised deadline.
+
+Read `report.usage` on success and failure. A denied scan or reservation
+is excluded. Completed work and peak bytes remain charged. Failure
+retains zero bytes. Handle ByteLimit, WorkLimit and Cancelled separately
+from Map(Storage), rate mismatch and invalid input. See the runnable
+[sequence meter](examples/sequence.rs) for overlapping lifetimes and retry.
+
+### Migration
+
+Replace `prepare_extended` and `prepare_with` with `prepare` and
+`place_in_with` with `place_in`. Replace the mutable Resources argument
+with Limits by value and a Stop choice. Handle `report.result` instead
+of assuming a bare Result. See the [policy](docs/adr/0004-policy.md).
 
 For n starts, map preparation takes linear space and usually linear
 work. All-MIDI input guarantees linear preparation. For other maps

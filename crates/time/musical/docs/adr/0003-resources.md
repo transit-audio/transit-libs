@@ -33,3 +33,5 @@ unless an uncertain threshold follows loss of the small denominator.
 Exact replay is quadratic in the worst case, linear in scratch. For two
 maps use their combined size. Bulk preparation also searches both maps
 per union knot. Reopen on new domains, precision or accounting changes.
+
+[Explicit policy](0004-policy.md) supersedes optional allowances and implicit unlimited work.

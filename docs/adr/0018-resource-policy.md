@@ -10,3 +10,5 @@ Adopt the [package decision](../../crates/time/musical/docs/adr/0003-resources.m
 No new dependency, clock policy or change to reads. Existing callers
 should choose allowances before upgrading if they relied on implicit
 limits. Reopen on a new resource model or evidence of unreported work.
+
+[Explicit policy](0019-explicit-policy.md) supersedes optional allowances and implicit unlimited work.
