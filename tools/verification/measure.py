@@ -1,5 +1,6 @@
 """Compare the public APIs with the pre-change meter and single-channel filter."""
 import os
+import platform
 import re
 from pathlib import Path
 import tempfile
@@ -42,6 +43,10 @@ def report(directory):
     biquad, = directory.rglob("*transit_audio_biquad*.s")
     block = instructions(biquad, "8run_four")
     meter = instructions(directory / "measure.s", "7currentKj4_")
+    six = instructions(directory / "measure.s", "7currentKj6_")
+    # Diagnostic only. Scalar adds in the final reduction also count here.
+    adds = re.findall(r"(?m)^\s*(v?add[sp]d|fadd(?:\.2d)?)[ \t]+([^\n]+)", six)
+    print("loudness six-channel adds (static, includes reduction):", adds)
     # Both GNU and Apple ARM syntax, plus x86 AT&T syntax.
     for name, body, operation, lanes in [
         ("biquad", block, "mulps", "4s"), ("loudness", meter, "addpd", "2d")
@@ -54,9 +59,37 @@ def report(directory):
             raise ValueError(f"review {name} code generation before claiming acceleration")
 
 
+def cpu_times():
+    if platform.system() == "Linux":
+        # Exclude guest counters already accounted for in user and nice.
+        ticks = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+        return ticks[3] + ticks[4], sum(ticks)
+    if os.name == "nt":
+        import ctypes
+        idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
+        if not ctypes.windll.kernel32.GetSystemTimes(
+                ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            raise ctypes.WinError()
+        return idle.value, kernel.value + user.value
+    return None
+
+
+def timed_run(executable):
+    before = cpu_times()
+    result = run(executable)
+    after = cpu_times()
+    if before and after and after[1] > before[1]:
+        idle = (after[0] - before[0]) / (after[1] - before[1])
+        print(f"system CPU busy during run (includes benchmark): {1 - idle:.1%}")
+    else:
+        print("system CPU busy unavailable")
+    print(result.stdout)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         executable = build(Path(tmp))
         print("ns per channel-sample (biquad) or frame (loudness), min median MAD")
-        print(run(executable).stdout)
+        print("new/base is the dimensionless within-pair ratio")
+        timed_run(executable)
         report(Path(tmp))

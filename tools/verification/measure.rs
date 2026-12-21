@@ -20,7 +20,8 @@ fn measure(name: &str, units: usize, mut run: impl FnMut(bool) -> f64) {
             }
         }
     }
-    for (variant, mut values) in ["base", "new"].into_iter().zip(samples) {
+    let ratios = std::array::from_fn(|i| samples[1][i] / samples[0][i]);
+    for (variant, mut values) in ["base", "new", "new/base"].into_iter().zip([samples[0], samples[1], ratios]) {
         values.sort_by(f64::total_cmp);
         let median = values[4];
         let mut deviations = values.map(|x| (x - median).abs());
@@ -89,19 +90,50 @@ fn previous<const N: usize>(m: &mut prior::Integrated<N>, data: &[[f32; N]]) {
 }
 fn loudness<const N: usize>() {
     let data: Vec<[f32; N]> = (0..LEN).map(|i| std::array::from_fn(|j| signal(i + 17 * j))).collect();
-    let mut a = prior::Integrated::new(48_000, [1.; N]).unwrap();
-    let mut b = Integrated::new(48_000, [1.; N]).unwrap();
-    measure(&format!("loudness/{N}"), LEN, |new| {
-        let t = Instant::now();
-        if new {
-            current(&mut b, opaque(&data));
-        } else {
-            previous(&mut a, opaque(&data));
-        }
-        t.elapsed().as_secs_f64()
-    });
-    assert_eq!(a.gated_blocks(), b.gated_blocks());
-    assert_eq!(a.integrated_lufs().map(f32::to_bits), b.integrated_lufs().map(f32::to_bits));
+    for block in [LEN, 128, 512] {
+        let mut a = prior::Integrated::new(48_000, [1.; N]).unwrap();
+        let mut b = Integrated::new(48_000, [1.; N]).unwrap();
+        // Start every timed pair with populated histograms.
+        previous(&mut a, &data);
+        current(&mut b, &data);
+        let mut calls = 0;
+        let mut readings = [vec![None; LEN / block], vec![None; LEN / block]];
+        let label = if block == LEN { "push".to_owned() } else { format!("read-{block}") };
+        measure(&format!("loudness/{N}/{label}"), LEN, |new| {
+            let output = &mut readings[new as usize];
+            let t = Instant::now();
+            if new {
+                if block == LEN {
+                    current(&mut b, opaque(&data));
+                } else {
+                    for (frames, value) in opaque(&data).chunks_exact(block).zip(output) {
+                        current(&mut b, frames);
+                        *value = b.integrated_lufs().map(f32::to_bits);
+                    }
+                }
+            } else if block == LEN {
+                previous(&mut a, opaque(&data));
+            } else {
+                for (frames, value) in opaque(&data).chunks_exact(block).zip(output) {
+                    previous(&mut a, frames);
+                    *value = a.integrated_lufs().map(f32::to_bits);
+                }
+            }
+            opaque(&readings[new as usize]);
+            let seconds = t.elapsed().as_secs_f64();
+            calls += 1;
+            if calls % 2 == 0 {
+                assert_eq!(a.gated_blocks(), b.gated_blocks());
+                if block == LEN {
+                    assert_eq!(a.integrated_lufs().map(f32::to_bits), b.integrated_lufs().map(f32::to_bits));
+                }
+                for (i, (x, y)) in readings[0].iter().zip(&readings[1]).enumerate() {
+                    assert_eq!(x, y, "channels={N} block={block} read={i}");
+                }
+            }
+            seconds
+        });
+    }
 }
 fn main() {
     for block in [32, 512] {

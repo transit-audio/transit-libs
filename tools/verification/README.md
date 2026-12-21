@@ -49,9 +49,15 @@ instruction probe above. Timings are observations, never pass criteria.
 
 The report gives minimum, median and median absolute deviation over nine
 alternating paired batches of 131,072 frames after warm-up. It includes
-per-block setup and state writeback. The timer excludes buffer restoration,
-meter initialization and reading the histogram. Record CPU and load with
-any results used for an adoption decision. Shared CI runners are noisy.
+per-block setup and state writeback. The timer excludes buffer restoration
+and meter initialization. Both meters start with populated histograms.
+The push measurement excludes readings. The 128- and 512-frame workloads
+read and store integrated loudness once per block. After each pair the
+runner checks the gate count and every stored reading, including its bits.
+The new/base row summarizes ratios computed within pairs. Values below
+one favor the new path. Windows and Linux report system CPU usage over
+the process lifetime, including the benchmark. Record hardware and host
+load separately on virtual machines. Shared CI runners are noisy.
 
 ## Diagnosing a mismatch
 
