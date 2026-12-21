@@ -9,9 +9,9 @@ compiler target and Rosetta. They cannot identify every possible emulator.
 
 ## What a pass establishes
 
-For each debug and release pair, the runner builds the six locked packages
+For each debug and release pair, the runner builds the seven locked packages
 as ordinary libraries in temporary directories. A standalone Rust consumer
-compares 304 ordered observations with [one fixture](observations.txt).
+compares 310 ordered observations with [one fixture](observations.txt).
 The second build also compares directly with the first. No package contains
 this tool. It adds no Cargo dependency or production dispatch.
 
@@ -155,6 +155,27 @@ identified candidate function. For the reader it looks for four binary32
 lanes in the outlined group. An absent instruction or missing debugger
 supplies no execution evidence. This diagnostic cannot establish that
 every loop, input or compiler uses the same instructions.
+
+## Device clock
+
+The last six observations use a synthetic 48 kHz clock with a 2 ms
+output delay. Five callback errors (0, 300, −600, 300, 0 ns) sum to
+zero and have zero first moment. The reference period is 62,500/3 ns,
+the offset 2,000,000 ns and the maximum residual 600 ns. Round each
+exact rational frame time to the nearest ns. The inverses recover
+the original ordinals. No device or operating system clock is read.
+
+Run `python tools/verification/clock.py` for a standalone release
+measurement. The reader test supplies the locked allocation counter.
+Check the counter with a positive control before measuring construction,
+updates, reads, rejection and recovery. Report value sizes separately
+from stack usage. One warm-up and 21 batches measure 32,768 conversions,
+1,024 full-window updates or 64 independent step recoveries per batch.
+For recovery the fourth shifted callback spans 120 ms with its three
+predecessors, so it can publish after the retry. State preparation is
+outside the timer. These observations cannot bound callback latency.
+See the [stream replay](../device-clock-replay/README.md) for application
+compatibility checks.
 
 ## Loudness layout reset
 

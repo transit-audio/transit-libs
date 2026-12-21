@@ -45,3 +45,9 @@ are in [math](docs/migrations/source.json) and [reader](docs/migrations/resample
 [local experiment](tools/tempo-study/probe.rs). The
 [study](docs/architecture/tempo-preparation.md) cites conceptual precedents.
 No DAW or third-party implementation was imported.
+
+[Device clock](crates/time/device-clock/README.md) was independently
+implemented from the [measurement contract](crates/time/device-clock/docs/adr/0001-contract.md).
+The compatibility baseline is [Transit e55aa592](https://github.com/transit-audio/transit/tree/e55aa59239922aa266e525bff02ae33d9a890671/crates/playback/src/device_clock.rs).
+The package tests use original synthetic observations. Application replay
+files are separate qualification inputs and are excluded from the archive.

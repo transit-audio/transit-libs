@@ -15,6 +15,7 @@ Choose the capability you need. No application, project model or UI is required.
 | [Audio](crates/audio/README.md) | [transit-audio-biquad](crates/audio/biquad/README.md) | Stateful f32 biquad processing with normalized coefficients |
 | [Audio](crates/audio/README.md) | [transit-audio-loudness](crates/audio/loudness/README.md) | Gated integrated loudness from K-weighted audio frames |
 | [MIDI](crates/midi/README.md) | [transit-midi-notes](crates/midi/notes/README.md) | Note names and parsing with explicit middle C |
+| [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics |
 | [Time](crates/time/README.md) | [transit-time-musical](crates/time/musical/README.md) | Exact signed tick and frame projections over prepared tempo changes |
 | [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion |
 
@@ -35,20 +36,21 @@ flowchart LR
         n4["transit-audio-smoothing"]
         n5["transit-math-portable"]
         n6["transit-midi-notes"]
-        n7["transit-time-musical"]
-        n8["transit-time-timecode"]
+        n7["transit-time-device-clock"]
+        n8["transit-time-musical"]
+        n9["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n9["transit-audio-gain"]
-        n10["transit-audio-loudness"]
-        n11["transit-audio-resample"]
-        n12["transit-math-fft"]
+        n10["transit-audio-gain"]
+        n11["transit-audio-loudness"]
+        n12["transit-audio-resample"]
+        n13["transit-math-fft"]
     end
     n0 --> n5
-    n5 --> n9
     n5 --> n10
     n5 --> n11
     n5 --> n12
+    n5 --> n13
 ~~~
 <!-- dependencies:end -->
 

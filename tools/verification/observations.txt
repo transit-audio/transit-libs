@@ -302,3 +302,9 @@ pcm/frame=4 i16=[00, 00] i24=[00, 00, 00] i32=[00, 00, 00, 00]
 pcm/read=4 i16=00000000 i24=00000000 i32=00000000
 pcm/frame=5 i16=[ff, 7f] i24=[ff, ff, 7f] i32=[80, ff, ff, 7f]
 pcm/read=5 i16=3f7ffe00 i24=3f7ffffe i32=3f7fffff
+clock/fit period=40d4585555555555 offset=413e848000000000 residual=4082c00000000000 last=10800
+clock/frame=0 host=2000000 inverse=0
+clock/frame=1 host=2020833 inverse=1
+clock/frame=2 host=2041667 inverse=2
+clock/frame=4800 host=102000000 inverse=4800
+clock/frame=10800 host=227000000 inverse=10800

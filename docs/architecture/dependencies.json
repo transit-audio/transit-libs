@@ -192,6 +192,15 @@
       "tier": 0
     },
     {
+      "id": "transit-time-device-clock@0.1.0",
+      "name": "transit-time-device-clock",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-time-musical@0.1.0",
       "name": "transit-time-musical",
       "version": "0.1.0",

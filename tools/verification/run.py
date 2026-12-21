@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PINS = HERE / "observations.txt"
 PACKAGES = ["transit-audio-" + name for name in ("biquad", "smoothing", "loudness", "resample", "pcm", "peak")]
+PACKAGES.append("transit-time-device-clock")
 FEATURES = {"x86_64": "+avx2,+fma", "aarch64": "+neon"}
 PROOF = "packed frames=16 lanes=128 tails=7"
 

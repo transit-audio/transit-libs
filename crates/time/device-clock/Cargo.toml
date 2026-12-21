@@ -1,0 +1,12 @@
+[package]
+name = "transit-time-device-clock"
+version = "0.1.0"
+description = "Bounded device frame and monotonic host time measurement"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

@@ -6,5 +6,5 @@ ticks and frames using an immutable table prepared off the audio thread.
 Tempo authority, revision publication, synchronization and packet formats
 belong to callers. See the [domain decisions](docs/adr/README.md).
 
-[Device clock measurement](device-clock/README.md) is approved for
-extraction. Its contract covers device ordinals and host timestamps.
+[Device clock measurement](device-clock/README.md) maps ordinals on
+one device stream to monotonic host timestamps and back.

@@ -29,6 +29,10 @@ jobs:
         run: python tools/verification/run.py --expect x86_64
       - run: cargo test --locked -p transit-time-musical
       - run: cargo test --locked --release -p transit-time-musical
+      - run: cargo test --locked -p transit-time-device-clock
+      - run: cargo test --locked --release -p transit-time-device-clock
+      - run: rustfmt --edition 2024 --check tools/verification/clock.rs tools/device-clock-replay/main.rs
+      - run: python tools/verification/clock.py
       - run: cargo fetch --locked
       - run: rustfmt --edition 2024 --check tools/tempo-study/probe.rs
       - run: python tools/tempo-study/run.py --production

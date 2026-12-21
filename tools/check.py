@@ -16,6 +16,7 @@ FFT = "transit-math-fft"
 GAIN = "transit-audio-gain"
 READER = "transit-audio-resample"
 MUSICAL = "transit-time-musical"
+DEVICE_CLOCK = "transit-time-device-clock"
 TIMECODE = "transit-time-timecode"
 SMOOTHING = "transit-audio-smoothing"
 BIQUAD = "transit-audio-biquad"
@@ -23,10 +24,11 @@ LOUDNESS = "transit-audio-loudness"
 PCM = "transit-audio-pcm"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
-STANDALONE = {PEAK, NOTES, TIMECODE, MUSICAL, SMOOTHING, BIQUAD, PCM}
+STANDALONE = {PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             NOTES: Path("crates/midi/notes"),
             MUSICAL: Path("crates/time/musical"),
+            DEVICE_CLOCK: Path("crates/time/device-clock"),
             TIMECODE: Path("crates/time/timecode"),
             SMOOTHING: Path("crates/audio/smoothing"), BIQUAD: Path("crates/audio/biquad"),
             LOUDNESS: Path("crates/audio/loudness"), PCM: Path("crates/audio/pcm"),

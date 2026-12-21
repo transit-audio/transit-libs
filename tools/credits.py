@@ -21,6 +21,7 @@ CONTRACTS = {
     "transit-midi-notes": "docs/adr/0001-contract.md",
     "transit-audio-pcm": "docs/adr/0001-contract.md",
     "transit-time-musical": "docs/adr/0001-contract.md",
+    "transit-time-device-clock": "docs/adr/0001-contract.md",
     "transit-time-timecode": "docs/adr/0001-boundaries.md",
     "transit-audio-smoothing": "docs/adr/0001-contract.md",
     "transit-audio-biquad": "docs/adr/0001-contract.md",

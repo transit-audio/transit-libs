@@ -13,6 +13,7 @@ members = [
     "crates/midi/notes",
     "crates/time/timecode",
     "crates/time/musical",
+    "crates/time/device-clock",
 ]
 
 [workspace.package]

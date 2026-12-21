@@ -8,6 +8,43 @@ use transit_audio_loudness::Integrated;
 use transit_audio_resample::{Interleaved, SincTable, TABLE_LEN, read_frame};
 use transit_audio_smoothing::Smoother;
 
+fn clock() {
+    use transit_time_device_clock::{Direction, Estimator, Key, Observation, Quality};
+    let key = Key { domain: 9, generation: 1, direction: Direction::Output };
+    let mut fit = Estimator::new(key);
+    // The timing errors have zero sum and zero first moment. The fitted
+    // line has exactly the same slope and intercept as the ideal clock.
+    for (i, jitter) in [0, 300, -600, 300, 0].into_iter().enumerate() {
+        let ns = i as i64 * 25_000_000;
+        fit.update(Observation {
+            key,
+            first_frame: i as u64 * 1_200,
+            frames: 1_200,
+            nominal_hz: 48_000,
+            host_ns: (ns + jitter) as u64,
+            backend_callback_ns: ns,
+            backend_frame_ns: ns + 2_000_000,
+            quality: Quality::BackendEstimate,
+            source_uncertainty_ns: None,
+            discontinuity: false,
+        });
+    }
+    let map = fit.snapshot().unwrap();
+    let info = map.info();
+    println!(
+        "clock/fit period={:016x} offset={:016x} residual={:016x} last={}",
+        info.period_ns.to_bits(),
+        info.offset_ns.to_bits(),
+        info.residual_ns.to_bits(),
+        info.last_frame
+    );
+    for f in [0, 1, 2, 4_800, 10_800] {
+        let host = map.frame_to_host(key, f, 100_000_000).unwrap();
+        let back = map.host_to_frame(key, host.value, 100_000_000).unwrap();
+        println!("clock/frame={f} host={} inverse={}", host.value, back.value);
+    }
+}
+
 fn bits(x: f32) -> String {
     if x.is_nan() { "nan".into() } else { format!("{:08x}", x.to_bits()) }
 }
@@ -163,4 +200,5 @@ fn main() {
         println!("pcm/frame={index} i16={a:02x?} i24={b:02x?} i32={c:02x?}");
         observation(&format!("pcm/read={index}"), &[("i16", decode_i16_le(a)), ("i24", decode_i24_le(b)), ("i32", decode_i32_le(c))]);
     }
+    clock();
 }
