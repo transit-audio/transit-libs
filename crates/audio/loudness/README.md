@@ -18,9 +18,16 @@ assert!(!meter.reset_with_weights([1.0, f32::NAN]));
 
 Supply already K-weighted samples. Choose energy weights for the channel
 layout. For example, use `[1.0, 1.0, 1.0, 0.0, 1.41, 1.41]` for L, R, C,
-LFE, Ls, Rs. Nonfinite samples contribute zero. Each 400 ms window advances by 100 ms. No partial
-window is emitted at the end. The relative gate uses 0.05 LU bin centers.
-Read at display cadence. A missing estimate is `None`.
+LFE, Ls, Rs. Nonfinite samples contribute zero. Each 400 ms window advances
+by 100 ms. No partial window is emitted at the end.
+
+Read at display cadence or cache the result by `gated_blocks()` within
+one measurement. Invalidate the cache after any successful reset or meter
+replacement. Cache `None` too. The count tracks the absolute gate only.
+The relative gate uses 0.05 LU bin centers. If it reaches or exceeds the
+highest center (about +19.975 LUFS), even a positive count gives `None`.
+This can happen when the loudness of the accepted blocks' mean energy
+reaches about +29.975 LUFS.
 
 On a layout change, reset the upstream filters and call
 [`reset_with_weights`](docs/adr/0003-weight-reset.md) with finite,

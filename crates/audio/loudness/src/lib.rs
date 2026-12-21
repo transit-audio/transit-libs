@@ -186,6 +186,10 @@ impl<const N: usize> Integrated<N> {
     /// A second pass includes only bins centered strictly above that gate.
     /// The 0.05 LU bins approximate this decision, with high values grouped
     /// into the last bin. Both passes use the original energy sums.
+    ///
+    /// If the gate reaches or exceeds the last bin center (about +19.975 LUFS),
+    /// no bin survives. In that case this returns `None` even when
+    /// [the absolute-gate count](Self::gated_blocks) is positive.
     pub fn integrated_lufs(&self) -> Option<f32> {
         if self.accepted == 0 {
             return None;
