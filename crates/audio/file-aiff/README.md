@@ -4,9 +4,8 @@ Inspect file structure without decoding sound, read interleaved frames into
 caller storage or export a new file to a seekable destination. The library
 uses safe Rust with no allocator or dependencies.
 
-**Under qualification.** Independent interoperability checks for `twos`,
-`FL32` and `FL64` remain open. See the [contract](docs/adr/0001-contract.md)
-for limits, source records and exclusions.
+**Under qualification.** See the [interchange results](docs/adr/0001-contract.md#interchange-results)
+for the encodings tested with an independent producer and reader.
 
 ## Export one stereo frame
 
@@ -65,6 +64,12 @@ It sets its own limits, including eight channels and a 1 GiB extent.
 Inspection alone cannot certify sample contents. A successful finish
 does not guarantee durable storage. Keep file I/O off the audio callback.
 
+Keep one reader across partial frames and retries. Its limits apply to
+the entire session, including seek distance in both directions. For a
+long loop, end a batch on a complete frame. Carry the next frame index,
+first warning and any stream-wide accounting into the next batch. Budget
+for the initial seek when opening a fresh reader on the same layout.
+
 ## Check frame access and measure refills
 
 The [playback example](examples/playback.rs) checks exact sample words and
@@ -79,3 +84,16 @@ CSV output gives elapsed nanoseconds for a whole pass. Divide by the
 read count for mean time per request. Compare equal-sized sequential
 and seek workloads on the same host. Disk access and conversion to planar
 audio are outside the measurement.
+
+To measure a contiguous 65,536-frame refill and conversion to planar
+binary32, run the optional cost comparison.
+
+~~~sh
+cargo run --locked --release --example playback -- 3 costs
+~~~
+
+Each timed pass covers eight blocks. Divide elapsed nanoseconds by
+`blocks` for the mean per refill. Compare `reader` and `reader_and_planar`
+directly across builds. The conversion-only case reads eight saved
+blocks while the combined case reuses one buffer. Their timings are
+not additive. The direct reference omits validation and accounting.

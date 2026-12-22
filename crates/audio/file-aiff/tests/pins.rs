@@ -703,3 +703,209 @@ fn rewind_staged_bytes_exactly() {
     assert_eq!(r.usage().skipped, 2);
     complete_second_frame(&mut r, &v, 3);
 }
+
+mod contiguous_acceptance {
+    use super::*;
+
+    const SENTINEL: Sample = Sample::Float64(0xfeed_face);
+    const FRAMES: usize = 6;
+
+    fn vectors() -> [(Vec<u8>, [Sample; 12]); 2] {
+        let pcm = o::hex(
+            "800000 7fffff ffffff 000000 000001 800001
+                        7ffffe ff0000 123456 fedcba 000080 ffff80",
+        );
+        let codes = [-8388608, 8388607, -1, 0, 1, -8388607, 8388606, -65536, 0x123456, -0x12346, 128, -128];
+        [(o::file(2, 6, 24, None, &pcm), codes.map(Sample::Signed)), (o::floats()[0].1.clone(), o::F32.map(Sample::Float32))]
+    }
+
+    fn assert_words(dst: &[Sample], expected: &[Sample], frames: usize) {
+        let n = 2 * frames;
+        assert_eq!(&dst[..n], &expected[..n]);
+        assert!(dst[n..].iter().all(|&word| word == SENTINEL));
+    }
+
+    fn check_need(p: &Progress, base: u64, stride: usize, at: usize) {
+        assert!(p.warning.is_none());
+        if at == FRAMES * stride {
+            assert!(p.need.is_none());
+        } else {
+            let need = p.need.as_ref().unwrap();
+            assert_eq!(need.offset, base + at as u64);
+            assert_eq!(need.bytes, (stride - at % stride) as u64);
+        }
+    }
+
+    #[test]
+    fn every_prefix_and_destination_partition() {
+        for (file, expected) in vectors() {
+            let inspector = inspect(&file).unwrap();
+            let l = inspector.layout().unwrap();
+            let base = l.sound.as_ref().unwrap().audio.start;
+            let data = &file[base as usize..];
+            let stride = l.stride as usize;
+            for cut in 1..=data.len() {
+                for capacity in [1, 2, 4, 6] {
+                    let mut scratch = [0; 8];
+                    let mut reader = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+                    let mut at = 0;
+                    let mut done = 0;
+                    while at < data.len() {
+                        let end = if at < cut { cut } else { data.len() };
+                        let mut dst = [SENTINEL; 14];
+                        let p = reader.read(base + at as u64, &data[at..end], end == data.len(), &mut dst[..capacity * 2]).unwrap();
+                        let next = end.min((done + capacity) * stride);
+                        assert!(next > at);
+                        assert_eq!(p.consumed, next - at);
+                        assert_eq!(p.produced, next / stride - done);
+                        assert_eq!(p.next_frame as usize, next / stride);
+                        assert_words(&dst, &expected[2 * done..], p.produced);
+                        check_need(&p, base, stride, next);
+                        at = next;
+                        done = next / stride;
+                    }
+                    assert_eq!(done, FRAMES);
+                    assert_eq!(reader.usage().inspected, data.len() as u64);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn eof_and_seek_after_partial_prefix() {
+        for (file, expected) in vectors() {
+            let inspector = inspect(&file).unwrap();
+            let l = inspector.layout().unwrap();
+            let base = l.sound.as_ref().unwrap().audio.start;
+            let data = &file[base as usize..];
+            let stride = l.stride as usize;
+            for cut in 1..data.len() {
+                let mut scratch = [0; 8];
+                let mut dst = [SENTINEL; 14];
+                let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+                let result = r.read(base, &data[..cut], true, &mut dst);
+                assert!(matches!(result,Err(ReadError::Input(Error::Truncated(Need{offset,..})))
+                    if offset==base+cut as u64));
+                let p = r.progress();
+                assert_eq!((p.consumed, p.produced, p.next_frame as usize), (cut, cut / stride, cut / stride));
+                assert_words(&dst, &expected, cut / stride);
+                assert_eq!(r.usage().inspected, cut as u64);
+                check_need(&p, base, stride, cut);
+
+                let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+                r.read(base, &data[..cut], false, &mut dst).unwrap();
+                let mut previous = cut;
+                let mut skipped = 0;
+                for target in [4, 1, 0] {
+                    let at = target * stride;
+                    let pos = r.seek(target as u32).unwrap();
+                    skipped += previous.abs_diff(at);
+                    assert_eq!(r.usage().skipped, skipped as u64);
+                    assert_eq!(pos.next_frame as usize, target);
+                    dst.fill(SENTINEL);
+                    let p = r.read(base + at as u64, &data[at..], true, &mut dst).unwrap();
+                    assert_eq!((p.consumed, p.produced), (data.len() - at, FRAMES - target));
+                    assert_words(&dst, &expected[2 * target..], FRAMES - target);
+                    previous = data.len();
+                }
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct Model {
+        at: usize,
+        requests: u64,
+        work: u64,
+    }
+
+    impl Model {
+        // Count a request only once its initial work charge succeeds.
+        // A denied inspection retains the work charge for that fragment.
+        fn advance(&mut self, policy: &Limits, stride: usize, stop: usize) -> Option<(&'static str, u64, u64, u64)> {
+            if self.work == policy.work {
+                return Some(("work", policy.work, self.work, self.work + 1));
+            }
+            self.work += 1;
+            self.requests += 1;
+            while self.at < stop {
+                let end = stop.min((self.at / stride + 1) * stride);
+                let charge = (end - self.at) as u64;
+                if self.work + charge > policy.work {
+                    return Some(("work", policy.work, self.work, self.work + charge));
+                }
+                self.work += charge;
+                if end as u64 > policy.inspected {
+                    return Some(("inspected", policy.inspected, self.at as u64, end as u64));
+                }
+                self.at = end;
+            }
+            None
+        }
+    }
+
+    fn trace(l: &Layout, file: &[u8], words: &[Sample], policy: Limits, window: usize, split: usize) {
+        let base = l.sound.as_ref().unwrap().audio.start;
+        let data = &file[base as usize..];
+        let stride = l.stride as usize;
+        let mut scratch = [0; 8];
+        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        let mut model = Model::default();
+        while model.at < data.len() {
+            let start = model.at;
+            let done = start / stride;
+            let end = if start < split { split } else { data.len() };
+            let stop = end.min((done + window) * stride);
+            let denied = model.advance(&policy, stride, stop);
+            let mut dst = [SENTINEL; 14];
+            let result = r.read(base + start as u64, &data[start..end], false, &mut dst[..window * 2]);
+            let p = r.progress();
+            let produced = model.at / stride - done;
+            assert_eq!((p.consumed, p.produced), (model.at - start, produced));
+            assert_eq!(p.next_frame as usize, model.at / stride);
+            assert_words(&dst, &words[2 * done..], produced);
+            check_need(&p, base, stride, model.at);
+            let usage = r.usage();
+            assert_eq!(usage.inspected, model.at as u64);
+            assert_eq!(usage.work, model.work);
+            assert_eq!(usage.requests, model.requests);
+            assert_eq!(usage.skipped, 0);
+            if let Some(expected) = denied {
+                match result {
+                    Err(ReadError::Input(Error::Limit { resource, limit, used, required })) => {
+                        assert_eq!((resource, limit, used, required), expected);
+                    }
+                    _ => panic!("expected a limit refusal at byte {}", model.at),
+                }
+                return;
+            }
+            let ok = result.unwrap();
+            assert_eq!((ok.consumed, ok.produced), (p.consumed, p.produced));
+            assert!(ok.consumed > 0);
+        }
+    }
+
+    #[test]
+    fn exhaustive_byte_and_work_denials() {
+        for (file, words) in vectors() {
+            let inspector = inspect(&file).unwrap();
+            let l = inspector.layout().unwrap();
+            let stride = l.stride as usize;
+            for split in [0, 1, 2 * stride + 1, 3 * stride - 1] {
+                for window in [1, FRAMES] {
+                    // Six one-frame reads plus at most one split request.
+                    for budget in 0..=(FRAMES * stride + FRAMES + 1) as u64 {
+                        let mut policy = limits();
+                        policy.work = budget;
+                        trace(l, &file, &words, policy, window, split);
+                    }
+                    for budget in 0..=(FRAMES * stride) as u64 {
+                        let mut policy = limits();
+                        policy.inspected = budget;
+                        trace(l, &file, &words, policy, window, split);
+                    }
+                }
+            }
+        }
+    }
+}
