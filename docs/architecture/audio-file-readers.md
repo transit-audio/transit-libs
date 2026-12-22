@@ -25,6 +25,48 @@ Use repeated short seeks, wide-channel refills, end-of-file windows and
 long-running cumulative budgets when measuring a consumer. Include the
 cost of converting interleaved words to the caller's sample layout.
 
+### Resident input measurements
+
+The [playback example](../../crates/audio/file-aiff/examples/playback.rs)
+uses a repeating 257-frame signal. It inspects only the header of a
+virtual file, one byte per request. Before timing, it checks positions,
+consumption and every output sample, including raw floating-point words.
+Refills overlap by four frames and include a backward jump, two reads
+beyond 2 GiB and a return to the start. The sequential control reads
+the same number of frames. Overview uses 240 forward seeks. Audition
+uses 16 consecutive reads.
+
+The table shows milliseconds per request for stereo. Each observation
+is the elapsed time of a complete pass divided by its request count.
+MAD is the median absolute deviation of those observations.
+
+| Format | Workload | Frames | Minimum | Median | MAD |
+| --- | --- | ---: | ---: | ---: | ---: |
+| AIFF 24-bit | Seek and read | 65,536 | 1.041 | 1.640 | 0.220 |
+| AIFF 24-bit | Sequential | 65,536 | 0.981 | 1.473 | 0.081 |
+| AIFF 24-bit | Overview | 2,048 | 0.029 | 0.057 | 0.007 |
+| AIFF 24-bit | Audition | 4,096 | 0.054 | 0.087 | 0.023 |
+| AIFF-C fl32 | Seek and read | 65,536 | 0.984 | 1.416 | 0.172 |
+| AIFF-C fl32 | Sequential | 65,536 | 1.084 | 1.442 | 0.209 |
+| AIFF-C fl32 | Overview | 2,048 | 0.030 | 0.044 | 0.013 |
+| AIFF-C fl32 | Audition | 4,096 | 0.079 | 0.110 | 0.010 |
+
+Measured against 03b87d4 on a Ryzen 5 5600X running Windows 11 Home
+10.0.26300, Rust 1.99.1 x86_64 MSVC, default release flags and features.
+Run the example with argument 1 in eight separate processes and discard
+the first process. Total CPU use during each measured process ranged
+from 72% to 87%. Treat these as loaded results. They cannot establish
+a seek penalty or a playback deadline. CI checks correctness only.
+
+The same checks cover 1, 16 and 64 channels. At 64 channels the
+1,048,576-sample cap reduces each refill to 16,384 frames. On this
+target a full destination takes 16 MiB at both 16 and 64 channels,
+compared with 2 MiB for stereo. Reader scratch peaks at one packed
+frame, at most 256 bytes here. These figures exclude the source window
+and the caller's planar buffers. Callers can use smaller output windows
+to reduce retained memory across tracks. The example reports logical
+buffer lengths, not process memory or allocator counts.
+
 ## Questions for future reader reviews
 
 - For WAV, which size variants are admitted, how are data ranges and
