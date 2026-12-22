@@ -106,6 +106,9 @@ impl Biquad {
     /// Apply [`Self::process_sample`] in place, in order. An empty slice
     /// leaves the state unchanged.
     pub fn process_block(&mut self, samples: &mut [f32]) {
+        if self.memory == [0.0; 2] && samples.iter().all(|x| x.to_bits() == 0) {
+            return;
+        }
         for sample in samples {
             *sample = self.process_sample(*sample);
         }
