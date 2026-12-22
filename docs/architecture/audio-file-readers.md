@@ -75,6 +75,47 @@ and the caller's planar buffers. Callers can use smaller output windows
 to reduce retained memory across tracks. The example reports logical
 buffer lengths, not process memory or allocator counts.
 
+## Contiguous AIFF reads
+
+The [decoder change](../../crates/audio/file-aiff/docs/adr/0002-contiguous.md)
+preserves the exact interleaved destination. Compare `bc6153c` with the
+new reader using the same [example](../../crates/audio/file-aiff/examples/playback.rs)
+in both trees. Run `cargo run --release --locked -p transit-audio-file-aiff --example playback -- 3 costs`.
+This measures resident memory. There is no I/O or callback deadline test.
+
+The table gives microseconds per 65,536-frame stereo refill as minimum,
+median and median absolute deviation on Rust 1.99.1.
+
+| Format | Operation | Original | Contiguous |
+| --- | --- | ---: | ---: |
+| 24-bit | Read | 825.1 / 922.7 / 76.4 | 59.2 / 62.4 / 3.0 |
+| 24-bit | Read and convert to planar | 879.6 / 1008.1 / 51.7 | 155.7 / 163.1 / 5.3 |
+| fl32 | Read | 803.3 / 864.9 / 39.3 | 44.9 / 50.2 / 3.9 |
+| fl32 | Read and convert to planar | 901.4 / 1023.1 / 78.6 | 144.8 / 150.9 / 5.6 |
+
+Each [recorded observation](aiff-contiguous.csv) is the median elapsed
+time of three passes of eight consecutive blocks. Divide by 8,000 for
+microseconds per refill. Discard a warmup pair and alternate order in six
+pairs, original first in odd rounds. The timed code was identical across
+builds. The final example selects the mode directly from the argument.
+Windows x64 MSVC, Ryzen 9 5900X, default release flags and features,
+benchmark process pinned to logical processor 17. Total processor load
+ranged from 69–96% on Rust 1.99.1 and 75–99% on 1.90.0. Other checks
+overlapped the end of the run. Treat ratios as host-specific.
+
+At 16 channels, combined median time fell from 7.70 to 4.73 ms for 24-bit
+and from 8.45 to 4.78 ms for fl32 on 1.99.1. Conversion remains material.
+The separate conversion case streams saved output instead of reusing a
+single block. Do not subtract its time from the combined result.
+
+A separate 1.99.1 check compared 12 alternating pairs on the same logical
+processor at 60–97% load. Each case covered 1,048,576 stereo frames in
+1, 16 or 256-frame calls, plus a 256-frame case with one byte staged.
+For the latter, median nanoseconds per frame fell from 13.55 to 1.06 for
+24-bit and 14.21 to 1.32 for fl32. Across the other formats tested
+(big-endian 12, 16 and 32 bits and little-endian 16 bits), median changes
+ranged from 27% faster to 3% slower. Small differences remain uncertain.
+
 ## Questions for future reader reviews
 
 - For WAV, which size variants are admitted, how are data ranges and

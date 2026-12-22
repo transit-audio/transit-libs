@@ -42,7 +42,7 @@ pub enum ReadError {
 
 /// Incremental decoder. Caller supplies at least one frame of byte scratch.
 /// Use [Reader::progress] also after failure to recover the completed prefix.
-/// Work charges one step per window or seek plus one unit per buffered byte.
+/// Work charges one step per window or seek plus one unit per input byte.
 /// Strict rejection caches its location until a successful seek, so a retry
 /// costs one window step without repeating sample validation.
 pub struct Reader<'a> {
@@ -142,6 +142,56 @@ impl<'a> Reader<'a> {
         Ok(self.progress())
     }
 
+    // Called only for padding-free formats. Complete a staged frame first,
+    // then decode a whole contiguous prefix with the same specialized loop.
+    // Return the untouched destination suffix to the incremental decoder.
+    fn contiguous<'b>(
+        &mut self,
+        bytes: &[u8],
+        mut out: &'b mut [Sample],
+        channels: usize,
+        decode: impl Fn(&[u8], &mut [Sample]),
+    ) -> core::result::Result<&'b mut [Sample], ReadError> {
+        let stride = self.scratch.len();
+        if self.fill != 0 {
+            let missing = stride - self.fill;
+            if bytes.len() < missing {
+                return Ok(out);
+            }
+            self.meter.examine(missing as u64).map_err(ReadError::Input)?;
+            self.scratch[self.fill..].copy_from_slice(&bytes[..missing]);
+            let (first, tail) = out.split_at_mut(channels);
+            decode(self.scratch, first);
+            self.fill = 0;
+            self.frame += 1;
+            self.produced = 1;
+            self.consumed = missing;
+            out = tail;
+        }
+        let bytes = &bytes[self.consumed..];
+        let frames = (bytes.len() / stride).min(out.len() / channels).min(usize::try_from(self.layout.frames - self.frame).unwrap_or(usize::MAX));
+        if frames == 0 {
+            return Ok(out);
+        }
+        let n = frames * stride;
+        // Probe on a copy. If the budget runs out, the incremental decoder
+        // must still deliver each affordable frame before reporting failure.
+        let mut meter = self.meter;
+        if meter.examine(n as u64).is_err() {
+            return Ok(out);
+        }
+        let src = &bytes[..n];
+        let (dst, tail) = out.split_at_mut(frames * channels);
+        decode(src, dst);
+        // Preserve the final scratch contents observable after dropping Reader.
+        self.scratch.copy_from_slice(&src[n - stride..]);
+        self.meter = meter;
+        self.frame += frames as u32;
+        self.produced += frames;
+        self.consumed += n;
+        Ok(tail)
+    }
+
     /// Destination must hold a positive whole number of frames, measured in
     /// samples. Feed the requested range. EOF refers to the end of this window.
     /// A full destination leaves remaining input unconsumed.
@@ -166,7 +216,24 @@ impl<'a> Reader<'a> {
         if !out.len().is_multiple_of(channels) {
             return Err(ReadError::Input(Error::Shape));
         }
-        for dest in out.chunks_exact_mut(channels) {
+        let remaining = match (self.layout.encoding, self.layout.precision) {
+            (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
+                for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
+                    *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
+                }
+            })?,
+            (Encoding::Float32, 32) => self.contiguous(bytes, out, channels, |src, dst| {
+                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *slot = Sample::Float32(u32::from_be_bytes(word));
+                }
+            })?,
+            _ => out,
+        };
+        let width = usize::from(self.layout.sample_bytes);
+        let shift = 8 * self.layout.sample_bytes - self.layout.precision;
+        let little = self.layout.encoding == Encoding::SignedLittle;
+        let low = if little { 0 } else { width - 1 };
+        for dest in remaining.chunks_exact_mut(channels) {
             if self.frame == self.layout.frames {
                 break;
             }
@@ -178,25 +245,20 @@ impl<'a> Reader<'a> {
             if self.fill < self.scratch.len() {
                 break;
             }
-            let width = usize::from(self.layout.sample_bytes);
-            let shift = 8 * self.layout.sample_bytes - self.layout.precision;
-            if shift != 0 {
-                let low = if self.layout.encoding == Encoding::SignedLittle { 0 } else { width - 1 };
-                if let Some(channel) = self.scratch.chunks_exact(width).position(|s| s[low] & ((1 << shift) - 1) != 0) {
-                    let loc = Location { frame: self.frame, channel: channel as u16 };
-                    self.warning.get_or_insert(loc);
-                    if self.padding == Padding::Reject {
-                        self.rejected = Some(loc);
-                        return Err(ReadError::Noncanonical(loc));
-                    }
+            if shift != 0
+                && let Some(channel) = self.scratch.chunks_exact(width).position(|s| s[low] & ((1 << shift) - 1) != 0)
+            {
+                let loc = Location { frame: self.frame, channel: channel as u16 };
+                self.warning.get_or_insert(loc);
+                if self.padding == Padding::Reject {
+                    self.rejected = Some(loc);
+                    return Err(ReadError::Noncanonical(loc));
                 }
             }
             for (slot, src) in dest.iter_mut().zip(self.scratch.chunks_exact(width)) {
-                let mut word = 0u64;
-                for (i, &byte) in src.iter().enumerate() {
-                    let index = if self.layout.encoding == Encoding::SignedLittle { i } else { width - 1 - i };
-                    word |= u64::from(byte) << (8 * index);
-                }
+                // Visit the most significant byte first in either file order.
+                let push = |word: u64, &byte: &u8| (word << 8) | u64::from(byte);
+                let word = if little { src.iter().rev().fold(0, push) } else { src.iter().fold(0, push) };
                 *slot = match self.layout.encoding {
                     Encoding::Float32 => Sample::Float32(word as u32),
                     Encoding::Float64 => Sample::Float64(word),
