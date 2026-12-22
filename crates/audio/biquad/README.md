@@ -35,7 +35,9 @@ assert_eq!(channels, [[0.5, 0.5]; 4]);
 
 Mismatched counts or lengths return false without changing samples or state.
 Groups of four can use compiler vectorization. Remaining channels use
-`process_block`. No CPU extension is required. Measure your block size and target.
+`process_block`. A [silent block](docs/adr/0003-silence.md) can be skipped only
+with clear state and positive-zero samples. No CPU extension is required.
+Measure your block size and target.
 
 Independently implemented from the [numerical contract](docs/adr/0001-contract.md).
 Use round-to-nearest ties-to-even and gradual underflow. Run
