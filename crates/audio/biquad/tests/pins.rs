@@ -226,3 +226,27 @@ fn clear_blocks_preserve_sample_signs_and_delayed_output() {
         }
     }
 }
+
+#[test]
+fn every_prefix_length_matches_scalar_in_planar_remainders() {
+    let c = section([-1.0, 0.25, -0.5, 0.125, 0.0]).unwrap();
+    for first in 0..=33 {
+        for input in [-0.0, f32::from_bits(1), 1e-30, 1.0, f32::INFINITY, f32::NAN] {
+            let mut filters = [c; 6].map(Biquad::new);
+            let mut scalar = Biquad::new(c);
+            let mut data = [[0.0; 33]; 6];
+            if first < 33 {
+                data[4][first] = input;
+                data[5][first] = 1.0;
+            }
+            let expected = data[4].map(|x| scalar.process_sample(x).to_bits());
+            let mut other = Biquad::new(c);
+            let delayed = data[5].map(|x| other.process_sample(x).to_bits());
+            assert!(Biquad::process_planar(&mut filters, &mut data.each_mut().map(|x| x.as_mut_slice())));
+            assert_eq!(data[4].map(f32::to_bits), expected);
+            assert_eq!(data[5].map(f32::to_bits), delayed);
+            assert_eq!(memories(&filters[4]), memories(&scalar));
+            assert_eq!(memories(&filters[5]), memories(&other));
+        }
+    }
+}

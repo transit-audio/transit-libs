@@ -1,24 +1,24 @@
-# 0003 · Skip clear scalar blocks
+# 0003 · Skip leading positive zeros in scalar blocks
 
 Extend the [planar rule](0002-planar.md) to individual blocks, including
-channels left after a four-channel group. Mono and stereo otherwise run
-the full recurrence even when silent. Require both memories to be clear
-and every input bit pattern to be positive zero. With finite coefficients,
-a signed-zero product plus cleared first memory rounds to positive zero.
-Cleanup clears both new memories, so induction covers the entire block.
-Testing only input loses tails. Comparing samples numerically can preserve
-negative zero where the recurrence produces positive zero.
+channels left after a four-channel group. With both memories clear and a
+positive-zero input, finite coefficients produce signed-zero products.
+Adding the cleared first memory yields positive zero. Cleanup clears both
+new memories. By induction the leading run can stay untouched. Resume at
+the first other bit pattern, including negative zero. With either memory
+live, start at sample zero to preserve the tail.
 
-Keep the existing recurrence for all other inputs. This costs at most one
-additional linear scan for a late nonzero input and no extra storage. Avoid
-a caller silence flag or persistent state. No API or migration change.
+The initial whole-block shortcut saved work on silence but repeated the
+prefix on every late onset. A tiny final impulse that leaves both memories
+clear reproduced the cost every block. On a 5900X at 57% CPU busy with
+Rust 1.99.1 this cost 5–8% over the sample loop. The
+[prefix investigation](https://github.com/transit-audio/transit-libs/issues/11#issuecomment-7967634653)
+suggested using the scan result even for partial silence. This avoids
+reprocessing those samples. A clear filter still checks the first active
+sample and pays branch overhead. A gain-only section can stay clear
+throughout active audio.
 
-[Paired Windows measurements](https://github.com/transit-audio/transit-libs/issues/11#issuecomment-7964552191)
-on a Ryzen 5 5600X measured median time ratios of 0.166–0.222 for silent
-mono and stereo and 0.999–1.011 for active input across two compilers.
-A slowdown on a loaded 5900X did not reproduce on the 5600X. On the
-5900X at 57% CPU busy (Rust 1.99.1), a tiny impulse at the end of every
-otherwise clear block cost 5–8% over the sample loop. This forces a full
-scan and recurrence every time while leaving state clear. Check native
-ARM64 and compare sample and state bits before adoption. Reopen for a
-repeatable active regression or a change to zero handling.
+Keep the four-channel loop unchanged. No new state, allocation, caller
+flag or API migration. Verify sample and state bits, all prefix lengths,
+planar remainders, and full call costs on native targets. Reopen if active
+costs regress consistently or the memory cleanup contract changes.
