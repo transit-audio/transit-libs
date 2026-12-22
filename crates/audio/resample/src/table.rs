@@ -19,14 +19,28 @@ pub const I0_TERMS: usize = 60;
 /// `y = (z/2)²`, summed in ascending `k` in binary64.
 #[must_use]
 pub fn bessel_i0(z: f64) -> f64 {
+    series::<false>(z)
+}
+
+const WINDOW_DENOMINATOR: f64 = series::<false>(BETA);
+
+const fn series<const WINDOW: bool>(z: f64) -> f64 {
     let half = z * 0.5;
     let y = half * half;
     let mut term = 1.0;
     let mut sum = 1.0;
-    for k in 1..I0_TERMS {
+    let mut k = 1;
+    while k < I0_TERMS {
         let kk = (k * k) as f64;
         term = term * y / kk;
-        sum += term;
+        let next = sum + term;
+        // For window arguments y <= 16. After k = 4 the remaining
+        // terms cannot grow, so no later addition can change this sum.
+        if WINDOW && k >= 4 && next == sum {
+            break;
+        }
+        sum = next;
+        k += 1;
     }
     sum
 }
@@ -45,7 +59,7 @@ pub fn kernel(u: f64) -> f64 {
     let pu = core::f64::consts::PI * a;
     let sinc = m64::sin(pu) / pu;
     let r = a / ZERO_CROSSINGS as f64;
-    let window = bessel_i0(BETA * m64::sqrt(1.0 - r * r)) / bessel_i0(BETA);
+    let window = series::<true>(BETA * m64::sqrt(1.0 - r * r)) / WINDOW_DENOMINATOR;
     sinc * window
 }
 
