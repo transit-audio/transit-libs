@@ -18,7 +18,7 @@ fn limits() -> Limits {
     Limits {
         extent: 1 << 32,
         inspected: 1 << 32,
-        skipped: 1 << 32,
+        skipped: 1 << 33,
         chunks: 8,
         metadata_bytes: 1024,
         descriptors: 8,

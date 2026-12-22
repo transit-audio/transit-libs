@@ -562,3 +562,144 @@ fn strict_buffered_failure_is_stable_or_budgeted() {
         }
     }
 }
+
+// Four mono 24-bit frames. The first read returns one frame and optionally
+// stages the first two bytes of the second frame.
+fn seek_input() -> Vec<u8> {
+    o::file(1, 4, 24, None, &o::hex("000001 123456 800000 ffffff"))
+}
+
+fn stage_seek_input(reader: &mut Reader<'_>, v: &[u8], count: usize) {
+    let mut out = [Sample::Signed(0); 4];
+    let p = reader.read(54, &v[54..54 + count], false, &mut out).unwrap();
+    assert_eq!((p.consumed, p.produced, p.next_frame), (count, 1, 1));
+    assert_eq!(out[0], Sample::Signed(1));
+    assert_eq!(reader.usage().skipped, 0);
+}
+
+fn unchanged_seek_cursor(reader: &Reader<'_>, count: usize) {
+    let p = reader.progress();
+    assert_eq!((p.consumed, p.produced, p.next_frame), (0, 0, 1));
+    let need = p.need.expect("unread audio remains");
+    assert_eq!(need.offset, 54 + count as u64);
+    assert_eq!(need.bytes, 6 - count as u64);
+}
+
+fn complete_second_frame(reader: &mut Reader<'_>, v: &[u8], count: usize) {
+    let mut out = [Sample::Signed(0)];
+    let p = reader.read(54 + count as u64, &v[54 + count..60], false, &mut out).unwrap();
+    assert_eq!((p.consumed, p.produced, p.next_frame), (6 - count, 1, 2));
+    assert_eq!(out[0], Sample::Signed(0x123456));
+}
+
+#[test]
+fn failed_seek_resets_last_call_only() {
+    let v = seek_input();
+    let inspector = inspect(&v).unwrap();
+    let l = inspector.layout().unwrap();
+    for count in [3, 5] {
+        let mut scratch = [0; 3];
+        let mut reader = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+        stage_seek_input(&mut reader, &v, count);
+        assert!(reader.seek(5).is_err());
+        unchanged_seek_cursor(&reader, count);
+        assert_eq!(reader.usage().skipped, 0);
+        let spent = reader.usage().work;
+        complete_second_frame(&mut reader, &v, count);
+        assert!(reader.usage().work >= spent);
+
+        let mut probe = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+        stage_seek_input(&mut probe, &v, count);
+        let used = probe.usage().work;
+        let mut policy = limits();
+        policy.work = used;
+        let mut tight = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        stage_seek_input(&mut tight, &v, count);
+        assert!(matches!(tight.seek(3),Err(Error::Limit{limit,..}) if limit==used));
+        unchanged_seek_cursor(&tight, count);
+        assert_eq!(tight.usage().skipped, 0);
+        assert_eq!(tight.usage().work, used);
+        if count == 5 {
+            assert_eq!(&scratch[..2], &[0x12, 0x34]);
+        }
+    }
+}
+
+#[test]
+fn zero_seek_distance_and_failed_retry() {
+    let v = seek_input();
+    let inspector = inspect(&v).unwrap();
+    let l = inspector.layout().unwrap();
+    for count in [3, 5] {
+        let mut policy = limits();
+        policy.skipped = 0;
+        let mut scratch = [0; 3];
+        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        stage_seek_input(&mut r, &v, count);
+        for target in [3, 3, 0] {
+            assert!(matches!(r.seek(target), Err(Error::Limit { limit: 0, .. })));
+            unchanged_seek_cursor(&r, count);
+            assert_eq!(r.usage().skipped, 0);
+        }
+        // Returning to the current frame rewinds any staged bytes.
+        if count == 3 {
+            assert_eq!(r.seek(1).unwrap().next_frame, 1);
+        } else {
+            assert!(matches!(r.seek(1), Err(Error::Limit { limit: 0, .. })));
+            unchanged_seek_cursor(&r, count);
+        }
+        complete_second_frame(&mut r, &v, count);
+        assert_eq!(r.usage().skipped, 0);
+    }
+}
+
+#[test]
+fn cumulative_seek_distance_uses_next_unread_byte() {
+    let v = seek_input();
+    let inspector = inspect(&v).unwrap();
+    let l = inspector.layout().unwrap();
+    // From 59 to 63 costs four. Back to 57 costs six more.
+    for budget in [9, 10] {
+        let mut policy = limits();
+        policy.skipped = budget;
+        let mut scratch = [0; 3];
+        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        stage_seek_input(&mut r, &v, 5);
+        assert_eq!(r.seek(3).unwrap().next_frame, 3);
+        assert_eq!(r.usage().skipped, 4);
+        let (frame, at, word, travel) = if budget == 10 {
+            assert_eq!(r.seek(1).unwrap().next_frame, 1);
+            (1, 57, 0x123456, 10)
+        } else {
+            for _ in 0..2 {
+                assert!(matches!(r.seek(1), Err(Error::Limit { limit: 9, used: 4, .. })));
+                assert_eq!(r.progress().next_frame, 3);
+                assert_eq!(r.usage().skipped, 4);
+            }
+            assert_eq!(r.seek(2).unwrap().next_frame, 2);
+            (2, 60, -8388608, 7)
+        };
+        assert_eq!(r.usage().skipped, travel);
+        assert_eq!(r.seek(frame).unwrap().next_frame, frame);
+        assert!(matches!(r.seek(frame + 1), Err(Error::Limit { .. })));
+        assert_eq!(r.usage().skipped, travel);
+        let mut out = [Sample::Signed(0)];
+        let p = r.read(at as u64, &v[at..at + 3], false, &mut out).unwrap();
+        assert_eq!(p.next_frame, frame + 1);
+        assert_eq!(out[0], Sample::Signed(word));
+    }
+}
+
+#[test]
+fn rewind_staged_bytes_exactly() {
+    let v = seek_input();
+    let inspector = inspect(&v).unwrap();
+    let mut policy = limits();
+    policy.skipped = 2;
+    let mut scratch = [0; 3];
+    let mut r = Reader::new(inspector.layout().unwrap(), Padding::Warn, policy, &mut scratch).unwrap();
+    stage_seek_input(&mut r, &v, 5);
+    assert_eq!(r.seek(1).unwrap().next_frame, 1);
+    assert_eq!(r.usage().skipped, 2);
+    complete_second_frame(&mut r, &v, 3);
+}
