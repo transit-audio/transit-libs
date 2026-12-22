@@ -183,12 +183,26 @@ fn ratio(hz: u32, src: Tempo) -> Res<(u128, u64)> {
     }
     let p = hz as u128 * den;
     let q = 16 * num;
-    let (mut a, mut b) = (p, q);
-    while b != 0 {
-        (a, b) = (b, a % b)
-    }
-    Ok((p / a, (q / a) as u64))
+    let common = gcd(p, q);
+    Ok((p / common, (q / common) as u64))
 }
+
+// Preparation only. Binary64 tempos can produce numerators wider than
+// u64 even after reduction. Switch widths only once both operands fit.
+fn gcd(mut a: u128, mut b: u128) -> u128 {
+    while (a | b) > u128::from(u64::MAX) {
+        if b == 0 {
+            return a;
+        }
+        (a, b) = (b, a % b);
+    }
+    let (mut x, mut y) = (a as u64, b as u64);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    u128::from(x)
+}
+
 fn reserved<T>(n: usize) -> Res<Vec<T>> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| Error::Storage)?;
