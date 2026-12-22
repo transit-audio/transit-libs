@@ -16,7 +16,9 @@ complex data, both directions and both precisions. Accept powers of two from
 256 through 524,288 inclusive. A request for 64 or 128 points is outside this
 contract. Silently padding would change the frequency grid.
 
-- For a table covering size `N`, the caller provides `N/2` complex entries.
+- [0004](0004-table-symmetry.md) supersedes only the independent evaluation
+  of repeated reduced angles in the following rule.
+  For a table covering size `N`, the caller provides `N/2` complex entries.
   Compute each angle independently using portable double-precision sine and
   cosine with the original octant reduction. Round once for an `f32` table.
   Use stride `N/n` for a supported smaller size `n`. Recurrence would accumulate drift.

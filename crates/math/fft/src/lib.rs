@@ -19,8 +19,8 @@
 //!   path (no SIMD, no run-time dispatch). Source review verifies this: the module has no other
 //!   arithmetic than the formulas documented here.
 //! - **Twiddles from the portable backend.** [`twiddles`] fills the table from the portable backend's `f64` [`transit_math_portable::f64::cos`]
-//!   and [`transit_math_portable::f64::sin`] (the pinned pure-Rust `libm`), each entry computed directly from its own
-//!   angle: no recurrence, so nothing drifts. The `f32` table holds the same `f64` values rounded once.
+//!   and [`transit_math_portable::f64::sin`] (the pinned pure-Rust `libm`). Each distinct reduced
+//!   angle is evaluated directly, without recurrence. The `f32` table rounds each component once.
 //! - The crate's pinned output table covers every supported size, real and complex, forward and
 //!   inverse, `f32` and `f64` (`tests/fft_pinned.rs`).
 //!
@@ -196,27 +196,6 @@ fn angle(k: usize, n: usize) -> f64 {
     core::f64::consts::TAU * (k as f64) / (n as f64)
 }
 
-/// `(cos, sin)` of `2*pi*k/n` for `k < n/2`, by octant symmetry (module docs).
-fn entry(k: usize, n: usize) -> (f64, f64) {
-    if 8 * k <= n {
-        let t = angle(k, n);
-        (m64::cos(t), m64::sin(t))
-    } else if 4 * k <= n {
-        let t = angle(n / 4 - k, n);
-        (m64::sin(t), m64::cos(t))
-    } else {
-        let j = n / 2 - k;
-        let (c, s) = if 8 * j <= n {
-            let t = angle(j, n);
-            (m64::cos(t), m64::sin(t))
-        } else {
-            let t = angle(n / 4 - j, n);
-            (m64::sin(t), m64::cos(t))
-        };
-        (-c, s)
-    }
-}
-
 /// Fills a twiddle table for every supported transform size up to `N = 2 * table.len()`. The table must
 /// have [`twiddle_len`]`(N)` entries for a supported `N`. Entry `k` is `(cos t, sin t)`, `t = 2*pi*k/N`,
 /// from the portable backend's `f64` functions (rounded once for `f32`).
@@ -229,9 +208,24 @@ pub fn twiddles<T: Float>(table: &mut [Complex<T>]) -> Result<(), FftError> {
     if !is_supported(n) {
         return Err(FftError::Twiddles(table.len()));
     }
-    for (k, w) in table.iter_mut().enumerate() {
-        let (c, s) = entry(k, n);
-        *w = Complex::new(T::from_f64(c), T::from_f64(s));
+    let octant = n / 8;
+    let pair = |re, im| Complex::new(T::from_f64(re), T::from_f64(im));
+    for k in 0..=octant {
+        let t = angle(k, n);
+        let (c, s) = (m64::cos(t), m64::sin(t));
+        table[k] = pair(c, s);
+        // At the diagonals keep cosine in the real component, even if the
+        // two portable functions round to different neighboring values.
+        if k < octant {
+            table[n / 4 - k] = pair(s, c);
+        }
+        // Do not mirror zero onto the quarter turn or past the last entry.
+        if k > 0 {
+            table[n / 2 - k] = pair(-c, s);
+            if k < octant {
+                table[n / 4 + k] = pair(-s, c);
+            }
+        }
     }
     Ok(())
 }
