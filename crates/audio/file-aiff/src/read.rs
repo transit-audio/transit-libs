@@ -43,8 +43,8 @@ pub enum ReadError {
 /// Incremental decoder. Caller supplies at least one frame of byte scratch.
 /// Use [Reader::progress] also after failure to recover the completed prefix.
 /// Work charges one step per window or seek plus one unit per buffered byte.
-/// Strict rejection caches its location until seek, so a retry costs one
-/// window step without repeating sample validation.
+/// Strict rejection caches its location until a successful seek, so a retry
+/// costs one window step without repeating sample validation.
 pub struct Reader<'a> {
     layout: &'a Layout,
     scratch: &'a mut [u8],
@@ -108,26 +108,37 @@ impl<'a> Reader<'a> {
         self.meter.used
     }
 
-    /// Last call's source bytes and destination frames, and current cursor.
+    // Construction checked the entire audio extent. A frame index through
+    // the end sentinel and any buffered prefix stay within that extent.
+    fn next_byte(&self) -> u64 {
+        self.start + u64::from(self.frame) * u64::from(self.layout.stride) + self.fill as u64
+    }
+
+    /// Source bytes and destination frames from the last read or seek,
+    /// including failed calls. Every seek reports zero for both counts.
     pub fn progress(&self) -> Progress {
-        let need = (self.frame < self.layout.frames).then(|| Need {
-            offset: self.start + u64::from(self.frame) * u64::from(self.layout.stride) + self.fill as u64,
-            bytes: (self.scratch.len() - self.fill) as u64,
-        });
+        let need = (self.frame < self.layout.frames).then(|| Need { offset: self.next_byte(), bytes: (self.scratch.len() - self.fill) as u64 });
         Progress { consumed: self.consumed, produced: self.produced, next_frame: self.frame, need, warning: self.warning }
     }
 
-    /// Discards partial data. The position one past the final frame is allowed.
+    /// Seek to a frame start or the position just past the last frame.
+    /// Charge cumulative skipped bytes in either direction from the next
+    /// unread byte, after any partial or rejected frame bytes already staged.
+    /// A successful seek discards those bytes. Failure preserves the cursor,
+    /// buffered data, rejection and skipped total. Attempts still cost work.
     pub fn seek(&mut self, frame: u32) -> Result<Progress> {
+        self.produced = 0;
+        self.consumed = 0;
         self.meter.step()?;
         if frame > self.layout.frames {
             return Err(Error::Shape);
         }
+        let target = add(self.start, u64::from(frame) * u64::from(self.layout.stride))?;
+        let distance = target.abs_diff(self.next_byte());
+        self.meter.skipped(add(self.meter.used.skipped, distance)?)?;
         self.frame = frame;
         self.fill = 0;
         self.rejected = None;
-        self.produced = 0;
-        self.consumed = 0;
         Ok(self.progress())
     }
 
