@@ -43,3 +43,5 @@ offsets and any legacy rounding adapter with callers. Never reinterpret saved
 offsets automatically. Test invalid fields, signed limits, all rates, adjacent
 samples and label transitions independently. Reopen if consumers require
 different policies or a rate outside this set.
+
+See [0002](0002-division.md) for the bounded division schedule.
