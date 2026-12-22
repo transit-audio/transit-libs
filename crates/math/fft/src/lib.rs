@@ -50,9 +50,10 @@
 //!
 //! # The arithmetic order
 //!
-//! Complex transform of size `m`: the bit-reversal permutation (swaps only), then `log2 m` passes with
-//! block lengths `len = 2, 4, ..., m`; in each pass the blocks in increasing order, and in each block
-//! `j = 0 .. len/2` in increasing order, the butterfly on `a = x[i]`, `b = x[i + len/2]` with the
+//! A complex transform of size `m` starts with bit reversal (swaps only), then `log2 m` logical
+//! stages of lengths `len = 2, 4, ..., m`. The implementation pairs adjacent stages, preserving
+//! each value's arithmetic dependencies. For each block and offset `j = 0 .. len/2` within its
+//! first half, the butterfly at `i = block_start + j` uses `a = x[i]`, `b = x[i + len/2]` and the
 //! twiddle `w = table[j * N/len]` (every product rounded, then the sum):
 //!
 //! ```text
@@ -236,6 +237,16 @@ fn table_size<T>(table: &[Complex<T>], n: usize) -> Result<usize, FftError> {
     if is_supported(big) && big >= n { Ok(big) } else { Err(FftError::Twiddles(table.len())) }
 }
 
+#[inline(always)]
+fn butterfly<T: Float, const INV: bool>(a: Complex<T>, b: Complex<T>, w: Complex<T>) -> (Complex<T>, Complex<T>) {
+    let t = if INV {
+        Complex::new(w.re * b.re - w.im * b.im, w.re * b.im + w.im * b.re)
+    } else {
+        Complex::new(w.re * b.re + w.im * b.im, w.re * b.im - w.im * b.re)
+    };
+    (Complex::new(a.re + t.re, a.im + t.im), Complex::new(a.re - t.re, a.im - t.im))
+}
+
 /// The complex transform of `x.len()` (a power of two, at least 2) points in place, with a table of size
 /// `big` covering it; `INV` selects the inverse (conjugate twiddles and the `1/m` scaling).
 fn complex<T: Float, const INV: bool>(table: &[Complex<T>], big: usize, x: &mut [Complex<T>]) {
@@ -247,28 +258,33 @@ fn complex<T: Float, const INV: bool>(table: &[Complex<T>], big: usize, x: &mut 
             x.swap(i, r);
         }
     }
-    let mut len = 2;
-    while len <= m {
-        let half = len / 2;
-        let stride = big / len;
-        let mut start = 0;
-        while start < m {
-            for j in 0..half {
-                let w = table[j * stride];
-                let i = start + j;
-                let a = x[i];
-                let b = x[i + half];
-                let t = if INV {
-                    Complex::new(w.re * b.re - w.im * b.im, w.re * b.im + w.im * b.re)
-                } else {
-                    Complex::new(w.re * b.re + w.im * b.im, w.re * b.im - w.im * b.re)
-                };
-                x[i] = Complex::new(a.re + t.re, a.im + t.im);
-                x[i + half] = Complex::new(a.re - t.re, a.im - t.im);
-            }
-            start += len;
+    let mut h = 1;
+    if bits % 2 == 1 {
+        for [a, b] in x.as_chunks_mut::<2>().0 {
+            (*a, *b) = butterfly::<T, INV>(*a, *b, table[0]);
         }
-        len *= 2;
+        h = 2;
+    }
+    // Pair the length-2h and length-4h stages. Each offset across the
+    // four quarters is independent of all other offsets in both stages.
+    while h < m {
+        let stride = big / (4 * h);
+        for block in x.chunks_exact_mut(4 * h) {
+            let (left, right) = block.split_at_mut(2 * h);
+            let (a, b) = left.split_at_mut(h);
+            let (c, d) = right.split_at_mut(h);
+            let first = table.iter().step_by(2 * stride);
+            let second = table.iter().step_by(stride);
+            let upper = table[big / 4..].iter().step_by(stride);
+            let lanes = a.iter_mut().zip(b).zip(c.iter_mut().zip(d));
+            for ((((a, b), (c, d)), &w), (&lo, &hi)) in lanes.zip(first).zip(second.zip(upper)) {
+                let (ab_sum, ab_diff) = butterfly::<T, INV>(*a, *b, w);
+                let (cd_sum, cd_diff) = butterfly::<T, INV>(*c, *d, w);
+                (*a, *c) = butterfly::<T, INV>(ab_sum, cd_sum, lo);
+                (*b, *d) = butterfly::<T, INV>(ab_diff, cd_diff, hi);
+            }
+        }
+        h *= 4;
     }
     if INV {
         let scale = T::recip_len(m);
