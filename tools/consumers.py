@@ -100,6 +100,8 @@ def verify(tmp):
         tests.mkdir()
         if name in STANDALONE or name in ("transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
+            if name == "transit-time-musical":
+                shutil.copy(dest / "tests/meter.rs", tests)
             if name == "transit-audio-loudness":
                 shutil.copy(dest / "tests/reset_weights.rs", tests)
         elif name == "transit-audio-gain":

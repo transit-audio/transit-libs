@@ -106,6 +106,7 @@ const LIMIT: i64 = 1 << 40;
 
 mod exact;
 mod fractional;
+pub mod meter;
 pub use exact::Retime;
 use fractional::{F, G};
 pub use fractional::{LiveFrame, Position};
