@@ -64,3 +64,18 @@ The example checks the layout and reads the first frame in strict mode.
 It sets its own limits, including eight channels and a 1 GiB extent.
 Inspection alone cannot certify sample contents. A successful finish
 does not guarantee durable storage. Keep file I/O off the audio callback.
+
+## Check frame access and measure refills
+
+The [playback example](examples/playback.rs) checks exact sample words and
+positions before timing reads from memory. Run in release mode. The final
+argument sets the number of timed passes per case.
+
+~~~sh
+cargo run --locked --release --example playback -- 7
+~~~
+
+CSV output gives elapsed nanoseconds for a whole pass. Divide by the
+read count for mean time per request. Compare equal-sized sequential
+and seek workloads on the same host. Disk access and conversion to planar
+audio are outside the measurement.

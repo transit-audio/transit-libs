@@ -41,6 +41,9 @@ jobs:
       - run: cargo test --locked --release -p transit-time-musical
       - run: cargo test --locked -p transit-time-device-clock
       - run: cargo test --locked --release -p transit-time-device-clock
+      - run: cargo test --locked -p transit-audio-file-aiff
+      - run: cargo test --locked --release -p transit-audio-file-aiff
+      - run: cargo run --locked --release -p transit-audio-file-aiff --example playback -- 1
       - run: rustfmt --edition 2024 --check tools/verification/clock.rs tools/device-clock-replay/main.rs
       - run: python tools/verification/clock.py
       - run: cargo fetch --locked
