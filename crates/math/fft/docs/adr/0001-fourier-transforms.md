@@ -20,7 +20,8 @@ contract. Silently padding would change the frequency grid.
   Compute each angle independently using portable double-precision sine and
   cosine with the original octant reduction. Round once for an `f32` table.
   Use stride `N/n` for a supported smaller size `n`. Recurrence would accumulate drift.
-- Keep the same butterfly order with separate multiplies, additions and
+- See [0003](0003-paired-stages.md) for the proposed traversal change.
+  Keep the same butterfly order for each result with separate multiplies, additions and
   subtractions. No fused multiply-add, reassociation or CPU-selected algorithm.
 - Complex transforms operate in place. The forward exponential has negative
   sign and no scaling. The inverse has positive sign and scales by `1/n`.

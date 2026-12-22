@@ -114,18 +114,21 @@ checks support before the accelerated build runs. Use `--save DIR` with a
 new directory for assembly and the executable. Feature flags alone say
 nothing about which instructions executed.
 
-The runner replaces the stage loop in a temporary copy with
-[grouped butterflies](grouped.rs). It compares both scalar components
+The runner restores the single-stage traversal from `66c0881` in a
+temporary baseline that shares the current butterfly arithmetic.
+It compares that baseline with the paired stages in the workspace.
+Use `--grouped` to compare the earlier [grouped butterflies](grouped.rs)
+against the same baseline instead. It compares both scalar components
 of each complex result by bits and reports the first differing index.
 Real inverse outputs use one scalar per sample. Sizes range from 256
 through 524,288, with exact, double and quadruple tables where supported.
 The optional qualification step runs package release tests in another
-temporary workspace with that substitution. Production sources stay intact.
+temporary workspace for the selected candidate. Production sources stay intact.
 
 Each row shows precision, length, table capacity, operation and three
 minimum/median/MAD triples over seven alternating pairs after warm-up.
-Times in microseconds cover the original and grouped transform, followed
-by the paired grouped/original ratio. Complex operations include input
+Times in microseconds cover the baseline and candidate, followed
+by the paired candidate/baseline ratio. Complex operations include input
 restoration. Real transforms use separate output storage. Allocation,
 table preparation and comparison are outside timing. This measures
 transform cost only. No application consumer is switched by the study.
