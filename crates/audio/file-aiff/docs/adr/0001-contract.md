@@ -69,3 +69,33 @@ sparse virtual files, split reads, exact words, capacity limits, mutations
 and interrupted writes. Native qualification, independent interoperability
 and consumer cost checks precede adoption. Reopen for wider profiles,
 allocation, metadata retention or changes to the work model.
+
+## Interchange results
+
+At `bc6153c` an independent test author supplied a temporary adapter
+and structural variants. The same input and output review covered these
+additional sessions. External files went only to the built adapter.
+SoundFile 0.14.0 with libsndfile 1.2.2 ran outside the workspace on
+Windows x64. Each original file contained one 48 kHz channel with three
+samples of −0.5, zero and +0.25. The checks compared raw integer codes
+and floating-point bits on import, and rate, count and values on export.
+
+| Direction | Observed result |
+| --- | --- |
+| Import AIFF | Signed 16, 24 and 32 bits matched |
+| Import AIFF-C | 16-bit `twos` and `sowt`, `FL32` and `FL64` matched |
+| Import AIFF-C | `in24`, `42n1`, `in32` and `23ni` returned unsupported encoding |
+| Export | All three integer widths and `fl32` with an empty compression name matched |
+
+The 24-bit writer emitted a 17-byte SSND followed by one pad byte.
+The external writer counted 18 bytes inside SSND. Both readers returned
+three frames for either layout.
+
+Thirteen synthetic changes tested structural boundaries separately.
+Both readers refused short and long AIFF COMM and accepted a nonzero
+pad, valid nonempty description and trailing storage. Only this reader
+refused both missing-pad variants, short and long FORM extents, a
+description overrun and missing or incorrect FVER. With a fourth whole
+frame in SSND and three declared by COMM, libsndfile returned four.
+This reader stops at three. Keep surplus storage distinct from audio.
+These results cover only the listed files and tool versions.
