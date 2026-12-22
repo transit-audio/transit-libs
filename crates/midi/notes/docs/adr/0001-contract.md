@@ -17,12 +17,14 @@ numbers, including leading zeros. Keep that choice explicit so chord
 entry cannot interpret a bare number as a note. Test all notes, both
 conventions, octave transitions, malformed text and extreme defaults.
 Revisit for new conventions or accidentals. No tuning, file decoding,
-serialization, preferences or global state.
+serialization, preferences or global state. [0002](0002-naming.md) adds
+fixed do and German names and flat spelling as explicit choices.
 
-Drum and percussion names stay outside this package for good. A note
-name depends only on the number and the middle C convention. A drum
-name depends on the channel and the kit map in use, so note 36 is C1
-or C2 here and a bass drum there. Kit maps are lookup data with their
+Drum and percussion names stay outside this package. A pitch name
+depends on the note number, middle C convention, naming system and
+spelling. A drum label also needs a kit map and channel context.
+For example, note 36 prints as C1 or C2 in English but can trigger
+a bass drum in a percussion kit. Kit maps are lookup data with their
 own sources and credit. They would form a separate package under the
 [repository rules](../../../../../AGENTS.md), which first require an
 independent consumer. None is planned. Do not reopen this record to
