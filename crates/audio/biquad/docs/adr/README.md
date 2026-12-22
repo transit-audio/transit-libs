@@ -2,4 +2,4 @@
 
 1. [Numerical contract](0001-contract.md)
 2. [Planar blocks](0002-planar.md)
-3. [Clear scalar blocks](0003-silence.md)
+3. [Leading silence in scalar blocks](0003-silence.md)

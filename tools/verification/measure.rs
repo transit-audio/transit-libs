@@ -46,6 +46,8 @@ fn biquad<const N: usize, const SCALAR: bool>(block: usize, kind: &str) {
                 h = h.wrapping_mul(1664525).wrapping_add(1013904223);
                 match kind {
                     "silent" => 0.0,
+                    "mid" if i % block == block / 2 => 1e-30,
+                    "mid" => 0.0,
                     "late" => {
                         if (i + 1) % block == 0 {
                             1e-30
@@ -255,7 +257,7 @@ fn main() {
             biquad::<4, false>(block, kind);
         }
         biquad::<2, false>(block, "active");
-        for kind in ["active", "silent", "late"] {
+        for kind in ["active", "silent", "mid", "late"] {
             biquad::<1, true>(block, kind);
             biquad::<2, true>(block, kind);
         }
