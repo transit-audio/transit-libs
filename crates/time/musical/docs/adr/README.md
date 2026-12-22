@@ -5,3 +5,4 @@
 - [0003 · Preparation costs](0003-resources.md)
 - [0004 · Explicit off-thread operations](0004-policy.md)
 - [0005 · Signed meter and change frames](0005-meter.md)
+- [0006 · Tempo reduction](0006-reduction.md)
