@@ -30,7 +30,15 @@ fn measure(name: &str, units: usize, mut run: impl FnMut(bool) -> f64) {
     }
 }
 
-fn biquad<const N: usize>(block: usize, kind: &str) {
+// Keep call boundaries alike for the scalar recurrence and block API.
+#[inline(never)]
+fn recurrence(filter: &mut Biquad, plane: &mut [f32]) {
+    for sample in plane {
+        *sample = filter.process_sample(*sample);
+    }
+}
+
+fn biquad<const N: usize, const SCALAR: bool>(block: usize, kind: &str) {
     let mut h = 0x1234_5678u32;
     let input: [Vec<f32>; N] = std::array::from_fn(|lane| {
         (0..LEN)
@@ -38,6 +46,13 @@ fn biquad<const N: usize>(block: usize, kind: &str) {
                 h = h.wrapping_mul(1664525).wrapping_add(1013904223);
                 match kind {
                     "silent" => 0.0,
+                    "late" => {
+                        if (i + 1) % block == 0 {
+                            1e-30
+                        } else {
+                            0.0
+                        }
+                    }
                     "threshold" => (h as i32 as f32 / 2147483648.) * 6e-25,
                     _ => signal(i + 17 * lane),
                 }
@@ -48,14 +63,23 @@ fn biquad<const N: usize>(block: usize, kind: &str) {
     let mut candidate = input.clone();
     let coeff = opaque(Coefficients::new([0.1, 0.2, 0.3], [-0.7, 0.12]).unwrap());
     let mut states = [[[0u32; 2]; N]; 2];
-    measure(&format!("biquad/{kind}/{N}/{block}"), LEN * N, |new| {
+    let path = if SCALAR { "block-vs-samples" } else { "biquad" };
+    measure(&format!("{path}/{kind}/{N}/{block}"), LEN * N, |new| {
         let mut filters = [coeff; N].map(Biquad::new);
         let data = if new { &mut candidate } else { &mut base };
         data.clone_from(&input);
         let t = Instant::now();
         for i in (0..LEN).step_by(block) {
             let mut planes = data.each_mut().map(|v| &mut v[i..i + block]);
-            if new {
+            if SCALAR {
+                for (f, plane) in filters.iter_mut().zip(opaque(planes)) {
+                    if new {
+                        f.process_block(plane);
+                    } else {
+                        recurrence(f, plane);
+                    }
+                }
+            } else if new {
                 assert!(Biquad::process_planar(&mut filters, opaque(&mut planes)));
             } else {
                 for (f, plane) in filters.iter_mut().zip(opaque(planes)) {
@@ -253,9 +277,13 @@ fn main() {
     sinc_setup();
     for block in [32, 512] {
         for kind in ["active", "silent", "threshold"] {
-            biquad::<4>(block, kind);
+            biquad::<4, false>(block, kind);
         }
-        biquad::<2>(block, "active");
+        biquad::<2, false>(block, "active");
+        for kind in ["active", "silent", "late"] {
+            biquad::<1, true>(block, kind);
+            biquad::<2, true>(block, kind);
+        }
     }
     loudness::<1>();
     loudness::<2>();
