@@ -134,3 +134,10 @@ impl<'a> SincTable<'a> {
         self.d
     }
 }
+
+#[test]
+fn denominator_matches_the_full_runtime_recurrence() {
+    // Full ascending 60-term recurrence at beta, before the setup shortcut.
+    assert_eq!(WINDOW_DENOMINATOR.to_bits(), 0x4077_62a2_0c8c_7b0a);
+    assert_eq!(WINDOW_DENOMINATOR.to_bits(), bessel_i0(core::hint::black_box(BETA)).to_bits());
+}
