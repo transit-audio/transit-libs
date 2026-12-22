@@ -27,6 +27,18 @@ uses alloc for preparation and has no Cargo dependencies.
 
 ## Choose the conversion
 
+For signed bars and beats, move the prepared tempo map into a
+`meter::Grid` off the audio thread. Tick zero starts bar 1. At tick −1
+in 4/4 the coordinate is bar 0, beat 4, tick 959. Preserve authored ticks
+when multiple ticks can land on one frame.
+
+Use `containing` for the bar that has begun and `nearest` for the
+coordinate closest to a frame. For example, at 44,101 Hz and 180 BPM,
+a new 1/4 bar at tick 960 rounds to frame 14,700 but starts at 14,701.
+Use `changes` to seed both source indices and enumerate later changes
+inside a continuous block. Restart after a locate, loop or revision
+switch. See the [meter decision](docs/adr/0005-meter.md).
+
 | Need | Operation | Cost |
 | --- | --- | --- |
 | Event placement | `fractional_frame`, `frame_at_pulse` or `fractional_tick`, then `nearest` | One search, no allocation |

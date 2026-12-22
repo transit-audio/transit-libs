@@ -2,3 +2,6 @@
 
 - [0001 · Exact integer projections](0001-contract.md)
 - [0002 · Fractional positions](0002-fractional.md)
+- [0003 · Preparation costs](0003-resources.md)
+- [0004 · Explicit off-thread operations](0004-policy.md)
+- [0005 · Signed meter and change frames](0005-meter.md)
