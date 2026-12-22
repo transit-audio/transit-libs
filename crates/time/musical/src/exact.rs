@@ -255,11 +255,7 @@ impl Retime {
             let error = a.p * (b.phase & 1) + b.p * (a.phase & 1);
             // Cancel the common rate factors BEFORE deciding ambiguity.
             // Only multiples of the gcd are thresholds of the reduced ratio.
-            let mut common = p;
-            let mut other = q;
-            while other != 0 {
-                (common, other) = (other, common % other)
-            }
+            let common = joint_divisor(a, b, p, q);
             let lower = cell.div_euclid(common);
             let offset = cell.rem_euclid(common);
             let low = offset == 0 && tail <= error;
@@ -312,4 +308,50 @@ fn term(v: Value, row: &Row, factor: i128) -> (i128, i128) {
     let raw = (v.base % G) * 4 * i128::from(row.q) + v.rem;
     let (part, tail) = mul_div(raw % (2 * G), factor, 2 * G);
     (raw / (2 * G) * factor + part, tail)
+}
+
+// Both cross products are positive. For wide products, each row is
+// reduced so shared primes can only come from both numerators or both
+// denominators (ADR 0005).
+fn joint_divisor(a: &Row, b: &Row, p: i128, q: i128) -> i128 {
+    if (p | q) <= i128::from(u64::MAX) {
+        return super::gcd(p as u128, q as u128) as i128;
+    }
+    (super::gcd(a.p as u128, b.p as u128) * super::gcd(a.q as u128, b.q as u128)) as i128
+}
+
+#[test]
+fn reduced_rows_preserve_the_joint_divisor() {
+    use super::{Change, Limit::AtMost, Tempo, Tick};
+
+    fn direct(mut a: i128, mut b: i128) -> i128 {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    }
+
+    let tempos = [
+        Tempo::Micros(500_000),
+        Tempo::Micros(499_999),
+        Tempo::Hundredths(12_345),
+        Tempo::Binary64(120.0),
+        Tempo::Binary64(5.0_f64.next_up()),
+        Tempo::Binary64(999.9),
+    ];
+    let limits = Limits { bytes: AtMost(4096), visits: AtMost(1000) };
+    let mut changes = [Change { tick: Tick(0), tempo: tempos[0] }; 6];
+    for (i, tempo) in tempos.into_iter().enumerate() {
+        changes[i] = Change { tick: Tick(i as i64), tempo };
+    }
+    let map = PreparedMap::prepare(767_999, &changes, limits, Stop::Never).result.unwrap();
+    assert!(map.rows.iter().any(|r| r.p > i128::from(u64::MAX)));
+    for a in &map.rows {
+        assert_eq!(direct(a.p, i128::from(a.q)), 1);
+        for b in &map.rows {
+            let p = b.p * i128::from(a.q);
+            let q = a.p * i128::from(b.q);
+            assert_eq!(joint_divisor(a, b, p, q), direct(p, q));
+        }
+    }
 }
