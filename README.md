@@ -7,22 +7,33 @@ Choose the capability you need. No application, project model or UI is required.
 
 ## Packages
 
-| Domain | Package | Use it for |
-| --- | --- | --- |
-| [Math](crates/math/README.md) | [transit-math-portable](crates/math/portable/README.md) | Reproducible scalar functions and constants |
-| [Math](crates/math/README.md) | [transit-math-fft](crates/math/fft/README.md) | Real and complex transforms with caller-owned storage |
-| [Audio](crates/audio/README.md) | [transit-audio-gain](crates/audio/gain/README.md) | Amplitude ratios, decibels and stereo pan laws |
-| [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude |
-| [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file-aiff/README.md) | AIFF inspection, exact samples and fresh export under qualification |
-| [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples |
-| [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions |
-| [Audio](crates/audio/README.md) | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay |
-| [Audio](crates/audio/README.md) | [transit-audio-biquad](crates/audio/biquad/README.md) | Stateful f32 biquad processing with normalized coefficients |
-| [Audio](crates/audio/README.md) | [transit-audio-loudness](crates/audio/loudness/README.md) | Gated integrated loudness from K-weighted audio frames |
-| [MIDI](crates/midi/README.md) | [transit-midi-notes](crates/midi/notes/README.md) | Note names and parsing with explicit middle C |
-| [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics |
-| [Time](crates/time/README.md) | [transit-time-musical](crates/time/musical/README.md) | Exact signed tick and frame projections over prepared tempo changes |
-| [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion |
+All packages are pre-release. For evaluation, [pin a tested commit by full SHA](docs/adr/0013-pinned-adoption.md).
+
+**Development** means available for evaluation. **Under qualification** means
+verification is in progress. **In use** tracks dependencies in
+[Transit at 6569e42](https://github.com/transit-audio/transit/blob/6569e42c60371c33ac94b2960b7afb5d6157bd28/Cargo.lock),
+including indirect use through another library.
+
+We reserve **Stable** for packages formally adopted in Transit beta with a
+[compatibility commitment](docs/adr/0003-releases.md). Maintenance then
+focuses on measured optimizations and compatible fixes.
+
+| Domain | Package | Use it for | Status |
+| --- | --- | --- | --- |
+| [Math](crates/math/README.md) | [transit-math-portable](crates/math/portable/README.md) | Reproducible scalar functions and constants | In use indirectly |
+| [Math](crates/math/README.md) | [transit-math-fft](crates/math/fft/README.md) | Real and complex transforms with caller-owned storage | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-gain](crates/audio/gain/README.md) | Amplitude ratios, decibels and stereo pan laws | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file-aiff/README.md) | AIFF inspection, exact samples and fresh export | Under qualification |
+| [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples | In use |
+| [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-biquad](crates/audio/biquad/README.md) | Stateful f32 biquad processing with normalized coefficients | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-loudness](crates/audio/loudness/README.md) | Gated integrated loudness from K-weighted audio frames | In use |
+| [MIDI](crates/midi/README.md) | [transit-midi-notes](crates/midi/notes/README.md) | Note names and parsing with explicit middle C | Development |
+| [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics | Development |
+| [Time](crates/time/README.md) | [transit-time-musical](crates/time/musical/README.md) | Exact signed tick and frame projections over prepared tempo changes | Development |
+| [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion | Development |
 
 ## Try it
 
@@ -56,9 +67,9 @@ Run `cargo run --locked`. You should see `[0.25, -0.25]`.
 
 ### More examples
 
-Each package README starts with a Rust snippet. Use the package name
-from the table in the same `cargo add` command and put the snippet
-inside `fn main()`.
+Open a package README for its examples. For another package, change both
+the package name and the revision in the command above. Choose a tested
+commit on main that includes the API you want to try.
 
 - [Transform a signal and recover it with an inverse FFT](crates/math/fft/README.md)
 - [Parse a MIDI note with an explicit middle C](crates/midi/notes/README.md)
