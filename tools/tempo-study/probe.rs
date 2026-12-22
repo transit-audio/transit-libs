@@ -1,6 +1,8 @@
 //! Standalone feasibility experiment. See docs/architecture/tempo-preparation.md.
 #![forbid(unsafe_code)]
 #[cfg(feature = "production")]
+mod meter;
+#[cfg(feature = "production")]
 mod production;
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 use std::{alloc::System, hint::black_box, time::Instant};
@@ -497,6 +499,8 @@ fn main() {
         return;
     }
     println!("event={} row={}", size_of::<Event>(), size_of::<Row>());
+    #[cfg(feature = "production")]
+    meter::check();
     for name in NAMES {
         bench(name, Mode::Hybrid);
         #[cfg(feature = "production")]

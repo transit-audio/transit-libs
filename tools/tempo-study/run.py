@@ -24,6 +24,7 @@ def run(production):
         dependency = ""
         if production:
             shutil.copyfile(here / "production.rs", tmp / "src/production.rs")
+            shutil.copyfile(here / "meter.rs", tmp / "src/meter.rs")
             path = json.dumps(str(here.parents[1] / "crates/time/musical"))
             dependency = "transit-time-musical = { path = " + path + " }"
         (tmp / "Cargo.toml").write_text("""[package]
