@@ -37,6 +37,12 @@ this tool. It adds no Cargo dependency or production dispatch.
 
 ## Measuring production paths
 
+The `sinc/setup` rows compare the original table at 66c0881 with the
+checkout. Each batch prepares five tables in reused storage. After
+warm-up, nine alternating pairs report minimum, median and MAD in
+ns/table and the within-pair ratio. The probe compares all value and
+delta bits outside timing. Use a full clone with both revisions.
+
 Run `python tools/verification/measure.py` in a clone containing commit
 `c93cac5`. A standalone optimized consumer compares the new meter with
 that revision’s source compiled against the same portable math library.

@@ -5,3 +5,4 @@
 - [0003 · Batched fractional distances](0003-fractional-distances.md)
 - [0004 · Stereo slices and the fractional cutoff](0004-stereo-cutoff.md)
 - [0005 · Shared fractional distance](0005-tap-distance.md)
+- [0006 · Window preparation](0006-window-preparation.md)

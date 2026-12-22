@@ -222,10 +222,35 @@ fn placement_sweep() {
     }
 }
 
+fn sinc_setup() {
+    use transit_audio_resample::{SincTable, TABLE_LEN};
+
+    let mut storage = [([0.0; TABLE_LEN], [0.0; TABLE_LEN]); 2];
+    measure("sinc/setup", 5, |new| {
+        let (values, deltas) = &mut storage[usize::from(new)];
+        let start = Instant::now();
+        if new {
+            for _ in 0..5 {
+                opaque(SincTable::prepare(opaque(values), opaque(deltas)));
+            }
+        } else {
+            for _ in 0..5 {
+                opaque(original_table::SincTable::prepare(opaque(values), opaque(deltas)));
+            }
+        }
+        start.elapsed().as_secs_f64()
+    });
+    for i in 0..TABLE_LEN {
+        assert_eq!(storage[0].0[i].to_bits(), storage[1].0[i].to_bits(), "value {i}");
+        assert_eq!(storage[0].1[i].to_bits(), storage[1].1[i].to_bits(), "delta {i}");
+    }
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--placement") {
         return placement_sweep();
     }
+    sinc_setup();
     for block in [32, 512] {
         for kind in ["active", "silent", "threshold"] {
             biquad::<4>(block, kind);
