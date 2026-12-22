@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-15]
+        os: [windows-latest, ubuntu-latest, macos-26]
         rust: ["1.90.0", stable]
     runs-on: ${{ matrix.os }}
     env:
