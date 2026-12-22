@@ -1,0 +1,564 @@
+#[allow(dead_code)]
+mod oracle;
+use oracle as o;
+use std::num::NonZeroU32;
+use transit_audio_file_aiff::*;
+
+fn limits() -> Limits {
+    let n = u64::MAX;
+    Limits {
+        extent: n,
+        inspected: n,
+        skipped: n,
+        chunks: n,
+        metadata_bytes: n,
+        descriptors: n,
+        requests: n,
+        channels: n,
+        frames: n,
+        block_bytes: n,
+        scratch: n,
+        work: n,
+    }
+}
+
+fn walk(p: &mut Inspector<'_>, v: &[u8], cut: usize) -> Result<(), Error> {
+    for _ in 0..=v.len() + 1 {
+        if p.layout().is_some() {
+            return Ok(());
+        }
+        let need = p.need().expect("incomplete without a request");
+        assert!(need.bytes > 0);
+        let start = usize::try_from(need.offset).unwrap();
+        let stop = if start < cut { cut } else { v.len() };
+        assert!(start <= stop);
+        let r = p.feed(need.offset, &v[start..stop], stop == v.len())?;
+        assert!(r.consumed <= stop - start);
+        if let Some(next) = r.need {
+            assert!(next.offset > need.offset);
+        }
+    }
+    panic!("inspection did not terminate");
+}
+fn inspect(v: &[u8]) -> Result<Inspector<'static>, Error> {
+    let mut p = Inspector::new(SizeMode::Strict, limits(), None, None);
+    walk(&mut p, v, v.len())?;
+    Ok(p)
+}
+
+#[test]
+fn order_extent_and_prefixes() {
+    let v = o::reordered();
+    for cut in 0..=v.len() {
+        let mut log = [[0; 4]; 3];
+        let mut p = Inspector::new(SizeMode::Strict, limits(), None, Some(&mut log));
+        walk(&mut p, &v, cut).unwrap();
+        let l = p.layout().unwrap();
+        assert_eq!((l.form_end, l.frames, l.channels, l.stride), (94, 2, 1, 3));
+        assert!(l.sound_before_common);
+        assert_eq!(l.indices(), 0..1);
+        assert_eq!(l.duration().0, 2);
+        assert_eq!(l.duration().1.hz(), Ok(48000));
+        let s = l.sound.as_ref().unwrap();
+        assert_eq!(s.offset_bytes, 28..30);
+        assert_eq!(s.audio, 30..36);
+        assert_eq!(s.slack, 36..38);
+        assert_eq!(s.block_size, 8);
+        assert_eq!(p.omitted().unwrap(), &[*b"ANNO", *b"NAME", *b"ANNO"]);
+    }
+    for end in 0..94 {
+        let mut p = Inspector::new(SizeMode::Strict, limits(), None, None);
+        let r = p.feed(0, &v[..end], false).unwrap();
+        assert!(p.layout().is_none() && r.need.is_some());
+        assert!(matches!(inspect(&v[..end]), Err(Error::Truncated(_))));
+    }
+    for v in o::valid_empty() {
+        let p = inspect(&v).unwrap();
+        assert_eq!(p.layout().unwrap().frames, 0);
+    }
+}
+
+#[test]
+fn malformed_and_rates() {
+    for (v, issue, _) in o::invalid() {
+        match issue {
+            o::Issue::Encoding(t) => {
+                assert!(matches!(inspect(&v),Err(Error::UnsupportedEncoding(x)) if x==t))
+            }
+            o::Issue::Version(t) => {
+                assert!(matches!(inspect(&v),Err(Error::UnsupportedVersion(x)) if x==t))
+            }
+            _ => assert!(matches!(inspect(&v), Err(Error::Malformed { .. })), "{issue:?}"),
+        }
+    }
+    for &(e, m, r) in o::RATES {
+        let v = o::rate_file(e, m);
+        let result = inspect(&v);
+        use o::Rate as R;
+        let expected = match r {
+            R::Hz(h) => Ok(h),
+            R::Fraction => Err(HzError::Fractional),
+            R::Overflow => Err(HzError::Overflow),
+            R::PositiveSubnormal => {
+                assert!(matches!(result, Err(Error::SubnormalRate)));
+                continue;
+            }
+            _ => {
+                assert!(matches!(result, Err(Error::Malformed { field: Field::Rate, .. })));
+                continue;
+            }
+        };
+        let p = result.unwrap();
+        let rate = p.layout().unwrap().rate;
+        assert_eq!(rate.hz(), expected);
+        assert_eq!(rate.parts(), (m, i32::from(e) - 16446));
+        assert_eq!(rate.bytes(), v[28..38]);
+    }
+}
+
+fn read_cases(l: &Layout, v: &[u8], expected: &[Sample], dirty: bool) {
+    let range = &l.sound.as_ref().unwrap().audio;
+    let data = &v[range.start as usize..range.end as usize];
+    let ch = usize::from(l.channels);
+    let stride = l.stride as usize;
+    let frames = l.frames as usize;
+    for (cut, capacity) in o::splits(data.len(), frames) {
+        let mut scratch = [0; 64];
+        let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+        let mut out = vec![Sample::Signed(77); expected.len()];
+        let mut at = 0;
+        let mut done = 0;
+        let mut warned = false;
+        for _ in 0..=data.len() + frames {
+            if done == frames {
+                break;
+            }
+            let end = if at < cut { cut } else { data.len() };
+            let dest = if done < capacity { capacity } else { frames };
+            let p = r.read(range.start + at as u64, &data[at..end], end == data.len(), &mut out[done * ch..dest * ch]).unwrap();
+            assert!(p.consumed > 0 || p.produced > 0);
+            at += p.consumed;
+            done += p.produced;
+            assert!(at <= end && done <= dest);
+            assert_eq!(done, p.next_frame as usize);
+            assert_eq!(done, at / stride);
+            if let Some(w) = p.warning {
+                assert_eq!((w.frame, w.channel), (1, 1));
+                warned = true;
+            }
+        }
+        assert_eq!((at, done, warned), (data.len(), frames, dirty));
+        assert_eq!(out, expected);
+    }
+    let mut scratch = [0; 64];
+    let mut r = Reader::new(l, Padding::Reject, limits(), &mut scratch).unwrap();
+    for i in (0..frames).rev() {
+        r.seek(i as u32).unwrap();
+        let mut out = vec![Sample::Signed(77); ch];
+        let result = r.read(range.start + (i * stride) as u64, &data[i * stride..], true, &mut out);
+        if dirty && i == 1 {
+            assert!(matches!(result, Err(ReadError::Noncanonical(Location { frame: 1, channel: 1 }))));
+            assert_eq!(r.progress().next_frame, 1);
+            assert_eq!(out, vec![Sample::Signed(77); ch]);
+            break;
+        }
+        assert_eq!(result.unwrap().produced, 1);
+        assert_eq!(out, &expected[i * ch..(i + 1) * ch]);
+    }
+}
+
+#[test]
+fn words_splits_and_seeks() {
+    for x in o::integers() {
+        let p = inspect(&x.file).unwrap();
+        let l = p.layout().unwrap();
+        assert_eq!(l.code, x.code);
+        assert_eq!(l.version, x.code.map(|_| o::VERSION));
+        assert_eq!(l.indices(), 0..3);
+        assert_eq!(l.precision, u8::try_from(x.bits).unwrap());
+        assert_eq!(l.stride as usize, x.stride);
+        assert_eq!(l.encoding, if x.code == Some(*b"sowt") { Encoding::SignedLittle } else { Encoding::SignedBig });
+        read_cases(l, &x.file, &x.samples.map(Sample::Signed), x.first_warning.is_some());
+    }
+    for (code, v) in o::floats() {
+        let p = inspect(&v).unwrap();
+        let l = p.layout().unwrap();
+        assert_eq!(l.code, Some(code));
+        if code[2] == b'3' { read_cases(l, &v, &o::F32.map(Sample::Float32), false) } else { read_cases(l, &v, &o::F64.map(Sample::Float64), false) }
+    }
+}
+
+#[test]
+fn sparse_ranges() {
+    for x in [o::annotation(), o::sparse_sound(false), o::sparse_sound(true)] {
+        if x.extension {
+            let mut p = Inspector::new(SizeMode::Strict, limits(), Some(x.end), None);
+            assert!(matches!(p.feed(0, &x.parts[0].1, false), Err(Error::UnsignedRequired { offset: 4 })));
+        }
+        let mut p = Inspector::new(SizeMode::Unsigned, limits(), Some(x.end), None);
+        for _ in 0..100 {
+            if p.layout().is_some() {
+                break;
+            }
+            let n = p.need().unwrap();
+            let bytes = x.request(n.offset, 1).expect("access to a hole");
+            p.feed(n.offset, bytes, false).unwrap();
+        }
+        let l = p.layout().unwrap();
+        assert_eq!((l.frames, l.form_end, l.unsigned_required), (x.frames, x.end, x.extension));
+        if x.frames != 0 {
+            assert_eq!(l.sound.as_ref().unwrap().audio, x.audio);
+        }
+        assert!(p.usage().inspected <= 54);
+        assert!(p.usage().skipped >= 0x7ffff000);
+    }
+}
+
+#[derive(Default)]
+struct Destination {
+    bytes: Vec<u8>,
+    trace: Vec<Option<usize>>,
+    fault: Option<(usize, Option<usize>)>,
+}
+impl Sink for Destination {
+    type Failure = ();
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<usize, ()> {
+        let call = self.trace.len();
+        self.trace.push(Some(bytes.len()));
+        let count = match self.fault {
+            Some((i, n)) if i == call => n.ok_or(())?,
+            _ => bytes.len(),
+        };
+        let start = usize::try_from(offset).unwrap();
+        let end = start + count;
+        assert!(end <= 4096);
+        self.bytes.resize(end.max(self.bytes.len()), 0);
+        self.bytes[start..end].copy_from_slice(&bytes[..count]);
+        Ok(count)
+    }
+}
+fn writer(s: Destination, f: Format, mode: SizeMode, policy: Limits) -> Writer<Destination> {
+    Writer::new(s, f, 1, NonZeroU32::new(48000).unwrap(), mode, policy)
+}
+
+#[test]
+fn fresh_and_faults() {
+    for (bits, expected) in o::exports() {
+        let format = match bits {
+            16 => Format::Aiff16,
+            24 => Format::Aiff24,
+            _ => Format::Aiff32,
+        };
+        let lo = i32::MIN >> (32 - bits);
+        let samples = [lo, -1, !lo].map(Sample::Signed);
+        let mut scratch = [0; 16];
+        let mut w = writer(Destination::default(), format, SizeMode::Strict, limits());
+        w.begin().unwrap();
+        if bits < 32 {
+            for bad in [lo - 1, -lo] {
+                assert!(matches!(w.append(1, 2, &[samples[0], Sample::Signed(bad)], &mut scratch), Err(WriteError::OutOfWidth(_))));
+                assert_eq!(w.accepted(), 0);
+            }
+        }
+        assert!(w.append(1, 3, &samples[..2], &mut scratch).is_err());
+        assert!(w.append(2, 1, &samples[..2], &mut scratch).is_err());
+        assert!(w.append(1, 3, &samples, &mut []).is_err());
+        assert_eq!(w.accepted(), 0);
+        w.append(1, 3, &samples, &mut scratch).unwrap();
+        let size = w.finish().unwrap();
+        assert_eq!((size.frames, size.bytes), (3, expected.len() as u64));
+        assert!(w.finish().is_err());
+        assert!(w.append(1, 3, &samples, &mut scratch).is_err());
+        let dest = w.into_inner();
+        assert_eq!(dest.bytes, expected);
+        for (call, prefix) in o::failures(&dest.trace) {
+            for n in [Some(prefix), None] {
+                if n.is_none() && prefix != 0 {
+                    continue;
+                }
+                let s = Destination { fault: Some((call, n)), ..Destination::default() };
+                let mut w = writer(s, format, SizeMode::Strict, limits());
+                let result = w.begin().and_then(|_| w.append(1, 3, &samples, &mut scratch)).and_then(|_| w.finish());
+                if let Some(k) = n {
+                    assert!(matches!(result,Err(WriteError::Short{actual,..}) if actual==k));
+                } else {
+                    assert!(matches!(result, Err(WriteError::Io { .. })));
+                }
+                assert!(w.finish().is_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn float_blocks() {
+    let mut w = Writer::new(Destination::default(), Format::AifcFloat32, 2, NonZeroU32::new(48000).unwrap(), SizeMode::Strict, limits());
+    w.begin().unwrap();
+    for &word in &o::F32[8..] {
+        assert!(matches!(
+            w.append(2, 1, &[0, word].map(Sample::Float32), &mut [0; 8]),
+            Err(WriteError::Nonfinite(Location { frame: 0, channel: 1 }))
+        ));
+        assert_eq!(w.accepted(), 0);
+    }
+    for block in o::F32[..8].as_chunks::<4>().0 {
+        let samples = block.iter().copied().map(Sample::Float32).collect::<Vec<_>>();
+        w.append(2, 2, &samples, &mut [0; 16]).unwrap();
+    }
+    let size = w.finish().unwrap();
+    let bytes = w.into_inner().bytes;
+    assert_eq!(size.bytes, bytes.len() as u64);
+    let expected = o::float_export();
+    // Allow the exporter to choose its own description and chunk order.
+    let pos = bytes.windows(4).position(|t| t == b"SSND").unwrap();
+    assert_eq!(&bytes[pos..pos + 48], &expected[56..]);
+    assert!(bytes.windows(4).any(|t| t == b"fl32"));
+}
+
+#[test]
+fn capacity_boundaries() {
+    for (mode, n) in [(SizeMode::Strict, 1073741800u64), (SizeMode::Unsigned, 2147483624)] {
+        let mut w = writer(Destination::default(), Format::Aiff16, mode, limits());
+        w.begin().unwrap();
+        for _ in 0..2 {
+            let size = w.fit(n).unwrap();
+            assert_eq!(size.bytes, 54 + 2 * n);
+            assert_eq!(size.unsigned_required, n > 1073741800);
+            assert!(matches!(w.fit(n + 1), Err(FitError::FormLength)));
+            assert!(matches!(w.fit(u64::MAX), Err(FitError::FrameCount)));
+            assert_eq!(w.accepted(), 0);
+        }
+    }
+    let mut policy = limits();
+    policy.extent = 58;
+    let mut w = writer(Destination::default(), Format::Aiff16, SizeMode::Strict, policy);
+    w.begin().unwrap();
+    let samples = [Sample::Signed(-1); 2];
+    w.append(1, 1, &samples[..1], &mut [0; 2]).unwrap();
+    assert!(w.fit(2).is_err());
+    assert!(w.append(1, 2, &samples, &mut [0; 4]).is_err());
+    assert_eq!(w.accepted(), 1);
+    assert_eq!(w.fit(1).unwrap().bytes, 58);
+    w.append(1, 1, &samples[..1], &mut [0; 2]).unwrap();
+    assert_eq!(w.finish().unwrap().bytes, 58);
+    assert_eq!(&w.into_inner().bytes[54..], &[255; 4]);
+}
+
+fn measured(policy: Limits) -> Result<Resources, Error> {
+    let mut tags = [[0; 4]; 3];
+    let mut p = Inspector::new(SizeMode::Strict, policy, None, Some(&mut tags));
+    walk(&mut p, &o::reordered(), 23)?;
+    Ok(p.usage())
+}
+
+#[test]
+fn budgets_and_mutations() {
+    let baseline = measured(limits()).unwrap();
+    macro_rules! check {
+        ($field:ident) => {
+            for (n,ok) in o::boundaries(baseline.$field) {
+                let mut policy=limits();
+                policy.$field=n;
+                let r=measured(policy);
+                if ok {assert!(r.is_ok(),stringify!($field))}
+                else {assert!(matches!(r,Err(Error::Limit{limit,..}) if limit==n),stringify!($field))}
+            }
+        };
+    }
+    check!(extent);
+    check!(inspected);
+    check!(skipped);
+    check!(chunks);
+    check!(metadata_bytes);
+    check!(descriptors);
+    check!(requests);
+    check!(channels);
+    check!(frames);
+    check!(work);
+    for v in o::mutations(&o::reordered()) {
+        let mut policy = limits();
+        policy.extent = 512;
+        policy.work = 2048;
+        policy.requests = 128;
+        let mut p = Inspector::new(SizeMode::Unsigned, policy, None, None);
+        let mut prior = 0;
+        for step in 0..=v.len() {
+            if p.layout().is_some() {
+                break;
+            }
+            let n = p.need().unwrap();
+            assert!(n.bytes > 0);
+            let i = usize::try_from(n.offset).unwrap();
+            assert!(i <= v.len());
+            let end = (i + 1).min(v.len());
+            let result = p.feed(n.offset, &v[i..end], end == v.len());
+            let usage = p.usage();
+            assert!((prior..=2048).contains(&usage.work));
+            prior = usage.work;
+            if result.is_err() {
+                break;
+            }
+            if let Some(next) = p.need() {
+                assert!(next.offset > n.offset);
+            }
+            assert!(step < v.len());
+        }
+    }
+}
+
+#[test]
+fn shortened_source_and_scratch() {
+    let v = o::reordered();
+    let p = inspect(&v).unwrap();
+    let l = p.layout().unwrap();
+    let mut scratch = [0; 3];
+    let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+    let mut out = [Sample::Signed(0); 2];
+    assert!(matches!(r.read(30, &v[30..35], true, &mut out), Err(ReadError::Input(Error::Truncated(_)))));
+    assert!(r.progress().next_frame < 2);
+    for (n, ok) in o::boundaries(3) {
+        let mut policy = limits();
+        policy.scratch = n;
+        assert_eq!(Reader::new(l, Padding::Warn, policy, &mut scratch).is_ok(), ok);
+    }
+    for (n, ok) in o::boundaries(6) {
+        let mut policy = limits();
+        policy.block_bytes = n;
+        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        assert_eq!(r.read(30, &v[30..36], true, &mut out).is_ok(), ok);
+    }
+}
+
+#[test]
+fn single_block_fit_honors_packing_limits() {
+    let mut probe = writer(Destination::default(), Format::Aiff24, SizeMode::Strict, limits());
+    probe.begin().unwrap();
+    let header = probe.usage();
+    let n = header.scratch.max(header.block_bytes).max(54).div_ceil(6) * 2;
+    assert!(n <= 1024);
+    let ceiling = 3 * n;
+    let count = u32::try_from(n).unwrap();
+    let samples = vec![Sample::Signed(1); n as usize + 1];
+    let mut scratch = vec![0; ceiling as usize + 3];
+    for scratch_limit in [false, true] {
+        let mut policy = limits();
+        if scratch_limit {
+            policy.scratch = ceiling
+        } else {
+            policy.block_bytes = ceiling
+        }
+        let mut w = writer(Destination::default(), Format::Aiff24, SizeMode::Strict, policy);
+        w.begin().unwrap();
+        for _ in 0..2 {
+            assert!(matches!(w.fit(n+1),Err(FitError::Policy(Error::Limit{limit,..})) if limit==ceiling));
+            assert_eq!(w.fit(n).unwrap().bytes, 54 + ceiling);
+        }
+        assert!(w.append(1, count + 1, &samples, &mut scratch).is_err());
+        assert_eq!(w.accepted(), 0);
+        w.append(1, count, &samples[..n as usize], &mut scratch[..ceiling as usize]).unwrap();
+        assert_eq!(w.finish().unwrap().bytes, 54 + ceiling);
+    }
+}
+
+fn odd_prefix(work: u64) -> Writer<Destination> {
+    let mut policy = limits();
+    policy.work = work;
+    let mut w = writer(Destination::default(), Format::Aiff24, SizeMode::Strict, policy);
+    w.begin().unwrap();
+    w.append(1, 1, &[Sample::Signed(-1)], &mut [0; 3]).unwrap();
+    w
+}
+
+#[test]
+fn refusal_preserves_finish_budget_including_pad() {
+    let mut baseline = odd_prefix(u64::MAX);
+    let prefix_work = baseline.usage().work;
+    assert_eq!(baseline.finish().unwrap().bytes, 58);
+    let total = baseline.usage().work;
+    assert!(total >= prefix_work);
+    let expected = o::file(1, 1, 24, None, &[255; 3]);
+    assert_eq!(baseline.into_inner().bytes, expected);
+    for second in [0, 8388608] {
+        let mut w = odd_prefix(total);
+        let block = [Sample::Signed(0), Sample::Signed(second)];
+        assert!(w.append(1, 2, &block, &mut [0; 6]).is_err());
+        assert_eq!(w.accepted(), 1);
+        assert_eq!(w.finish().unwrap().bytes, 58);
+        assert!(w.usage().work <= total);
+        assert_eq!(w.into_inner().bytes, expected);
+    }
+
+    // Three more frames would leave an even payload and eliminate the pad.
+    let good = [1, 2, 8388607].map(Sample::Signed);
+    let mut control = odd_prefix(u64::MAX);
+    control.append(1, 3, &good, &mut [0; 9]).unwrap();
+    assert_eq!(control.finish().unwrap().bytes, 66);
+    let full_work = control.usage().work;
+    let mut exact = odd_prefix(full_work);
+    exact.append(1, 3, &good, &mut [0; 9]).unwrap();
+    assert_eq!(exact.finish().unwrap().bytes, 66);
+    assert_eq!(exact.usage().work, full_work);
+    let mut w = odd_prefix(full_work);
+    let before = w.usage().work;
+    let invalid = [1, 2, 8388608].map(Sample::Signed);
+    assert!(matches!(w.append(1, 3, &invalid, &mut [0; 9]), Err(WriteError::OutOfWidth(_))));
+    assert!(w.usage().work > before);
+    assert_eq!(w.accepted(), 1);
+    assert_eq!(w.finish().unwrap().bytes, 58);
+    assert!(w.usage().work <= full_work);
+    assert_eq!(w.into_inner().bytes, expected);
+}
+
+#[test]
+fn forward_only_inspection_needs_audio_replay_even_after_common() {
+    let v = o::file(1, 2, 16, None, &[0, 1, 0, 2]);
+    for cut in 0..=v.len() {
+        let mut p = Inspector::new(SizeMode::Strict, limits(), None, None);
+        walk(&mut p, &v, cut).unwrap();
+        let l = p.layout().unwrap();
+        assert!(!l.sound_before_common);
+        assert_eq!(l.sound.as_ref().unwrap().audio, 54..58);
+        assert!(p.replay_needed());
+    }
+    for empty in o::valid_empty() {
+        let p = inspect(&empty).unwrap();
+        assert!(!p.replay_needed());
+    }
+}
+
+#[test]
+fn strict_buffered_failure_is_stable_or_budgeted() {
+    let v = o::file(1, 1, 12, None, &[255, 247]);
+    let p = inspect(&v).unwrap();
+    let l = p.layout().unwrap();
+    let mut scratch = [0; 2];
+    let mut out = [Sample::Signed(77)];
+    let mut r = Reader::new(l, Padding::Reject, limits(), &mut scratch).unwrap();
+    assert_eq!(r.read(54, &v[54..55], false, &mut out).unwrap().consumed, 1);
+    assert!(matches!(r.read(55, &v[55..], true, &mut out), Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))));
+    let first = r.usage();
+    assert!(first.work > 0);
+    let mut policy = limits();
+    policy.work = first.work;
+    let mut r = Reader::new(l, Padding::Reject, policy, &mut scratch).unwrap();
+    assert_eq!(r.read(54, &v[54..55], false, &mut out).unwrap().consumed, 1);
+    assert!(matches!(r.read(55, &v[55..], true, &mut out), Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))));
+    assert_eq!(r.usage().work, first.work);
+    for _ in 0..128 {
+        let at = r.progress().need.map_or(56, |need| need.offset);
+        assert!((54..=56).contains(&at));
+        let result = r.read(at, &v[at as usize..], true, &mut out);
+        assert_eq!(r.progress().next_frame, 0);
+        assert_eq!(out, [Sample::Signed(77)]);
+        let usage = r.usage();
+        assert_eq!(usage.work, first.work);
+        match result {
+            Err(ReadError::Input(Error::Limit { .. })) => return,
+            Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 })) => {
+                // A cached rejection must not inspect input again.
+                assert_eq!(usage.inspected, first.inspected);
+            }
+            _ => panic!("unexpected retry outcome"),
+        }
+    }
+}

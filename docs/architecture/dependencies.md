@@ -15,26 +15,27 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-pcm"]
-        n3["transit-audio-peak"]
-        n4["transit-audio-smoothing"]
-        n5["transit-math-portable"]
-        n6["transit-midi-notes"]
-        n7["transit-time-device-clock"]
-        n8["transit-time-musical"]
-        n9["transit-time-timecode"]
+        n2["transit-audio-file-aiff"]
+        n3["transit-audio-pcm"]
+        n4["transit-audio-peak"]
+        n5["transit-audio-smoothing"]
+        n6["transit-math-portable"]
+        n7["transit-midi-notes"]
+        n8["transit-time-device-clock"]
+        n9["transit-time-musical"]
+        n10["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n10["transit-audio-gain"]
-        n11["transit-audio-loudness"]
-        n12["transit-audio-resample"]
-        n13["transit-math-fft"]
+        n11["transit-audio-gain"]
+        n12["transit-audio-loudness"]
+        n13["transit-audio-resample"]
+        n14["transit-math-fft"]
     end
-    n0 --> n5
-    n5 --> n10
-    n5 --> n11
-    n5 --> n12
-    n5 --> n13
+    n0 --> n6
+    n6 --> n11
+    n6 --> n12
+    n6 --> n13
+    n6 --> n14
 ~~~
 
 ## All dependencies
@@ -54,39 +55,40 @@ flowchart LR
     n7(["stats_alloc 0.1.10"])
     n8(["strength_reduce 0.2.4"])
     n9["transit-audio-biquad 0.1.0"]
-    n10["transit-audio-gain 0.1.0"]
-    n11["transit-audio-loudness 0.1.0"]
-    n12["transit-audio-pcm 0.1.0"]
-    n13["transit-audio-peak 0.1.0"]
-    n14["transit-audio-resample 0.1.0"]
-    n15["transit-audio-smoothing 0.1.0"]
-    n16["transit-math-fft 0.1.0"]
-    n17["transit-math-portable 0.1.0"]
-    n18["transit-midi-notes 0.1.0"]
-    n19["transit-time-device-clock 0.1.0"]
-    n20["transit-time-musical 0.1.0"]
-    n21["transit-time-timecode 0.1.0"]
-    n22(["transpose 0.2.3"])
+    n10["transit-audio-file-aiff 0.1.0"]
+    n11["transit-audio-gain 0.1.0"]
+    n12["transit-audio-loudness 0.1.0"]
+    n13["transit-audio-pcm 0.1.0"]
+    n14["transit-audio-peak 0.1.0"]
+    n15["transit-audio-resample 0.1.0"]
+    n16["transit-audio-smoothing 0.1.0"]
+    n17["transit-math-fft 0.1.0"]
+    n18["transit-math-portable 0.1.0"]
+    n19["transit-midi-notes 0.1.0"]
+    n20["transit-time-device-clock 0.1.0"]
+    n21["transit-time-musical 0.1.0"]
+    n22["transit-time-timecode 0.1.0"]
+    n23(["transpose 0.2.3"])
     n0 -->|build| n4
-    n1 --> n17
+    n1 --> n18
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n22
+    n3 --> n23
     n4 --> n2
     n4 --> n3
     n4 --> n6
     n5 --> n6
-    n6 -.->|dev| n16
-    n7 -.->|dev| n14
-    n7 -.->|dev| n16
+    n6 -.->|dev| n17
+    n7 -.->|dev| n15
+    n7 -.->|dev| n17
     n8 --> n6
-    n8 --> n22
-    n17 --> n10
-    n17 --> n11
-    n17 --> n14
-    n17 --> n16
-    n22 --> n6
+    n8 --> n23
+    n18 --> n11
+    n18 --> n12
+    n18 --> n15
+    n18 --> n17
+    n23 --> n6
 ~~~
 
 ## Reuse the graph

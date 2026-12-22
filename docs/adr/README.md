@@ -23,5 +23,6 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0018 · Caller resource policy](0018-resource-policy.md)
 - [0019 · Explicit resource choices](0019-explicit-policy.md)
 - [0020 · Device frame and host time measurement](0020-device-clock.md)
+- [0021 · AIFF and AIFF-C interchange](0021-aiff.md)
 
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

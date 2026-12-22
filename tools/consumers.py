@@ -14,6 +14,7 @@ import credits
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
 STANDALONE = {
+    "transit-audio-file-aiff",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
     "transit-audio-smoothing", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
@@ -100,6 +101,8 @@ def verify(tmp):
         tests.mkdir()
         if name in STANDALONE or name in ("transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
+            if name == "transit-audio-file-aiff":
+                shutil.copytree(dest / "tests/oracle", tests / "oracle")
             if name == "transit-audio-loudness":
                 shutil.copy(dest / "tests/reset_weights.rs", tests)
         elif name == "transit-audio-gain":
