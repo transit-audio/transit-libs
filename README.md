@@ -3,6 +3,10 @@
 Independent Rust libraries for [Transit](https://github.com/transit-audio/transit) and other applications.
 Choose the capability you need. No application, project model or UI is required.
 
+[Try a 24-bit audio example](#try-it) · [Browse the packages](#packages) · [See the dependency graph](#production-dependencies)
+
+## Packages
+
 | Domain | Package | Use it for |
 | --- | --- | --- |
 | [Math](crates/math/README.md) | [transit-math-portable](crates/math/portable/README.md) | Reproducible scalar functions and constants |
@@ -18,6 +22,47 @@ Choose the capability you need. No application, project model or UI is required.
 | [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics |
 | [Time](crates/time/README.md) | [transit-time-musical](crates/time/musical/README.md) | Exact signed tick and frame projections over prepared tempo changes |
 | [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion |
+
+## Try it
+
+### Turn down a stereo frame
+
+With Rust 1.90 or later, create a small app. The command pins the PCM
+library to a tested Git revision so you can try it before publication.
+
+~~~sh
+cargo new --bin pcm-demo
+cd pcm-demo
+cargo add transit-audio-pcm --git https://github.com/transit-audio/transit-libs.git --rev 5b972e82f5207ded9df7bb5df7be247c6bceb247
+~~~
+
+Replace `src/main.rs` with this example. Each channel occupies three
+little-endian bytes. The loop halves the amplitude in place.
+
+~~~rust
+use transit_audio_pcm::{decode_i24_le, encode_i24_le};
+
+fn main() {
+    let mut frame = [[0, 0, 0x40], [0, 0, 0xc0]]; // Left +0.5, right -0.5
+    for sample in &mut frame {
+        *sample = encode_i24_le(decode_i24_le(*sample) * 0.5);
+    }
+    println!("{:?}", frame.map(decode_i24_le));
+}
+~~~
+
+Run `cargo run --locked`. You should see `[0.25, -0.25]`.
+
+### More examples
+
+Each package README starts with a Rust snippet. Use the package name
+from the table in the same `cargo add` command and put the snippet
+inside `fn main()`.
+
+- [Transform a signal and recover it with an inverse FFT](crates/math/fft/README.md)
+- [Parse a MIDI note with an explicit middle C](crates/midi/notes/README.md)
+- [Find the first frame of a tempo change](crates/time/musical/README.md)
+- [Handle a gap in device timestamps](crates/time/device-clock/README.md)
 
 ## Production dependencies
 

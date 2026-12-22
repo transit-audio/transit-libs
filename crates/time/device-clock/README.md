@@ -9,32 +9,70 @@ readers using the application's existing mechanism. Pass the current
 stream key and host time on every read. Fence old snapshots when the
 stream restarts, even if its nominal rate stays the same.
 
+## Handle a gap in device timestamps
+
+This example simulates a 48 kHz output stream with 128-frame buffers
+and a 2 ms presentation delay. It needs no audio device. The worker
+receives timestamps for the first 40 callbacks, then misses 38.
+
 ~~~rust
-use transit_time_device_clock::{Direction, Estimator, Key, Observation, Quality};
+use transit_time_device_clock::{
+    Direction, Estimator, Key, Observation, Quality, ReadError, Update,
+};
 
 let key = Key { generation: 1, domain: 7, direction: Direction::Output };
-let mut fit = Estimator::new(key);
-// A 48 kHz stream with a two millisecond presentation delay.
-for i in 0..=10_u32 {
-    let elapsed = i64::from(i) * 10_000_000;
-    fit.update(Observation {
+let callback = |i: u32| {
+    let first_frame = u64::from(i) * 128;
+    // Derive each timestamp from the frame count to avoid accumulating rounding error.
+    let elapsed = first_frame * 1_000_000_000 / 48_000;
+    Observation {
         key,
-        first_frame: u64::from(i) * 480,
-        frames: 480,
+        first_frame,
+        frames: 128,
         nominal_hz: 48_000,
-        host_ns: 1_000_000_000 + elapsed as u64,
-        backend_callback_ns: elapsed,
-        backend_frame_ns: elapsed + 2_000_000,
+        host_ns: 1_000_000_000 + elapsed,
+        backend_callback_ns: elapsed as i64,
+        backend_frame_ns: elapsed as i64 + 2_000_000,
         quality: Quality::BackendEstimate,
         source_uncertainty_ns: None,
         discontinuity: false,
-    });
+    }
+};
+
+let mut fit = Estimator::new(key);
+for i in 0..=39 {
+    fit.update(callback(i));
 }
 let map = fit.snapshot().unwrap();
-let when = map.frame_to_host(key, 4_800, 1_100_000_000).unwrap();
-assert_eq!(when.value, 1_102_000_000);
+let last = callback(39);
+let when = map.frame_to_host(key, last.first_frame, last.host_ns).unwrap();
+assert_eq!(when.value, last.host_ns + 2_000_000);
 assert_eq!(when.conversion_uncertainty, None);
+
+// The next observation arrives 104 ms later. Even a covered frame is stale.
+let next = callback(78);
+assert_eq!(map.frame_to_host(key, last.first_frame, next.host_ns), Err(ReadError::Stale));
+assert_eq!(fit.update(next), Update::Fitted);
+let fresh = fit.snapshot().unwrap();
+assert!(fresh.frame_to_host(key, next.first_frame, next.host_ns).is_ok());
+
+// A declared acquisition break clears the fit. Stop using earlier snapshots.
+let lost = Observation { quality: Quality::Invalid, discontinuity: true, ..callback(79) };
+assert_eq!(fit.update(lost), Update::AcquisitionBreak);
+assert_eq!(fit.snapshot(), Err(ReadError::Absent));
+assert_eq!(fit.update(callback(80)), Update::Warmup);
+assert_eq!(fit.snapshot(), Err(ReadError::Warmup));
+for i in 81..118 {
+    assert_eq!(fit.update(callback(i)), Update::Warmup);
+}
+assert_eq!(fit.update(callback(118)), Update::Fitted);
 ~~~
+
+The gap leaves the old fit in place. A coherent observation can restore
+fresh readings immediately. An explicit break discards the history.
+The estimator needs at least three retained points spanning at least
+100 ms before it can fit again. At this cadence, callback 118 is the
+first opportunity after restarting at 80.
 
 A successful conversion locates an event on the fitted line. It does
 not certify capture or presentation latency. A constant dispatch delay
