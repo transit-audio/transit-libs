@@ -209,3 +209,20 @@ fn planar_matches_independent_channels_across_partitions() {
         }
     }
 }
+
+#[test]
+fn clear_blocks_preserve_sample_signs_and_delayed_output() {
+    for gain in [-f32::MAX, -1.0, -0.0, 0.0, f32::from_bits(1), f32::MAX] {
+        let c = section([gain, 0.0, 1.0, 0.0, 0.0]).unwrap();
+        let mut scalar = Biquad::new(c);
+        let mut block = Biquad::new(c);
+        for last in [0.0, -0.0, 1.0, 0.0, f32::INFINITY, 0.0] {
+            let mut data = [0.0; 33];
+            data[32] = last;
+            let expected = data.map(|x| scalar.process_sample(x).to_bits());
+            block.process_block(&mut data);
+            assert_eq!(data.map(f32::to_bits), expected);
+            assert_eq!(memories(&block), memories(&scalar));
+        }
+    }
+}
