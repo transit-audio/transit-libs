@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-BASE = "7299069805cbb8db90c457dbdabae584b49df73f"
+BASE = "a2f1384579176b91dc8f288db8ca8cfcf1e0f01e"
 HEAD = "34580a21b0d435881f730a9bd90c0f90febb3c5f"
 SRC = "crates/audio/file-aiff/src"
 RUST = ["rustc", "--edition", "2024", "-O", "-C", "overflow-checks=yes"]
@@ -23,6 +23,7 @@ def main(tmp):
     if len(sys.argv) > 1 and platform.machine().lower() != sys.argv[1]:
         raise RuntimeError("unexpected native architecture")
     keys = ["baseline", "control", "candidate"]
+    shared = []
     for key, rev in zip(keys, [BASE, BASE, HEAD]):
         root = tmp / key
         root.mkdir()
@@ -35,6 +36,12 @@ def main(tmp):
             root / SRC / "lib.rs", "-o", lib)
         run(*RUST, "--crate-name", key, "tools/aiff-native.rs",
             "--extern", f"aiff={lib}", "-o", root / ("probe.exe" if os.name == "nt" else "probe"))
+        linked = root / f"lib{key}.rlib"
+        run(*RUST, "--crate-name", key, "--crate-type", "rlib",
+            root / SRC / "lib.rs", "-o", linked)
+        shared.extend(["--extern", f"{key}={linked}"])
+    combined = tmp / ("shared.exe" if os.name == "nt" else "shared")
+    run(*RUST, "tools/aiff-combined.rs", *shared, "-o", combined)
     rows = {}
     for i in range(6):
         print("round", i, "load averages", getattr(os, "getloadavg", lambda: None)(),
@@ -42,10 +49,12 @@ def main(tmp):
         for key in keys[i % 3:] + keys[:i % 3]:
             exe = tmp / key / ("probe.exe" if os.name == "nt" else "probe")
             output = run(exe)
+            output += "".join("linked-" + line + "\n"
+                              for line in run(combined, key).splitlines())
             for case, low, q1, med, q3 in csv.reader(output.splitlines()):
                 print("raw", i, key, case, low, q1, med, q3)
                 rows.setdefault(case, {}).setdefault(key, []).append(float(med))
-    if len(rows) != 34:
+    if len(rows) != 68:
         raise RuntimeError("incomplete workload")
     print("ns/sample, median of six 15-pass medians. Raw columns minimum Q1 median Q3")
     print("case baseline control candidate control/base candidate/base")
