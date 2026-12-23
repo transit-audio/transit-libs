@@ -17,7 +17,8 @@ numbers, including leading zeros. Keep that choice explicit so chord
 entry cannot interpret a bare number as a note. Test all notes, both
 conventions, octave transitions, malformed text and extreme defaults.
 Revisit for new conventions or accidentals. No tuning, file decoding,
-serialization, preferences or global state.
+serialization, preferences or global state. [0002](0002-naming.md) adds
+fixed do and German names and flat spelling as explicit choices.
 
 Drum and percussion names stay outside this package for good. A note
 name depends only on the number and the middle C convention. A drum
