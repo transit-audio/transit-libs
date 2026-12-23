@@ -121,6 +121,31 @@ Compare scalar and accelerated paths, including state and exceptional inputs,
 and qualify dispatch on the hardware for which it is claimed. Keep a simpler
 path if the evidence favors it.
 
+Before attributing a timing difference to a change, show that the comparison
+can tell two copies of the same source apart from two different sources.
+
+- Give every variant the same memory. Reuse one input, output and scratch
+  allocation across variants, or allocate identically and report it. Separate
+  allocations alone have produced a 1.25 ratio between identical loops.
+- Include an identical-source control. Build the baseline twice under
+  different names and report the ratio between the copies. That ratio is the
+  resolution of the measurement; a smaller difference is not a finding.
+- Measure a contested result both ways: all variants linked into one
+  executable in rotated order, and each variant alone in its own executable
+  as a consumer would link it. Treat a difference that appears under only
+  one arrangement as unconfirmed.
+- Expect layout sensitivity. Loops costing less than a nanosecond per sample
+  have moved by 15 to 25 percent between compilers and between executables
+  with unchanged source. State acceptance for such loops as an absolute bound
+  per case, not as a ratio to one from a single build.
+- Report the compiler, target, pinning, host load, repetition count and the
+  statistic used. Under load prefer minima over repeated alternating runs.
+  Do not change an implementation to chase a difference that the controls
+  do not confirm.
+
+The [AIFF reader comparison](https://github.com/transit-audio/transit-libs/issues/24)
+records the measurements behind these rules.
+
 Tune the smallest responsible component. If an application exposes a resampling
 problem, the preferred investigation reproduces it in the resampling package
 without building the application; the application then qualifies adoption of
