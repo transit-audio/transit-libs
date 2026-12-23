@@ -103,22 +103,17 @@ pub fn coefficients(t: &SincTable, q: f64, phi: f64) -> (i64, f64, Vec<f64>) {
 
 /// `H` at the source frequencies `f_start + n·f_step`, `n` in `0..count`, handed to `each(n, re, im)`.
 fn run(k0: i64, x: f64, c: &[f64], f_start: f64, f_step: f64, count: usize, mut each: impl FnMut(usize, f64, f64)) {
-    let mut pr = Vec::with_capacity(c.len());
-    let mut pi = Vec::with_capacity(c.len());
-    let mut sr = Vec::with_capacity(c.len());
-    let mut si = Vec::with_capacity(c.len());
-    for j in 0..c.len() {
+    // Keep the coefficient, phase and rotation together for one ordered pass per frequency.
+    let mut taps = Vec::with_capacity(c.len());
+    for (j, &coefficient) in c.iter().enumerate() {
         let t = (k0 + j as i64) as f64 - x;
         let (s0, c0) = sin_cos(TAU * f_start * t);
         let (s1, c1) = sin_cos(TAU * f_step * t);
-        pr.push(c0);
-        pi.push(s0);
-        sr.push(c1);
-        si.push(s1);
+        taps.push((coefficient, c0, s0, c1, s1));
     }
     for n in 0..count {
         let (mut hr, mut hi) = (0.0, 0.0);
-        for ((((&cj, pr), pi), &sr), &si) in c.iter().zip(pr.iter_mut()).zip(pi.iter_mut()).zip(&sr).zip(&si) {
+        for &mut (cj, ref mut pr, ref mut pi, sr, si) in &mut taps {
             hr += cj * *pr;
             hi += cj * *pi;
             let (a, b) = (*pr, *pi);

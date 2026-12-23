@@ -33,3 +33,5 @@ before changing expected values. Reopen for storage, rate, arithmetic,
 dispatch or accuracy changes.
 
 [0006](0006-window-preparation.md) qualifies skipping unchanged additions in the kernel.
+
+[0007](0007-acceptance-sweep.md) records the test-only rotation storage.
