@@ -743,13 +743,28 @@ mod contiguous_acceptance {
     const SENTINEL: Sample = Sample::Float64(0xfeed_face);
     const FRAMES: usize = 6;
 
-    fn vectors() -> [(Vec<u8>, [Sample; 12]); 2] {
+    fn vectors() -> [(Vec<u8>, [Sample; 12]); 7] {
         let pcm = o::hex(
             "800000 7fffff ffffff 000000 000001 800001
                         7ffffe ff0000 123456 fedcba 000080 ffff80",
         );
         let codes = [-8388608, 8388607, -1, 0, 1, -8388607, 8388606, -65536, 0x123456, -0x12346, 128, -128];
-        [(o::file(2, 6, 24, None, &pcm), codes.map(Sample::Signed)), (o::floats()[0].1.clone(), o::F32.map(Sample::Float32))]
+        let integer = |bits, code| {
+            let x = o::integers().find(|x| x.bits == bits && x.code == code).unwrap();
+            let data = x.file[x.audio].repeat(2);
+            (o::file(2, 6, bits, code, &data), std::array::from_fn(|i| Sample::Signed(x.samples[i % 6])))
+        };
+        let wide: [u64; 12] = std::array::from_fn(|i| o::F64[i % o::F64.len()]);
+        let bytes: Vec<_> = wide.iter().copied().flat_map(u64::to_be_bytes).collect();
+        [
+            (o::file(2, 6, 24, None, &pcm), codes.map(Sample::Signed)),
+            (o::floats()[0].1.clone(), o::F32.map(Sample::Float32)),
+            integer(8, None),
+            integer(16, None),
+            integer(16, Some(*b"sowt")),
+            integer(32, None),
+            (o::file(2, 6, 64, Some(*b"fl64"), &bytes), wide.map(Sample::Float64)),
+        ]
     }
 
     fn assert_words(dst: &[Sample], expected: &[Sample], frames: usize) {
@@ -779,7 +794,7 @@ mod contiguous_acceptance {
             let stride = l.stride as usize;
             for cut in 1..=data.len() {
                 for capacity in [1, 2, 4, 6] {
-                    let mut scratch = [0; 8];
+                    let mut scratch = [0; 16];
                     let mut reader = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
                     let mut at = 0;
                     let mut done = 0;
@@ -813,7 +828,7 @@ mod contiguous_acceptance {
             let data = &file[base as usize..];
             let stride = l.stride as usize;
             for cut in 1..data.len() {
-                let mut scratch = [0; 8];
+                let mut scratch = [0; 16];
                 let mut dst = [SENTINEL; 14];
                 let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
                 let result = r.read(base, &data[..cut], true, &mut dst);
@@ -881,7 +896,7 @@ mod contiguous_acceptance {
         let base = l.sound.as_ref().unwrap().audio.start;
         let data = &file[base as usize..];
         let stride = l.stride as usize;
-        let mut scratch = [0; 8];
+        let mut scratch = [0; 16];
         let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
         let mut model = Model::default();
         while model.at < data.len() {

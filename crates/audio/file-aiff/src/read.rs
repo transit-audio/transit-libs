@@ -196,6 +196,19 @@ impl<'a> Reader<'a> {
     /// samples. Feed the requested range. EOF refers to the end of this window.
     /// A full destination leaves remaining input unconsumed.
     pub fn read(&mut self, offset: u64, bytes: &[u8], eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
+        if matches!(
+            (self.layout.encoding, self.layout.precision),
+            (Encoding::SignedBig, 8 | 16 | 32) | (Encoding::SignedLittle, 16) | (Encoding::Float64, 64)
+        ) {
+            self.routed::<true>(offset, bytes, eof, out)
+        } else {
+            self.routed::<false>(offset, bytes, eof, out)
+        }
+    }
+
+    // Keep the two decoder groups separate (ADR 0004).
+    #[inline(never)]
+    fn routed<const EXTRA: bool>(&mut self, offset: u64, bytes: &[u8], eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
         self.consumed = 0;
         self.produced = 0;
         self.meter.window(bytes.len() as u64).map_err(ReadError::Input)?;
@@ -216,18 +229,50 @@ impl<'a> Reader<'a> {
         if !out.len().is_multiple_of(channels) {
             return Err(ReadError::Input(Error::Shape));
         }
-        let remaining = match (self.layout.encoding, self.layout.precision) {
-            (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
-                for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
-                    *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
-                }
-            })?,
-            (Encoding::Float32, 32) => self.contiguous(bytes, out, channels, |src, dst| {
-                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
-                    *slot = Sample::Float32(u32::from_be_bytes(word));
-                }
-            })?,
-            _ => out,
+        let remaining = if EXTRA {
+            match (self.layout.encoding, self.layout.precision) {
+                // Additional full-width words share the prefix and denial logic.
+                (Encoding::SignedBig, 8) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &byte) in dst.iter_mut().zip(src) {
+                        *slot = Sample::Signed(i32::from(byte as i8));
+                    }
+                })?,
+                (Encoding::SignedBig, 16) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
+                        *slot = Sample::Signed(i32::from(i16::from_be_bytes(word)));
+                    }
+                })?,
+                (Encoding::SignedLittle, 16) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
+                        *slot = Sample::Signed(i32::from(i16::from_le_bytes(word)));
+                    }
+                })?,
+                (Encoding::SignedBig, 32) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
+                        *slot = Sample::Signed(i32::from_be_bytes(word));
+                    }
+                })?,
+                (Encoding::Float64, 64) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<8>().0) {
+                        *slot = Sample::Float64(u64::from_be_bytes(word));
+                    }
+                })?,
+                _ => out,
+            }
+        } else {
+            match (self.layout.encoding, self.layout.precision) {
+                (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
+                        *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
+                    }
+                })?,
+                (Encoding::Float32, 32) => self.contiguous(bytes, out, channels, |src, dst| {
+                    for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
+                        *slot = Sample::Float32(u32::from_be_bytes(word));
+                    }
+                })?,
+                _ => out,
+            }
         };
         let width = usize::from(self.layout.sample_bytes);
         let shift = 8 * self.layout.sample_bytes - self.layout.precision;
