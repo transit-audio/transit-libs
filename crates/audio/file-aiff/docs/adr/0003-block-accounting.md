@@ -1,0 +1,40 @@
+# 0003 · Charge the full admitted writer block
+
+Amends the validation and retry rule in [0001](0001-contract.md).
+Reader accounting is unchanged.
+
+The writer already checks that the complete block and final patches
+fit before packing. Charging at every sample repeats checked operations.
+Stopping on the first bad sample permits cheaper retries but puts a
+branch inside the packing loop. Packing speculatively and rescanning
+would examine some samples twice. Charging through an internal group
+would expose group size in the public budget.
+
+After admission, charge one append step and the entire encoded payload
+once to work, and that payload once to inspected. Scan all samples once.
+Keep the first failure in frame then channel order. Group-local error
+codes use 32 bytes, below the existing 72-byte staging peak. They do not
+depend on channel count or block size. Never reread the input to locate
+an error. Scratch may change. On sample rejection, do not write, advance
+the frame count or consume the pending pad. A sink error remains terminal.
+
+## Retry and migration
+
+A rejected first sample in 4,096 stereo 24-bit frames formerly charged
+three payload bytes. It now charges 24,576, just like a bad last sample.
+Budget a complete attempt for each retry. Check fit again before retrying.
+A refusal during admission does not scan the payload. The previous prefix
+can still be finalized, subject to sink success. Admission already reserves
+the larger pad obligation of the old and proposed prefixes plus patches.
+The empty writer and odd-length prefixes follow the same rule.
+
+## Evidence and review
+
+In exploratory Windows x64 trials, a full scan using group-local flags
+took 0.48 to 0.63 of the median paired early-stop time across clean
+workloads on three Rust versions. An early rejection can now cost a full
+scan. Verify this revision independently before adoption. Compare first,
+middle and last failures, mixed sample errors, repeated retries, exact
+and one-short budgets, odd pads, sink failures and successful bytes.
+Reopen if native results do not justify the cost, the reserved finish
+fails or an established caller requires a different retry contract.

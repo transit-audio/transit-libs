@@ -242,6 +242,39 @@ fn writer(s: Destination, f: Format, mode: SizeMode, policy: Limits) -> Writer<D
 }
 
 #[test]
+fn rejected_appends_charge_all_samples_and_reserve_the_odd_prefix() {
+    // Header + one mono 24-bit frame, three 35-frame attempts, patches and pad.
+    let mut budget = limits();
+    budget.work = 55 + 4 + 3 * 106 + 14;
+    budget.inspected = 3 + 3 * 105;
+    let mut w = writer(Destination::default(), Format::Aiff24, SizeMode::Strict, budget);
+    let mut scratch = [0; 105];
+    w.begin().unwrap();
+    w.append(1, 1, &[Sample::Signed(1)], &mut scratch).unwrap();
+    for i in [0, 31, 34] {
+        let mut samples = [Sample::Signed(0); 35];
+        samples[i] = Sample::Signed(8_388_608);
+        if i < 34 {
+            samples[i + 1] = Sample::Float32(0);
+        }
+        let before = w.usage();
+        let err = w.append(1, 35, &samples, &mut scratch).unwrap_err();
+        assert!(matches!(err, WriteError::OutOfWidth(Location { frame, channel: 0 }) if frame == 1 + i as u32));
+        assert_eq!(w.usage().work, before.work + 106);
+        assert_eq!(w.usage().inspected, before.inspected + 105);
+        assert_eq!(w.accepted(), 1);
+    }
+    let spent = w.usage();
+    assert!(matches!(w.append(1, 35, &[Sample::Signed(0); 35], &mut scratch), Err(WriteError::Fit(_))));
+    assert_eq!(w.usage(), spent);
+    assert_eq!(w.finish().unwrap().frames, 1);
+    assert_eq!(w.usage().work, budget.work);
+    let dest = w.into_inner();
+    assert_eq!(dest.trace.len(), 6);
+    assert_eq!(&dest.bytes[54..], &[0, 0, 1, 0]);
+}
+
+#[test]
 fn fresh_and_faults() {
     for (bits, expected) in o::exports() {
         let format = match bits {
