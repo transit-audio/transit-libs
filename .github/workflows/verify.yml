@@ -4,22 +4,53 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Full qualification or the remaining PR jobs
+        type: choice
+        default: full
+        options: [full, macos-msrv]
 
 # Manual qualification includes extra checks. Keep it independent of automatic runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.mode }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      phase: ${{ steps.scope.outputs.phase }}
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python tools/test_ci_plan.py
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MODE: ${{ inputs.mode }}
+        run: python tools/ci_plan.py verify
+      - name: Evidence ${{ steps.scope.outputs.tree }} ${{ steps.scope.outputs.phase }}
+        run: git rev-parse HEAD
+      - if: steps.scope.outputs.phase == 'prose'
+        run: python tools/check.py
+
   verify:
+    needs: plan
+    if: needs.plan.outputs.phase != 'prose'
     strategy:
       fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-15]
-        rust: ["1.90.0", stable]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: verify (${{ matrix.os }}, ${{ matrix.rust }})
     runs-on: ${{ matrix.os }}
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
@@ -55,5 +86,5 @@ jobs:
       - run: cargo test -p transit-midi-notes --locked
       - run: cargo test -p transit-audio-peak --locked
       - run: python tools/consumers.py
-      - if: github.event_name == 'workflow_dispatch'
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: cargo test --release -p transit-audio-gain --locked --test near_tie -- --ignored --nocapture
