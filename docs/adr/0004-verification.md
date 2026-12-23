@@ -16,3 +16,5 @@ patches, local dependency paths and inherited flags. Inspect normal dependencies
 and features. Revisit whenever a violation escapes detection.
 
 [0011](0011-execution-checks.md) adds shared native DSP execution checks.
+
+[0022](0022-macos-capacity.md) schedules qualification by candidate tree.
