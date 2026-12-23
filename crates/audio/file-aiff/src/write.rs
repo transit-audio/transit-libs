@@ -86,6 +86,8 @@ enum State {
 ///
 /// Work includes one unit per admitted operation, per header byte, per
 /// sample byte examined (including rejected samples) and per patch byte.
+/// An admitted append examines the full block once, even on sample rejection.
+/// Each retry needs the entire payload budget again.
 /// An odd payload reserves one unit for its eventual pad. Charge that unit
 /// exactly once, either when a validated append cancels the pending pad
 /// or when finish writes it. A failed validation leaves that unit available
@@ -209,8 +211,10 @@ impl<S: Sink> Writer<S> {
 
     /// One interleaved block, with explicit channel count and frame count.
     /// Scratch must hold exactly the packed payload or more. Refusals leave
-    /// file state unchanged. Validation attempts still consume work and
-    /// inspection budget and can change scratch contents.
+    /// file state unchanged. Once admitted, the whole encoded payload is
+    /// charged to inspection and work, plus one work step. Scratch may change.
+    /// The earliest invalid sample determines the error. Check [Self::fit]
+    /// before retrying. Validation failure preserves the budget to finish.
     pub fn append(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(), WriteError<S::Failure>> {
         if self.state != State::Active {
             return Err(Error::Closed.into());
@@ -226,28 +230,34 @@ impl<S: Sink> Writer<S> {
         self.meter.block_bytes(required)?;
         self.meter.scratch(required)?;
         self.meter.step()?;
-        let width = self.format.width() as usize;
+        self.meter.examine(required)?;
         let packed = &mut scratch[..required as usize];
-        for (i, (slot, sample)) in packed.chunks_exact_mut(width).zip(samples).enumerate() {
-            self.meter.examine(width as u64)?;
-            let loc = Location { frame: self.frames + (i / usize::from(channels)) as u32, channel: (i % usize::from(channels)) as u16 };
-            let word = match (self.format, *sample) {
-                (Format::AifcFloat32, Sample::Float32(bits)) => {
-                    if bits & 0x7f80_0000 == 0x7f80_0000 {
-                        return Err(WriteError::Nonfinite(loc));
-                    }
-                    bits
-                }
-                (Format::Aiff16 | Format::Aiff24 | Format::Aiff32, Sample::Signed(value)) => {
-                    let shift = (4 - width) * 8;
-                    if (value << shift) >> shift != value {
-                        return Err(WriteError::OutOfWidth(loc));
-                    }
-                    value as u32
-                }
-                _ => return Err(Error::Shape.into()),
-            };
-            slot.copy_from_slice(&word.to_be_bytes()[4 - width..]);
+        let failure = match self.format {
+            Format::Aiff16 => pack::<2>(packed, samples, |sample| match sample {
+                Sample::Signed(v) => (v as u32, if v as i16 as i32 == v { VALID } else { OUT_OF_WIDTH }),
+                _ => (0, WRONG_KIND),
+            }),
+            Format::Aiff24 => pack::<3>(packed, samples, |sample| match sample {
+                Sample::Signed(v) => (v as u32, if (-8_388_608..=8_388_607).contains(&v) { VALID } else { OUT_OF_WIDTH }),
+                _ => (0, WRONG_KIND),
+            }),
+            Format::Aiff32 => pack::<4>(packed, samples, |sample| match sample {
+                Sample::Signed(v) => (v as u32, VALID),
+                _ => (0, WRONG_KIND),
+            }),
+            Format::AifcFloat32 => pack::<4>(packed, samples, |sample| match sample {
+                Sample::Float32(bits) => (bits, if bits & 0x7f80_0000 == 0x7f80_0000 { NONFINITE } else { VALID }),
+                _ => (0, WRONG_KIND),
+            }),
+        };
+        if let Some((i, reason)) = failure {
+            let channels = usize::from(channels);
+            let loc = Location { frame: self.frames + (i / channels) as u32, channel: (i % channels) as u16 };
+            return Err(match reason {
+                OUT_OF_WIDTH => WriteError::OutOfWidth(loc),
+                NONFINITE => WriteError::Nonfinite(loc),
+                _ => Error::Shape.into(),
+            });
         }
         let position = self.position();
         if position & required & 1 != 0 {
@@ -278,4 +288,30 @@ impl<S: Sink> Writer<S> {
         self.state = State::Closed;
         Ok(size)
     }
+}
+
+const VALID: u8 = 0;
+const OUT_OF_WIDTH: u8 = 1;
+const NONFINITE: u8 = 2;
+const WRONG_KIND: u8 = 3;
+
+// Keep diagnostics local to a group. Only the first failing group needs a
+// location search, and it searches the flags without rereading samples.
+fn pack<const WIDTH: usize>(dst: &mut [u8], samples: &[Sample], encode: impl Fn(Sample) -> (u32, u8)) -> Option<(usize, u8)> {
+    const GROUP: usize = 32;
+    let mut first = None;
+    for (group, (out, input)) in dst.chunks_mut(GROUP * WIDTH).zip(samples.chunks(GROUP)).enumerate() {
+        let mut reasons = [VALID; GROUP];
+        let mut errors = VALID;
+        for ((slot, sample), flag) in out.as_chunks_mut::<WIDTH>().0.iter_mut().zip(input).zip(&mut reasons) {
+            let (word, reason) = encode(*sample);
+            slot.copy_from_slice(&word.to_be_bytes()[4 - WIDTH..]);
+            *flag = reason;
+            errors |= reason;
+        }
+        if errors != VALID && first.is_none() {
+            first = reasons.iter().position(|&reason| reason != VALID).map(|i| (group * GROUP + i, reasons[i]));
+        }
+    }
+    first
 }

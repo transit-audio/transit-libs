@@ -50,6 +50,14 @@ let file = &buffer.0[..size.bytes as usize];
 println!("Encoded {} frame in {} bytes", size.frames, file.len());
 ~~~
 
+An admitted append examines the entire block, even on a sample error.
+It charges the full encoded payload to inspection and work, plus one
+operation step to work. The first bad sample determines the error.
+A validation failure writes nothing and leaves accepted frames intact.
+Check fit again before retrying. Each retry needs its own full budget.
+You can still finish the accepted prefix after a validation failure.
+A sink failure closes the writer. See [writer accounting](docs/adr/0003-block-accounting.md).
+
 ## Inspect a file
 
 Run the [inspection example](examples/inspect_aiff.rs) from the package
