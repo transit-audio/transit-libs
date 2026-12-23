@@ -53,7 +53,9 @@ pub fn octave(note: u8, middle: MiddleC) -> Option<i8> {
 }
 
 /// The vocabulary for the twelve pitch classes. Octaves stay decimal.
+/// More systems may be added, so a `match` needs a wildcard arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Naming {
     /// Letters C D E F G A B with # or b.
     English,
@@ -65,7 +67,9 @@ pub enum Naming {
 }
 
 /// How to write the five notes between the naturals.
+/// More spellings may be added, so a `match` needs a wildcard arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Spelling {
     /// Raise the note below, as in C# or Cis.
     Sharps,

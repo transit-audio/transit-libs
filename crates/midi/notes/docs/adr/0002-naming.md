@@ -35,6 +35,10 @@ separate package, which would duplicate the octave and range rules, a
 global setting, which 0001 excludes, and detecting the system, which is
 ambiguous for B.
 
+Both choices are non-exhaustive enums. A later system or spelling is
+then an addition, not a breaking change, and callers that match on them
+must keep a wildcard arm.
+
 Test every note in both conventions, all three systems and both
 spellings. Each printed name must read back as the same note in its own
 system. Test case variants, accented Ré, names another system owns and
