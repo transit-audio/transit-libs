@@ -28,6 +28,19 @@ can still be finalized, subject to sink success. Admission already reserves
 the larger pad obligation of the old and proposed prefixes plus patches.
 The empty writer and odd-length prefixes follow the same rule.
 
+Partitioning changes the cost of rejection. The same invalid sample in
+a 64-frame stereo 24-bit block costs 384 payload bytes instead of 24,576.
+Each nonempty attempt also costs one work step. If earlier blocks succeeded,
+their frames remain committed. Splitting a block changes that commit point.
+
+Admission needs more headroom than a rejection consumes. Allow the payload
+and step plus 13 work units for finalization and one more if either the
+current or proposed payload is odd. Rejection spends only the payload
+and step. Finalization uses the actual prefix parity. For example, an even
+prefix and a rejected odd append need one more unit at admission than the
+eventual total with finish. Replaying with only the observed total can
+therefore refuse the append before validation.
+
 ## Evidence and review
 
 In exploratory Windows x64 trials, a full scan using group-local flags
