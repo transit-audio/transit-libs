@@ -26,6 +26,13 @@ Before every push, review the diff in a fresh context, try to disprove the
 change and resolve blocking findings. Check CI after pushing. A passing build
 does not authorize publication.
 
+Both workflows run on pull requests and pushes to `main`. To qualify a
+standalone branch before landing, push the branch and run both workflows
+with `gh workflow run verify.yml --ref BRANCH` and
+`gh workflow run native-dsp.yml --ref BRANCH`. Verify the commit SHA and
+results in both runs. Manual runs include additional numerical checks.
+A newer run supersedes an older run of the same workflow, event and ref.
+
 ## Dependency updates
 
 [Dependabot](.github/dependabot.yml) checks Cargo dependencies and GitHub
