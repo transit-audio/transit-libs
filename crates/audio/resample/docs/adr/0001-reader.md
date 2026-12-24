@@ -31,3 +31,5 @@ same deterministic inputs through the original shared table and print each
 output's bits and the table hash in both profiles. Investigate any mismatch
 before changing expected values. Reopen for storage, rate, arithmetic,
 dispatch or accuracy changes.
+
+[0006](0006-acceptance-sweep.md) records the test-only rotation storage.
