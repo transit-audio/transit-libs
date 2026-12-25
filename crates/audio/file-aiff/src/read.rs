@@ -145,13 +145,18 @@ impl<'a> Reader<'a> {
     // Called only for padding-free formats. Complete a staged frame first,
     // then decode a whole contiguous prefix with the same specialized loop.
     // Return the untouched destination suffix to the incremental decoder.
-    fn contiguous<'b>(
+    fn contiguous<'b, const N: usize>(
         &mut self,
         bytes: &[u8],
         mut out: &'b mut [Sample],
         channels: usize,
-        decode: impl Fn(&[u8], &mut [Sample]),
+        convert: impl Fn([u8; N]) -> Sample,
     ) -> core::result::Result<&'b mut [Sample], ReadError> {
+        let decode = |src: &[u8], dst: &mut [Sample]| {
+            for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<N>().0) {
+                *slot = convert(word);
+            }
+        };
         let stride = self.scratch.len();
         if self.fill != 0 {
             let missing = stride - self.fill;
@@ -217,16 +222,15 @@ impl<'a> Reader<'a> {
             return Err(ReadError::Input(Error::Shape));
         }
         let remaining = match (self.layout.encoding, self.layout.precision) {
-            (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
-                for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
-                    *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
-                }
-            })?,
-            (Encoding::Float32, 32) => self.contiguous(bytes, out, channels, |src, dst| {
-                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
-                    *slot = Sample::Float32(u32::from_be_bytes(word));
-                }
-            })?,
+            (Encoding::SignedBig, 24) => {
+                self.contiguous::<3>(bytes, out, channels, |[a, b, c]| Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8))?
+            }
+            (Encoding::Float32, 32) => self.contiguous::<4>(bytes, out, channels, |word| Sample::Float32(u32::from_be_bytes(word)))?,
+            (Encoding::SignedBig, 8) => self.contiguous::<1>(bytes, out, channels, |word| Sample::Signed(i32::from(i8::from_be_bytes(word))))?,
+            (Encoding::SignedBig, 16) => self.contiguous::<2>(bytes, out, channels, |word| Sample::Signed(i32::from(i16::from_be_bytes(word))))?,
+            (Encoding::SignedLittle, 16) => self.contiguous::<2>(bytes, out, channels, |word| Sample::Signed(i32::from(i16::from_le_bytes(word))))?,
+            (Encoding::SignedBig, 32) => self.contiguous::<4>(bytes, out, channels, |word| Sample::Signed(i32::from_be_bytes(word)))?,
+            (Encoding::Float64, 64) => self.contiguous::<8>(bytes, out, channels, |word| Sample::Float64(u64::from_be_bytes(word)))?,
             _ => out,
         };
         let width = usize::from(self.layout.sample_bytes);

@@ -32,3 +32,5 @@ of calls can change the remaining budget even at the same byte position.
 Compare equal output and measure planar conversion separately with the
 [playback example](../../examples/playback.rs). Reopen for other measured
 hot formats, a change in accounting, or a reproducible regression.
+
+[0004](0004-full-width.md) extends this decision to five more encodings.
