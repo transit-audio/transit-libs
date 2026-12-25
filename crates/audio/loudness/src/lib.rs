@@ -36,14 +36,14 @@ fn lufs(energy: f64) -> f32 {
     (-0.691 + 10.0 * portable::log10(energy)) as f32
 }
 
-/// An allocation-free loudness meter for `N` channels.
-///
-/// Prepare the meter outside the audio callback. Its inline histogram holds
-/// 1,800 counts and energy sums (28,800 bytes), in addition to channel and
-/// window state. Use `core::mem::size_of::<Integrated<N>>()` for the full size
-/// on your target. Only [reading loudness](Self::integrated_lufs) and
-/// [resetting](Self::reset) need to traverse the histogram during use.
-pub struct Integrated<const N: usize> {
+mod exact;
+pub use exact::{CapacityExceeded, ExactIntegrated, required_blocks};
+
+fn step_length(hz: u32) -> Option<u32> {
+    (1_000..=1_536_000).contains(&hz).then(|| (hz + 5) / 10)
+}
+
+struct Windows<const N: usize> {
     weights: [f32; N],
     frames_per_step: u32,
     frames: u32,
@@ -51,11 +51,9 @@ pub struct Integrated<const N: usize> {
     recent: [f64; 4],
     filled: u8,
     weighted_end: u8,
-    accepted: u64,
-    histogram: [Bin; BINS],
 }
 
-impl<const N: usize> Integrated<N> {
+impl<const N: usize> Windows<N> {
     fn valid_weights(weights: &[f32; N]) -> bool {
         weights.iter().all(|w| w.is_finite() && *w >= 0.0)
     }
@@ -65,34 +63,91 @@ impl<const N: usize> Integrated<N> {
         weights.iter().rposition(|&weight| weight != 0.0).map_or(0, |i| (i + 1) as u8)
     }
 
+    fn new(hz: u32, weights: [f32; N]) -> Option<Self> {
+        if !(1..=64).contains(&N) || !Self::valid_weights(&weights) {
+            return None;
+        }
+        Some(Self {
+            weights,
+            frames_per_step: step_length(hz)?,
+            frames: 0,
+            squares: [0.0; N],
+            recent: [0.0; 4],
+            filled: 0,
+            weighted_end: Self::weighted_end(&weights),
+        })
+    }
+
+    #[inline(always)]
+    fn push(&mut self, frame: &[f32; N]) -> Option<f64> {
+        // Keep common stereo and surround layouts statically sized.
+        let end = if N <= 8 { N } else { usize::from(self.weighted_end) };
+        for (sum, &sample) in self.squares[..end].iter_mut().zip(frame) {
+            // Zero energy leaves the nonnegative sum unchanged. Selecting
+            // before widening lets independent channels advance together.
+            let x = match (sample.is_finite(), N) {
+                (true, _) => f64::from(sample),
+                (false, 1) => continue, // Mono has no parallel lanes.
+                (false, _) => 0.0,
+            };
+            *sum += x * x;
+        }
+        self.frames += 1;
+        if self.frames == self.frames_per_step {
+            return self.finish_step();
+        }
+        None
+    }
+
+    fn finish_step(&mut self) -> Option<f64> {
+        let mut step = 0.0;
+        for (sum, &weight) in self.squares.iter_mut().zip(&self.weights) {
+            step += *sum * f64::from(weight) / f64::from(self.frames_per_step);
+            *sum = 0.0;
+        }
+        self.frames = 0;
+
+        // Keep newest first so every window has the same reduction order.
+        self.recent.rotate_right(1);
+        self.recent[0] = step;
+        self.filled = (self.filled + 1).min(4);
+        if self.filled < 4 {
+            return None;
+        }
+        let [a, b, c, d] = self.recent;
+        Some((a + b + c + d) / 4.0)
+    }
+}
+
+/// An allocation-free loudness meter for `N` channels.
+///
+/// Prepare the meter outside the audio callback. Its inline histogram holds
+/// 1,800 counts and energy sums (28,800 bytes), in addition to channel and
+/// window state. Use `core::mem::size_of::<Integrated<N>>()` for the full size
+/// on your target. Only [reading loudness](Self::integrated_lufs) and
+/// [resetting](Self::reset) need to traverse the histogram during use.
+pub struct Integrated<const N: usize> {
+    windows: Windows<N>,
+    accepted: u64,
+    histogram: [Bin; BINS],
+}
+
+impl<const N: usize> Integrated<N> {
     /// Starts an empty measurement at the given sample rate in Hz.
     ///
     /// Returns `None` unless there are 1 to 64 channels, the rate is between
     /// 1,000 and 1,536,000 Hz inclusive, and every energy weight is finite
     /// and nonnegative. A weight of zero excludes that channel.
     pub fn new(hz: u32, weights: [f32; N]) -> Option<Self> {
-        if !(1..=64).contains(&N) || !(1000..=1_536_000).contains(&hz) || !Self::valid_weights(&weights) {
-            return None;
-        }
-        Some(Self {
-            weights,
-            frames_per_step: (hz + 5) / 10,
-            frames: 0,
-            squares: [0.0; N],
-            recent: [0.0; 4],
-            filled: 0,
-            weighted_end: Self::weighted_end(&weights),
-            accepted: 0,
-            histogram: [Bin::default(); BINS],
-        })
+        Some(Self { windows: Windows::new(hz, weights)?, accepted: 0, histogram: [Bin::default(); BINS] })
     }
 
     /// Clears all history, including partial windows, keeping rate and weights.
     pub fn reset(&mut self) {
-        self.frames = 0;
-        self.squares.fill(0.0);
-        self.recent.fill(0.0);
-        self.filled = 0;
+        self.windows.frames = 0;
+        self.windows.squares.fill(0.0);
+        self.windows.recent.fill(0.0);
+        self.windows.filled = 0;
         self.accepted = 0;
         self.histogram.fill(Bin::default());
     }
@@ -107,11 +162,11 @@ impl<const N: usize> Integrated<N> {
     /// Callers detect layout changes and reset their K-weighting filters.
     #[must_use]
     pub fn reset_with_weights(&mut self, weights: [f32; N]) -> bool {
-        if !Self::valid_weights(&weights) {
+        if !Windows::<N>::valid_weights(&weights) {
             return false;
         }
-        self.weights = weights;
-        self.weighted_end = Self::weighted_end(&weights);
+        self.windows.weights = weights;
+        self.windows.weighted_end = Windows::<N>::weighted_end(&weights);
         self.reset();
         true
     }
@@ -128,41 +183,12 @@ impl<const N: usize> Integrated<N> {
         if self.accepted == u64::MAX {
             return;
         }
-        // Keep common stereo and surround layouts statically sized.
-        let end = if N <= 8 { N } else { usize::from(self.weighted_end) };
-        for (sum, &sample) in self.squares[..end].iter_mut().zip(frame) {
-            // Zero energy leaves the nonnegative sum unchanged. Selecting
-            // before widening lets independent channels advance together.
-            let x = match (sample.is_finite(), N) {
-                (true, _) => f64::from(sample),
-                (false, 1) => continue, // Mono has no parallel lanes.
-                (false, _) => 0.0,
-            };
-            *sum += x * x;
-        }
-        self.frames += 1;
-        if self.frames == self.frames_per_step {
-            self.finish_step();
+        if let Some(energy) = self.windows.push(frame) {
+            self.record(energy);
         }
     }
 
-    fn finish_step(&mut self) {
-        let mut step = 0.0;
-        for (sum, &weight) in self.squares.iter_mut().zip(&self.weights) {
-            step += *sum * f64::from(weight) / f64::from(self.frames_per_step);
-            *sum = 0.0;
-        }
-        self.frames = 0;
-
-        // Keep newest first so every window has the same reduction order.
-        self.recent.rotate_right(1);
-        self.recent[0] = step;
-        self.filled = (self.filled + 1).min(4);
-        if self.filled < 4 {
-            return;
-        }
-        let [a, b, c, d] = self.recent;
-        let energy = (a + b + c + d) / 4.0;
+    fn record(&mut self, energy: f64) {
         if energy <= 1e-20 {
             return;
         }
@@ -226,13 +252,13 @@ mod tests {
     use super::Integrated;
 
     fn assert_same_state<const N: usize>(a: &Integrated<N>, b: &Integrated<N>) {
-        assert_eq!(a.weights.map(f32::to_bits), b.weights.map(f32::to_bits));
-        assert_eq!(a.frames_per_step, b.frames_per_step);
-        assert_eq!(a.frames, b.frames);
-        assert_eq!(a.squares.map(f64::to_bits), b.squares.map(f64::to_bits));
-        assert_eq!(a.recent.map(f64::to_bits), b.recent.map(f64::to_bits));
-        assert_eq!(a.filled, b.filled);
-        assert_eq!(a.weighted_end, b.weighted_end);
+        assert_eq!(a.windows.weights.map(f32::to_bits), b.windows.weights.map(f32::to_bits));
+        assert_eq!(a.windows.frames_per_step, b.windows.frames_per_step);
+        assert_eq!(a.windows.frames, b.windows.frames);
+        assert_eq!(a.windows.squares.map(f64::to_bits), b.windows.squares.map(f64::to_bits));
+        assert_eq!(a.windows.recent.map(f64::to_bits), b.windows.recent.map(f64::to_bits));
+        assert_eq!(a.windows.filled, b.windows.filled);
+        assert_eq!(a.windows.weighted_end, b.windows.weighted_end);
         assert_eq!(a.accepted, b.accepted);
         for (x, y) in a.histogram.iter().zip(&b.histogram) {
             assert_eq!(x.count, y.count);
@@ -274,23 +300,23 @@ mod tests {
     #[test]
     fn empty_prefix_still_advances_and_resets() {
         let mut m = Integrated::new(1_000, [-0.; 16]).unwrap();
-        assert_eq!(m.weighted_end, 0);
+        assert_eq!(m.windows.weighted_end, 0);
         for _ in 0..499 {
             m.push(&[f32::MAX; 16]);
         }
-        assert_eq!((m.frames, m.filled, m.accepted), (99, 4, 0));
-        assert_eq!(m.squares.map(f64::to_bits), [0; 16]);
+        assert_eq!((m.windows.frames, m.windows.filled, m.accepted), (99, 4, 0));
+        assert_eq!(m.windows.squares.map(f64::to_bits), [0; 16]);
         m.reset();
         assert_same_state(&m, &Integrated::new(1_000, [-0.; 16]).unwrap());
         let mut sparse = [0.; 16];
         sparse[8] = f32::from_bits(1);
         assert!(m.reset_with_weights(sparse));
-        assert_eq!(m.weighted_end, 9);
+        assert_eq!(m.windows.weighted_end, 9);
         m.push(&[1.; 16]);
-        assert_eq!(&m.squares[..9], &[1.; 9]);
-        assert_eq!(&m.squares[9..], &[0.; 7]);
+        assert_eq!(&m.windows.squares[..9], &[1.; 9]);
+        assert_eq!(&m.windows.squares[9..], &[0.; 7]);
         assert!(!m.reset_with_weights([f32::NAN; 16]));
-        assert_eq!(m.weighted_end, 9);
+        assert_eq!(m.windows.weighted_end, 9);
     }
 
     fn check_sums<const N: usize>() {
@@ -317,7 +343,7 @@ mod tests {
                     let x = f64::from(sample);
                     expected[lane] += x * x;
                 }
-                assert_eq!(meter.squares[lane].to_bits(), expected[lane].to_bits(), "N={N} frame={frame} lane={lane}");
+                assert_eq!(meter.windows.squares[lane].to_bits(), expected[lane].to_bits(), "N={N} frame={frame} lane={lane}");
             }
         }
     }
