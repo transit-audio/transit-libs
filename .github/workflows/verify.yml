@@ -75,6 +75,7 @@ jobs:
       - run: cargo test -p transit-math-portable --locked
       - run: cargo test -p transit-math-fft --locked
       - run: cargo test -p transit-audio-gain --locked
+      - run: cargo test -p transit-audio-file-aiff --locked
       - run: cargo test -p transit-audio-resample --locked --release
       - run: cargo test -p transit-audio-resample --example reader_bench --locked
       - run: python tools/timecode_vectors.py
