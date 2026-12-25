@@ -909,3 +909,156 @@ mod contiguous_acceptance {
         }
     }
 }
+
+mod writer_charges {
+    use super::*;
+
+    fn charged(before: Resources, after: Resources, bytes: u64, released_pad: bool) {
+        assert_eq!(after.work, before.work + 1 + bytes + u64::from(released_pad));
+        assert_eq!(after.inspected, before.inspected + bytes);
+    }
+
+    #[test]
+    fn first_sample_error_and_full_charge() {
+        for (format, width, valid, bad, wrong) in [
+            (Format::Aiff16, 2, Sample::Signed(1), Sample::Signed(-32769), Sample::Float32(0)),
+            (Format::Aiff24, 3, Sample::Signed(-1), Sample::Signed(8388608), Sample::Float64(0)),
+            (Format::AifcFloat32, 4, Sample::Float32(1), Sample::Float32(0x7fc12345), Sample::Signed(0)),
+        ] {
+            let mut w = Writer::new(Destination::default(), format, 3, NonZeroU32::new(48000).unwrap(), SizeMode::Strict, limits());
+            w.begin().unwrap();
+            let mut scratch = [0; 48];
+            for first in 0..12 {
+                for wrong_first in [false, true] {
+                    let mut block = [valid; 12];
+                    block[first] = if wrong_first { wrong } else { bad };
+                    if first < 11 {
+                        block[first + 1] = if wrong_first { bad } else { wrong };
+                    }
+                    let before = w.usage();
+                    let result = w.append(3, 4, &block, &mut scratch);
+                    if wrong_first {
+                        assert!(matches!(result, Err(WriteError::Input(Error::Shape))));
+                    } else {
+                        let position = match result {
+                            Err(WriteError::Nonfinite(p)) if width == 4 => p,
+                            Err(WriteError::OutOfWidth(p)) if width != 4 => p,
+                            _ => panic!("expected first invalid word at {first}"),
+                        };
+                        assert_eq!(position.frame as usize, first / 3);
+                        assert_eq!(position.channel as usize, first % 3);
+                    }
+                    charged(before, w.usage(), 12 * width, false);
+                    assert_eq!(w.accepted(), 0);
+                }
+            }
+            let before = w.usage();
+            w.append(3, 4, &[valid; 12], &mut scratch).unwrap();
+            charged(before, w.usage(), 12 * width, false);
+            assert_eq!(w.finish().unwrap().frames, 4);
+            let destination = w.into_inner();
+            let mut clean = Writer::new(Destination::default(), format, 3, NonZeroU32::new(48000).unwrap(), SizeMode::Strict, limits());
+            clean.begin().unwrap();
+            clean.append(3, 4, &[valid; 12], &mut [0; 48]).unwrap();
+            clean.finish().unwrap();
+            let control = clean.into_inner();
+            assert_eq!(destination.trace, control.trace);
+            assert_eq!(destination.bytes, control.bytes);
+        }
+    }
+
+    #[test]
+    fn rejected_attempts_exhaust_one_ceiling_and_keep_odd_prefix() {
+        let mut baseline = odd_prefix(u64::MAX);
+        let prefix = baseline.usage();
+        baseline.finish().unwrap();
+        let finished = baseline.usage();
+        let clean = baseline.into_inner();
+        let expected = o::file(1, 1, 24, None, &[255; 3]);
+        assert_eq!(clean.bytes, expected);
+        for work_limit in [true, false] {
+            let mut policy = limits();
+            if work_limit {
+                policy.work = finished.work + 3 * 7;
+            } else {
+                policy.inspected = finished.inspected + 3 * 6;
+            }
+            let mut w = writer(Destination::default(), Format::Aiff24, SizeMode::Strict, policy);
+            w.begin().unwrap();
+            w.append(1, 1, &[Sample::Signed(-1)], &mut [0; 3]).unwrap();
+            let mut scratch = [0; 6];
+            for block in [[8388608, 0], [0, -8388609], [8388608, -8388609]] {
+                let before = w.usage();
+                assert!(matches!(w.append(1, 2, &block.map(Sample::Signed), &mut scratch), Err(WriteError::OutOfWidth(_))));
+                charged(before, w.usage(), 6, false);
+                assert_eq!(w.accepted(), 1);
+            }
+            assert_eq!(w.usage().work, prefix.work + 21);
+            assert_eq!(w.usage().inspected, prefix.inspected + 18);
+            for block in [[0, 8388608], [0, 0]] {
+                let result = w.append(1, 2, &block.map(Sample::Signed), &mut scratch);
+                assert!(matches!(result, Err(WriteError::Fit(FitError::Policy(Error::Limit { .. }))) | Err(WriteError::Input(Error::Limit { .. }))));
+                assert_eq!(w.accepted(), 1);
+                assert_eq!(w.usage().work, prefix.work + 21);
+                assert_eq!(w.usage().inspected, prefix.inspected + 18);
+            }
+            let size = w.finish().unwrap();
+            assert_eq!((size.frames, size.bytes), (1, 58));
+            assert_eq!(w.usage().work, finished.work + 21);
+            assert_eq!(w.usage().inspected, finished.inspected + 18);
+            let actual = w.into_inner();
+            assert_eq!(actual.trace, clean.trace);
+            assert_eq!(actual.bytes, expected);
+        }
+    }
+
+    #[test]
+    fn partition_changes_step_count_and_rejection_scope() {
+        for lengths in [&[3_usize][..], &[1, 2], &[2, 1], &[1, 1, 1]] {
+            for reject in [false, true] {
+                let mut w = writer(Destination::default(), Format::Aiff24, SizeMode::Strict, limits());
+                w.begin().unwrap();
+                let start = w.usage();
+                let samples = [-8388608, -1, if reject { 8388608 } else { 8388607 }].map(Sample::Signed);
+                let mut accepted = 0;
+                for &n in lengths {
+                    let before = w.usage();
+                    let prior = accepted;
+                    let result = w.append(1, n as u32, &samples[accepted..accepted + n], &mut [0; 9]);
+                    if reject && accepted + n == 3 {
+                        assert!(matches!(result, Err(WriteError::OutOfWidth(_))));
+                    } else {
+                        result.unwrap();
+                        accepted += n;
+                    }
+                    let released = prior % 2 == 1 && accepted.is_multiple_of(2);
+                    charged(before, w.usage(), 3 * n as u64, released);
+                    assert_eq!(w.accepted() as usize, accepted);
+                }
+                // Only three individual appends cross odd to even here.
+                let releases = u64::from(lengths.len() == 3);
+                assert_eq!(w.usage().work, start.work + 9 + lengths.len() as u64 + releases);
+                assert_eq!(w.usage().inspected, start.inspected + 9);
+                let size = w.finish().unwrap();
+                let payload = o::hex("800000 ffffff 7fffff");
+                let expected = o::file(1, accepted as u32, 24, None, &payload[..accepted * 3]);
+                assert_eq!(size.bytes, expected.len() as u64);
+                assert_eq!(w.into_inner().bytes, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn odd_rejection_keeps_pad_until_success() {
+        let mut w = odd_prefix(u64::MAX);
+        let before = w.usage();
+        assert!(matches!(w.append(1, 1, &[Sample::Signed(8388608)], &mut [0; 3]), Err(WriteError::OutOfWidth(_))));
+        charged(before, w.usage(), 3, false);
+        assert_eq!(w.accepted(), 1);
+        let retry = w.usage();
+        w.append(1, 1, &[Sample::Signed(1)], &mut [0; 3]).unwrap();
+        charged(retry, w.usage(), 3, true);
+        assert_eq!(w.finish().unwrap().bytes, 60);
+        assert_eq!(w.into_inner().bytes, o::file(1, 2, 24, None, &[255, 255, 255, 0, 0, 1]));
+    }
+}

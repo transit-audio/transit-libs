@@ -99,3 +99,5 @@ description overrun and missing or incorrect FVER. With a fourth whole
 frame in SSND and three declared by COMM, libsndfile returned four.
 This reader stops at three. Keep surplus storage distinct from audio.
 These results cover only the listed files and tool versions.
+
+[0003](0003-block-accounting.md) amends writer validation and retry charges.
