@@ -78,6 +78,44 @@ enum State {
     Closed,
 }
 
+enum Invalid {
+    Width,
+    Nonfinite,
+    Shape,
+}
+
+// Specialize the packed width once per block. Only failing samples require
+// recording a position, and only the first failure is reported.
+fn pack<const N: usize>(
+    samples: &[Sample],
+    packed: &mut [u8],
+    convert: impl Fn(Sample) -> core::result::Result<[u8; N], Invalid>,
+) -> Option<(usize, Invalid)> {
+    let mut first = None;
+    for (i, (&sample, slot)) in samples.iter().zip(packed.as_chunks_mut::<N>().0).enumerate() {
+        match convert(sample) {
+            Ok(bytes) => *slot = bytes,
+            Err(kind) => {
+                first.get_or_insert((i, kind));
+            }
+        }
+    }
+    first
+}
+
+fn signed<const N: usize>(sample: Sample) -> core::result::Result<[u8; N], Invalid> {
+    let Sample::Signed(value) = sample else {
+        return Err(Invalid::Shape);
+    };
+    let shift = (4 - N) * 8;
+    if (value << shift) >> shift != value {
+        return Err(Invalid::Width);
+    }
+    let mut bytes = [0; N];
+    bytes.copy_from_slice(&value.to_be_bytes()[4 - N..]);
+    Ok(bytes)
+}
+
 /// Fresh structural export only. Call [Writer::begin], then [Writer::append]
 /// for each complete block, then [Writer::finish] once. Track incomplete
 /// files externally. A crash may leave partial samples, provisional counts
@@ -85,7 +123,7 @@ enum State {
 /// Completion implies neither atomicity nor durable storage.
 ///
 /// Work includes one unit per admitted operation, per header byte, per
-/// sample byte examined (including rejected samples) and per patch byte.
+/// encoded sample byte examined (including rejected blocks) and per patch byte.
 /// An odd payload reserves one unit for its eventual pad. Charge that unit
 /// exactly once, either when a validated append cancels the pending pad
 /// or when finish writes it. A failed validation leaves that unit available
@@ -208,9 +246,12 @@ impl<S: Sink> Writer<S> {
     }
 
     /// One interleaved block, with explicit channel count and frame count.
-    /// Scratch must hold exactly the packed payload or more. Refusals leave
-    /// file state unchanged. Validation attempts still consume work and
-    /// inspection budget and can change scratch contents.
+    /// Scratch must hold the packed payload. After admission, validation
+    /// examines every sample once and reports the first error in frame and
+    /// channel order. A mismatched sample variant returns [Error::Shape].
+    /// Rejection charges one work step plus the full encoded byte count
+    /// and adds that byte count to inspected. Scratch may change. The
+    /// accepted prefix and its finalization reserve remain available.
     pub fn append(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(), WriteError<S::Failure>> {
         if self.state != State::Active {
             return Err(Error::Closed.into());
@@ -226,28 +267,29 @@ impl<S: Sink> Writer<S> {
         self.meter.block_bytes(required)?;
         self.meter.scratch(required)?;
         self.meter.step()?;
-        let width = self.format.width() as usize;
+        self.meter.examine(required)?;
         let packed = &mut scratch[..required as usize];
-        for (i, (slot, sample)) in packed.chunks_exact_mut(width).zip(samples).enumerate() {
-            self.meter.examine(width as u64)?;
+        let error = match self.format {
+            Format::Aiff16 => pack(samples, packed, signed::<2>),
+            Format::Aiff24 => pack(samples, packed, signed::<3>),
+            Format::Aiff32 => pack(samples, packed, signed::<4>),
+            Format::AifcFloat32 => pack(samples, packed, |sample| {
+                let Sample::Float32(bits) = sample else {
+                    return Err(Invalid::Shape);
+                };
+                if bits & 0x7f80_0000 == 0x7f80_0000 {
+                    return Err(Invalid::Nonfinite);
+                }
+                Ok(bits.to_be_bytes())
+            }),
+        };
+        if let Some((i, kind)) = error {
             let loc = Location { frame: self.frames + (i / usize::from(channels)) as u32, channel: (i % usize::from(channels)) as u16 };
-            let word = match (self.format, *sample) {
-                (Format::AifcFloat32, Sample::Float32(bits)) => {
-                    if bits & 0x7f80_0000 == 0x7f80_0000 {
-                        return Err(WriteError::Nonfinite(loc));
-                    }
-                    bits
-                }
-                (Format::Aiff16 | Format::Aiff24 | Format::Aiff32, Sample::Signed(value)) => {
-                    let shift = (4 - width) * 8;
-                    if (value << shift) >> shift != value {
-                        return Err(WriteError::OutOfWidth(loc));
-                    }
-                    value as u32
-                }
-                _ => return Err(Error::Shape.into()),
-            };
-            slot.copy_from_slice(&word.to_be_bytes()[4 - width..]);
+            return Err(match kind {
+                Invalid::Width => WriteError::OutOfWidth(loc),
+                Invalid::Nonfinite => WriteError::Nonfinite(loc),
+                Invalid::Shape => Error::Shape.into(),
+            });
         }
         let position = self.position();
         if position & required & 1 != 0 {
