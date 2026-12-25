@@ -27,3 +27,13 @@ on x86-64. Those measurements concern an earlier implementation. Repeat
 both isolated and combined comparisons with duplicate baselines for
 this revision. Reopen for a repeatable neighboring slowdown or changes
 in sample bits, refusals, scratch or progress.
+
+## Partial-width control
+
+[The first native trial](https://github.com/transit-audio/transit-libs/actions/runs/51857193885)
+showed a repeatable increase on 12- and 20-bit reads with Rust 1.90,
+including 11–15% on Linux ARM64. Keep full-width selection outside the
+incremental loop. The validated width is the precision rounded up to
+whole bytes, so zero to seven bits can be unused. Check only the low
+byte of each word, in channel order. Verify both byte orders, invalid
+padding and first-warning positions before accepting the change.

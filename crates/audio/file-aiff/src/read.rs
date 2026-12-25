@@ -197,6 +197,23 @@ impl<'a> Reader<'a> {
         Ok(tail)
     }
 
+    // Keep the expanded full-width dispatch out of the incremental loop.
+    #[inline(never)]
+    fn full_width<'b>(&mut self, bytes: &[u8], out: &'b mut [Sample], channels: usize) -> core::result::Result<&'b mut [Sample], ReadError> {
+        match (self.layout.encoding, self.layout.precision) {
+            (Encoding::SignedBig, 24) => {
+                self.contiguous::<3>(bytes, out, channels, |[a, b, c]| Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8))
+            }
+            (Encoding::Float32, 32) => self.contiguous::<4>(bytes, out, channels, |word| Sample::Float32(u32::from_be_bytes(word))),
+            (Encoding::SignedBig, 8) => self.contiguous::<1>(bytes, out, channels, |word| Sample::Signed(i32::from(i8::from_be_bytes(word)))),
+            (Encoding::SignedBig, 16) => self.contiguous::<2>(bytes, out, channels, |word| Sample::Signed(i32::from(i16::from_be_bytes(word)))),
+            (Encoding::SignedLittle, 16) => self.contiguous::<2>(bytes, out, channels, |word| Sample::Signed(i32::from(i16::from_le_bytes(word)))),
+            (Encoding::SignedBig, 32) => self.contiguous::<4>(bytes, out, channels, |word| Sample::Signed(i32::from_be_bytes(word))),
+            (Encoding::Float64, 64) => self.contiguous::<8>(bytes, out, channels, |word| Sample::Float64(u64::from_be_bytes(word))),
+            _ => Ok(out),
+        }
+    }
+
     /// Destination must hold a positive whole number of frames, measured in
     /// samples. Feed the requested range. EOF refers to the end of this window.
     /// A full destination leaves remaining input unconsumed.
@@ -221,22 +238,12 @@ impl<'a> Reader<'a> {
         if !out.len().is_multiple_of(channels) {
             return Err(ReadError::Input(Error::Shape));
         }
-        let remaining = match (self.layout.encoding, self.layout.precision) {
-            (Encoding::SignedBig, 24) => {
-                self.contiguous::<3>(bytes, out, channels, |[a, b, c]| Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8))?
-            }
-            (Encoding::Float32, 32) => self.contiguous::<4>(bytes, out, channels, |word| Sample::Float32(u32::from_be_bytes(word)))?,
-            (Encoding::SignedBig, 8) => self.contiguous::<1>(bytes, out, channels, |word| Sample::Signed(i32::from(i8::from_be_bytes(word))))?,
-            (Encoding::SignedBig, 16) => self.contiguous::<2>(bytes, out, channels, |word| Sample::Signed(i32::from(i16::from_be_bytes(word))))?,
-            (Encoding::SignedLittle, 16) => self.contiguous::<2>(bytes, out, channels, |word| Sample::Signed(i32::from(i16::from_le_bytes(word))))?,
-            (Encoding::SignedBig, 32) => self.contiguous::<4>(bytes, out, channels, |word| Sample::Signed(i32::from_be_bytes(word)))?,
-            (Encoding::Float64, 64) => self.contiguous::<8>(bytes, out, channels, |word| Sample::Float64(u64::from_be_bytes(word)))?,
-            _ => out,
-        };
-        let width = usize::from(self.layout.sample_bytes);
         let shift = 8 * self.layout.sample_bytes - self.layout.precision;
+        let remaining = if shift == 0 { self.full_width(bytes, out, channels)? } else { out };
+        let width = usize::from(self.layout.sample_bytes);
         let little = self.layout.encoding == Encoding::SignedLittle;
         let low = if little { 0 } else { width - 1 };
+        let mask = (1u8 << shift) - 1;
         for dest in remaining.chunks_exact_mut(channels) {
             if self.frame == self.layout.frames {
                 break;
@@ -249,8 +256,9 @@ impl<'a> Reader<'a> {
             if self.fill < self.scratch.len() {
                 break;
             }
-            if shift != 0
-                && let Some(channel) = self.scratch.chunks_exact(width).position(|s| s[low] & ((1 << shift) - 1) != 0)
+            // Exactly one low byte per sample in either byte order.
+            if mask != 0
+                && let Some(channel) = self.scratch[low..].iter().step_by(width).position(|&b| b & mask != 0)
             {
                 let loc = Location { frame: self.frame, channel: channel as u16 };
                 self.warning.get_or_insert(loc);
