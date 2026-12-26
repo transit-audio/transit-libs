@@ -16,6 +16,38 @@ assert_eq!(meter.integrated_lufs(), None);
 assert!(!meter.reset_with_weights([1.0, f32::NAN]));
 ~~~
 
+## Offline measurement
+
+Use [individual-block gating](docs/adr/0005-exact.md) when the caller can
+supply storage. Pass K-weighted frames once. The final scan uses only the
+completed block energies. Exact describes gate membership on those binary64
+energies. It does not extend to sample rounding or the final logarithm.
+
+~~~rust
+use transit_audio_loudness::{ExactIntegrated, required_blocks};
+
+let frames = 19_200;
+assert_eq!(required_blocks(48_000, frames), Some(1));
+let mut storage = [0.0];
+let mut offline = ExactIntegrated::new(48_000, [1.0], &mut storage).unwrap();
+for _ in 0..frames {
+    offline.push(&[1.0]).unwrap();
+}
+assert_eq!(offline.finish(), Ok(Some(-0.691)));
+~~~
+
+Check the frame count, byte budget and conversion to usize before
+allocating. At 48 kHz allow 287,976 bytes per hour-long programme and
+6,911,976 bytes for 24 hours. A missing slot fails the whole measurement,
+even for silent blocks. Restart with adequate space. Never report a
+truncated result. Measure costs with
+`cargo run --release -p transit-audio-loudness --example exact_cost`.
+
+Both meters use four rounded steps per block. For integral 100 ms
+steps use a sample rate divisible by ten.
+
+## Live measurement
+
 Supply already K-weighted samples. Choose energy weights for the channel
 layout. For example, use `[1.0, 1.0, 1.0, 0.0, 1.41, 1.41]` for L, R, C,
 LFE, Ls, Rs. Nonfinite samples contribute zero. Each 400 ms window advances

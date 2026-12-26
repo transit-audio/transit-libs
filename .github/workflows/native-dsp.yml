@@ -56,6 +56,7 @@ jobs:
       - run: python tools/verification/measure.py
       - run: rustfmt --edition 2024 --check tools/verification/reset.rs
       - run: cargo test --locked --release -p transit-audio-loudness
+      - run: cargo run --locked --release -p transit-audio-loudness --example exact_cost
       - run: python tools/verification/reset.py
       - if: github.event_name == 'workflow_dispatch'
         run: |
