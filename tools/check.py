@@ -24,8 +24,10 @@ LOUDNESS = "transit-audio-loudness"
 PCM = "transit-audio-pcm"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
-STANDALONE = {PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
+AIFF = "transit-audio-file-aiff"
+STANDALONE = {AIFF, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
+            AIFF: Path("crates/audio/file-aiff"),
             NOTES: Path("crates/midi/notes"),
             MUSICAL: Path("crates/time/musical"),
             DEVICE_CLOCK: Path("crates/time/device-clock"),

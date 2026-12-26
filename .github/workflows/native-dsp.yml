@@ -4,22 +4,51 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Full qualification or the remaining PR jobs
+        type: choice
+        default: full
+        options: [full, macos-msrv]
 
 # Manual qualification includes extra checks. Keep it independent of automatic runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.mode }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      phase: ${{ steps.scope.outputs.phase }}
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python tools/test_ci_plan.py
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MODE: ${{ inputs.mode }}
+        run: python tools/ci_plan.py compare
+      - name: Evidence ${{ steps.scope.outputs.tree }} ${{ steps.scope.outputs.phase }}
+        run: git rev-parse HEAD
+
   compare:
+    needs: plan
+    if: needs.plan.outputs.phase != 'prose'
     strategy:
       fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-15, ubuntu-24.04-arm]
-        rust: ["1.90.0", stable]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: compare (${{ matrix.os }}, ${{ matrix.rust }})
     runs-on: ${{ matrix.os }}
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
@@ -41,6 +70,10 @@ jobs:
       - run: cargo test --locked --release -p transit-time-musical
       - run: cargo test --locked -p transit-time-device-clock
       - run: cargo test --locked --release -p transit-time-device-clock
+      - run: cargo test --locked -p transit-audio-file-aiff
+      - run: cargo test --locked --release -p transit-audio-file-aiff
+      - run: cargo run --locked --release -p transit-audio-file-aiff --example playback -- 1
+      - run: cargo run --locked --release -p transit-audio-file-aiff --example playback -- 1 costs
       - run: rustfmt --edition 2024 --check tools/verification/clock.rs tools/device-clock-replay/main.rs
       - run: python tools/verification/clock.py
       - run: cargo fetch --locked
@@ -58,15 +91,15 @@ jobs:
       - run: cargo test --locked --release -p transit-audio-loudness
       - run: cargo run --locked --release -p transit-audio-loudness --example exact_cost
       - run: python tools/verification/reset.py
-      - if: github.event_name == 'workflow_dispatch'
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: |
           rustfmt --edition 2024 --check tools/verification/fft.rs tools/verification/grouped.rs
           rustfmt --edition 2024 --check tools/verification/positions.rs
           python tools/verification/positions.py --save positions-study
           python tools/verification/fft.py --qualify --save fft-study
-      - if: github.event_name == 'workflow_dispatch' && runner.arch == 'X64'
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && runner.arch == 'X64'
         run: python tools/verification/fft.py --avx2 --qualify --save fft-avx
-      - if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && runner.os == 'Linux'
         run: |
           lscpu
           if ! command -v gdb || ! command -v objdump || ! command -v nm; then

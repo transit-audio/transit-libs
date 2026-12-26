@@ -209,3 +209,44 @@ fn planar_matches_independent_channels_across_partitions() {
         }
     }
 }
+
+#[test]
+fn clear_blocks_preserve_sample_signs_and_delayed_output() {
+    for gain in [-f32::MAX, -1.0, -0.0, 0.0, f32::from_bits(1), f32::MAX] {
+        let c = section([gain, 0.0, 1.0, 0.0, 0.0]).unwrap();
+        let mut scalar = Biquad::new(c);
+        let mut block = Biquad::new(c);
+        for last in [0.0, -0.0, 1.0, 0.0, f32::INFINITY, 0.0] {
+            let mut data = [0.0; 33];
+            data[32] = last;
+            let expected = data.map(|x| scalar.process_sample(x).to_bits());
+            block.process_block(&mut data);
+            assert_eq!(data.map(f32::to_bits), expected);
+            assert_eq!(memories(&block), memories(&scalar));
+        }
+    }
+}
+
+#[test]
+fn every_prefix_length_matches_scalar_in_planar_remainders() {
+    let c = section([-1.0, 0.25, -0.5, 0.125, 0.0]).unwrap();
+    for first in 0..=33 {
+        for input in [-0.0, f32::from_bits(1), 1e-30, 1.0, f32::INFINITY, f32::NAN] {
+            let mut filters = [c; 6].map(Biquad::new);
+            let mut scalar = Biquad::new(c);
+            let mut data = [[0.0; 33]; 6];
+            if first < 33 {
+                data[4][first] = input;
+                data[5][first] = 1.0;
+            }
+            let expected = data[4].map(|x| scalar.process_sample(x).to_bits());
+            let mut other = Biquad::new(c);
+            let delayed = data[5].map(|x| other.process_sample(x).to_bits());
+            assert!(Biquad::process_planar(&mut filters, &mut data.each_mut().map(|x| x.as_mut_slice())));
+            assert_eq!(data[4].map(f32::to_bits), expected);
+            assert_eq!(data[5].map(f32::to_bits), delayed);
+            assert_eq!(memories(&filters[4]), memories(&scalar));
+            assert_eq!(memories(&filters[5]), memories(&other));
+        }
+    }
+}
