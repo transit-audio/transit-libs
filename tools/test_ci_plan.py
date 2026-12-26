@@ -91,6 +91,18 @@ class Plan(unittest.TestCase):
         jobs = [dict(name="plan", conclusion="success", steps=[step]),
                 dict(name="verify (macos-15, 1.90.0)", conclusion="success")]
         self.assertEqual(ci_gate.coverage(tree, run, jobs), ("verify", "macos-msrv"))
+        # Keep all other evidence valid so each status check stands alone.
+        for status in ("failure", "skipped", "cancelled", None):
+            with self.subTest(workflow=status), self.assertRaises(ValueError):
+                ci_gate.coverage(tree, dict(run, conclusion=status), jobs)
+            for index, job in enumerate(jobs):
+                records = jobs.copy()
+                records[index] = dict(job, conclusion=status)
+                with self.subTest(job=job["name"], status=status), self.assertRaises(ValueError):
+                    ci_gate.coverage(tree, run, records)
+            marker = dict(step, conclusion=status)
+            with self.subTest(evidence=status), self.assertRaises(ValueError):
+                ci_gate.coverage(tree, run, [dict(jobs[0], steps=[marker]), jobs[1]])
         for revision, event, records in (("b"*40, run, jobs), (tree, run, jobs[:1]),
                                          (tree, dict(run, event="push"), jobs)):
             with self.assertRaises(ValueError):
