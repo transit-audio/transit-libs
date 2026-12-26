@@ -135,8 +135,11 @@ mod tests {
 
     #[test]
     fn absolute_gate_straddles_the_real_threshold() {
-        assert_eq!(integrate(&[FLOOR]), None);
-        assert_eq!(integrate(&[FLOOR.next_up()]), Some(-70.0));
+        // Adjacent words bracketing 10^(-6.9309), computed at 100 decimal digits.
+        let below = f64::from_bits(0x3e7f_791e_c6e1_d5aa);
+        assert_eq!(FLOOR.to_bits(), below.to_bits());
+        assert_eq!(integrate(&[below]), None);
+        assert_eq!(integrate(&[below.next_up()]), Some(-70.0));
     }
 
     #[test]

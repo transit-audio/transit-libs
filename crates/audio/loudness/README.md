@@ -23,6 +23,15 @@ supply storage. Pass K-weighted frames once. The final scan uses only the
 completed block energies. Exact describes gate membership on those binary64
 energies. It does not extend to sample rounding or the final logarithm.
 
+Above 48 kHz, [BS.1770-6, Annex 1, Attachment 2](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-6-202612-I%21%21PDF-E.pdf#page=19)
+recommends high-quality conversion to 48 kHz or lower before K weighting,
+or the specified low-pass response followed by rate-adjusted K weighting.
+The caller supplies this processing for both meters.
+
+The offline meter tests energy before rounding the result to `f32`. A
+block just above the absolute gate can yield `Some(-70.0)` offline while
+the live meter rejects it because it rounds to −70 LUFS before gating.
+
 ~~~rust
 use transit_audio_loudness::{ExactIntegrated, required_blocks};
 

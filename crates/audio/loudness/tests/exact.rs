@@ -52,8 +52,8 @@ fn excluded_lanes_and_large_energies() {
     for _ in 0..500 {
         m.push(&[f32::MAX; 64]).unwrap();
     }
-    let expected = -0.691 + 10. * (64. * f64::from(f32::MAX).powi(3)).log10();
-    assert_eq!(m.finish().unwrap(), Some(expected as f32));
+    // -0.691 + 10 log10(64 × f32::MAX³), evaluated at 100 decimal digits.
+    assert_eq!(m.finish().unwrap().map(f32::to_bits), Some(0x4492_aa6e));
 }
 
 // Test-only 48 kHz weighting from ITU-R BS.1770-6, Annex 1, Tables 1–2.
@@ -133,7 +133,15 @@ fn integer_reference_for_overlapping_blocks() {
     // integer squares divided by 2^32. Absolute floor in these units
     // is 503.57001388756... . Membership needs no floating-point math.
     let mut seed = 0x5eeda11_u32;
-    for range in [11, 16, 64, 512, 32768] {
+    // Round -0.691 + 10 log10(sum / (count × 2^32)) at 100 decimal
+    // digits to the nearest f32, independently of the host logarithm.
+    for (range, count, total, expected) in [
+        (11, 0, 0, None),
+        (16, 0, 0, None),
+        (64, 1_000, 5_339_312, Some(0xc26e_fba5)),
+        (512, 1_000, 347_433_552, Some(0xc226_7291)),
+        (32_768, 999, 1_450_453_490_594, Some(0xc0ac_d6c2)),
+    ] {
         let mut slots = [0.; 1_000];
         let mut meter = ExactIntegrated::new(1_000, [1.], &mut slots).unwrap();
         let mut squares = Vec::new();
@@ -149,12 +157,7 @@ fn integer_reference_for_overlapping_blocks() {
         let n = blocks.len() as u64;
         let sum: u64 = blocks.iter().sum();
         blocks.retain(|&e| 10 * n * e > sum);
-        let expected = if blocks.is_empty() {
-            None
-        } else {
-            let mean = blocks.iter().sum::<u64>() as f64 / (blocks.len() as f64 * 4_294_967_296.);
-            Some((-0.691 + 10. * mean.log10()) as f32)
-        };
-        assert_eq!(meter.finish().unwrap(), expected);
+        assert_eq!((blocks.len(), blocks.iter().sum::<u64>()), (count, total));
+        assert_eq!(meter.finish().unwrap().map(f32::to_bits), expected);
     }
 }
