@@ -1062,3 +1062,117 @@ mod writer_charges {
         assert_eq!(w.into_inner().bytes, o::file(1, 2, 24, None, &[255, 255, 255, 0, 0, 1]));
     }
 }
+
+mod bounds26 {
+    use super::*;
+
+    const MARK: Sample = Sample::Float64(0x1234_5678_90ab_cdef);
+
+    fn check_tail(file: &[u8], start: usize, width: usize, expected: [Sample; 3]) {
+        let inspector = inspect(file).unwrap();
+        let layout = inspector.layout().unwrap();
+        let end = start + 3 * width;
+        assert_eq!(layout.channels, 1);
+        assert_eq!(layout.frames, 3);
+        assert_eq!(layout.stride as usize, width);
+        assert_eq!(layout.sound.as_ref().unwrap().audio, start as u64..end as u64);
+        assert!(file.len() - end >= width);
+        for cut in 0..3 * width {
+            let mut scratch = [0; 4];
+            let mut reader = Reader::new(layout, Padding::Warn, limits(), &mut scratch).unwrap();
+            let mut out = [MARK; 32];
+            let done = cut / width;
+            if cut > 0 {
+                let p = reader.read(start as u64, &file[start..start + cut], false, &mut out).unwrap();
+                assert_eq!((p.consumed, p.produced, p.next_frame as usize), (cut, done, done));
+                assert_eq!(&out[..done], &expected[..done]);
+                assert!(out[done..].iter().all(|&word| word == MARK));
+                out.fill(MARK);
+            }
+            let at = start + cut;
+            let p = reader.read(at as u64, &file[at..], true, &mut out).unwrap();
+            assert_eq!((p.consumed, p.produced, p.next_frame), (end - at, 3 - done, 3));
+            assert!(p.need.is_none() && p.warning.is_none());
+            assert_eq!(&out[..3 - done], &expected[done..]);
+            assert!(out[3 - done..].iter().all(|&word| word == MARK));
+            assert_eq!(reader.usage().inspected, (end - start) as u64);
+            for tail in [&file[end..], &file[end..], &file[end..end]] {
+                out.fill(MARK);
+                let eof = reader.read(end as u64, tail, true, &mut out).unwrap();
+                assert_eq!((eof.consumed, eof.produced, eof.next_frame), (0, 0, 3));
+                assert!(eof.need.is_none() && eof.warning.is_none());
+                let cursor = reader.progress();
+                assert_eq!((cursor.consumed, cursor.produced, cursor.next_frame), (0, 0, 3));
+                assert!(cursor.need.is_none());
+                assert_eq!(out, [MARK; 32]);
+                assert_eq!(reader.usage().inspected, (end - start) as u64);
+            }
+        }
+    }
+
+    #[test]
+    fn signed24_stops_before_pad_and_annotation() {
+        let file = o::form(*b"AIFF", &[o::common(1, 3, 24, None, b""), o::sound(&o::hex("800000 123456 7fffff")), o::chunk(*b"ANNO", b"abc")]);
+        assert_eq!(&file[63..68], b"\0ANNO");
+        check_tail(&file, 54, 3, [-8388608, 0x123456, 8388607].map(Sample::Signed));
+    }
+
+    #[test]
+    fn float32_stops_before_sound_alignment_slack() {
+        // Three frames in a 16-byte block, with a complete fourth word in slack.
+        let file = o::form(
+            *b"AIFC",
+            &[
+                o::chunk(*b"FVER", &o::VERSION.to_be_bytes()),
+                o::common(1, 3, 32, Some(*b"fl32"), b""),
+                o::chunk(*b"SSND", &o::hex("00000000 00000010 80000000 7fc12345 00000001 3f800000")),
+            ],
+        );
+        check_tail(&file, 72, 4, [0x80000000, 0x7fc12345, 1].map(Sample::Float32));
+    }
+
+    #[test]
+    fn signed16_stops_before_following_chunk_and_storage_tail() {
+        let mut file = o::form(*b"AIFF", &[o::common(1, 3, 16, None, b""), o::sound(&o::hex("8000 0102 7fff")), o::chunk(*b"NAME", b"abcd")]);
+        file.extend([0xde, 0xad, 0xbe, 0xef]);
+        assert_eq!(&file[60..64], b"NAME");
+        check_tail(&file, 54, 2, [-32768, 0x0102, 32767].map(Sample::Signed));
+    }
+
+    #[test]
+    fn exact_work_edge_preserves_pad_after_sample_rejection() {
+        let mut control = odd_prefix(u64::MAX);
+        let prefix = control.usage();
+        assert_eq!(control.finish().unwrap().bytes, 58);
+        let finished = control.usage();
+        let clean = control.into_inner();
+        // Rejection costs one request plus nine inspected bytes. A successful
+        // append would instead release the original pad and finish unpadded.
+        let budget = finished.work + 10;
+        let mut w = odd_prefix(budget);
+        assert_eq!(w.fit(3).unwrap().bytes, 66);
+        let invalid = [1, 2, 8388608].map(Sample::Signed);
+        assert!(matches!(w.append(1, 3, &invalid, &mut [0; 9]), Err(WriteError::OutOfWidth(_))));
+        assert_eq!(w.accepted(), 1);
+        assert_eq!(w.usage().work, prefix.work + 10);
+        assert_eq!(w.usage().inspected, prefix.inspected + 9);
+        let size = w.finish().unwrap();
+        assert_eq!((size.frames, size.bytes), (1, 58));
+        assert_eq!(w.usage().work, budget);
+        let dest = w.into_inner();
+        assert_eq!(dest.trace, clean.trace);
+        assert_eq!(dest.bytes, o::file(1, 1, 24, None, &[255; 3]));
+
+        let mut tight = odd_prefix(budget - 1);
+        assert!(tight.fit(3).is_err());
+        assert!(matches!(
+            tight.append(1, 3, &invalid, &mut [0; 9]),
+            Err(WriteError::Fit(FitError::Policy(Error::Limit { .. }))) | Err(WriteError::Input(Error::Limit { .. }))
+        ));
+        assert_eq!(tight.accepted(), 1);
+        assert_eq!(tight.usage().work, prefix.work);
+        assert_eq!(tight.usage().inspected, prefix.inspected);
+        assert_eq!(tight.finish().unwrap().bytes, 58);
+        assert_eq!(tight.into_inner().bytes, clean.bytes);
+    }
+}

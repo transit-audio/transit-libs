@@ -72,6 +72,13 @@ It sets its own limits, including eight channels and a 1 GiB extent.
 Inspection alone cannot certify sample contents. A successful finish
 does not guarantee durable storage. Keep file I/O off the audio callback.
 
+Size the caller-owned destination for `frames × channels` samples using
+checked arithmetic. On Windows x64 with Rust 1.99.1 each `Sample` occupies
+16 bytes, so 1,024 stereo frames need 32 KiB plus one encoded frame of
+scratch space. Use `size_of::<Sample>()` for the target. Even if a read
+window includes padding or another chunk, the reader stops at the
+declared frame count and leaves unused destination slots untouched.
+
 Keep one reader across partial frames and retries. Its limits apply to
 the entire session, including seek distance in both directions. For a
 long loop, end a batch on a complete frame. Carry the next frame index,
