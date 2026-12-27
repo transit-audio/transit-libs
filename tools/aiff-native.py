@@ -33,6 +33,9 @@ def main(tmp):
         assert before.count(anchor) == 1
         parts = dict(baseline=[], control=[], just16=[16], just32=[32], together=[16,32])
         fragment = "".join(Path(f"tools/narrow{w}.rs").read_text() for w in parts[key])
+        if parts[key]:
+            pos = before.index("        let width = usize::from(self.layout.sample_bytes);",before.index("let remaining = match"))
+            before = before[:pos] + Path("tools/remainder.rs").read_text() + "}\n"
         path.write_text(before.replace(anchor,fragment+anchor),newline="\n")
         run("rustfmt","--edition","2024","--config-path","rustfmt.toml",path)
         print(key,hashlib.sha256(path.read_text().encode()).hexdigest(),flush=True)
