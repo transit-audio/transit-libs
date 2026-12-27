@@ -121,25 +121,25 @@ Compare scalar and accelerated paths, including state and exceptional inputs,
 and qualify dispatch on the hardware for which it is claimed. Keep a simpler
 path if the evidence favors it.
 
-Before attributing a timing difference to a change, show that the comparison
-can tell two copies of the same source apart from two different sources.
+Before attributing a timing difference to a change, measure how much the
+timings vary when the source stays the same.
 
 - Give every variant the same memory. Reuse one input, output and scratch
   allocation across variants, or allocate identically and report it. Separate
   allocations alone have produced a 1.25 ratio between identical loops.
-- Include an identical-source control. Build the baseline twice under
-  different names and report the ratio between the copies. That ratio is the
-  resolution of the measurement; a smaller difference is not a finding.
-- Measure a contested result both ways: all variants linked into one
-  executable in rotated order, and each variant alone in its own executable
-  as a consumer would link it. Treat a difference that appears under only
-  one arrangement as unconfirmed.
+- Build the baseline twice under different names. Repeat the comparison
+  in alternating order and report the spread of ratios between the copies.
+  Treat differences within the observed control variation as inconclusive.
+- For a contested result, link all variants into one executable and rotate
+  their order. Also measure each variant alone in its own executable as a
+  consumer would link it. Treat a difference that appears under only one
+  arrangement as unconfirmed.
 - Expect layout sensitivity. Loops costing less than a nanosecond per sample
   have moved by 15 to 25 percent between compilers and between executables
-  with unchanged source. State acceptance for such loops as an absolute bound
-  per case, not as a ratio to one from a single build.
-- Report the compiler, target, pinning, host load, repetition count and the
-  statistic used. Under load prefer minima over repeated alternating runs.
+  with unchanged source. Set an absolute time budget for each such case.
+- Report the compiler, target, pinning, host load, repetition count,
+  minimum, median and a measure of dispersion. Under load, compare minima
+  across repeated alternating runs and report any disagreement with medians.
   Do not change an implementation to chase a difference that the controls
   do not confirm.
 
