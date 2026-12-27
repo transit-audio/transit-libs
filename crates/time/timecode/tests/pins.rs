@@ -187,3 +187,23 @@ fn field_checks_precede_skips_and_overflow() {
         }
     }
 }
+
+#[test]
+fn signed_divisor_transitions() {
+    for rate in RATES {
+        let (n, d) = cadence(rate);
+        for hz in [8_000, 44_101, 768_000] {
+            let length = i64::from(hz) * i64::from(d);
+            for q in [-1_000_001, -1, 0, 1, 1_000_001] {
+                for offset in -1..=1 {
+                    let sample = q * length + offset;
+                    let frame = rate.frame_at(sample, hz).unwrap();
+                    let tick = i128::from(sample) * i128::from(n);
+                    let start = i128::from(frame) * i128::from(length);
+                    assert!((start..start + i128::from(length)).contains(&tick), "{rate:?} {hz} {sample}");
+                    check_boundary(rate, hz, q * i64::from(n) + offset);
+                }
+            }
+        }
+    }
+}

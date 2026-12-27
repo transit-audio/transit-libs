@@ -111,6 +111,15 @@
       "tier": 0
     },
     {
+      "id": "transit-audio-file-aiff@0.1.0",
+      "name": "transit-audio-file-aiff",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-audio-gain@0.1.0",
       "name": "transit-audio-gain",
       "version": "0.1.0",

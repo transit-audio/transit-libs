@@ -17,6 +17,7 @@ SOURCES = {
 
 
 CONTRACTS = {
+    "transit-audio-file-aiff": "docs/adr/0001-contract.md",
     "transit-audio-peak": "docs/adr/0001-contract.md",
     "transit-midi-notes": "docs/adr/0001-contract.md",
     "transit-audio-pcm": "docs/adr/0001-contract.md",

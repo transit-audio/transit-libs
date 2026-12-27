@@ -20,3 +20,5 @@ API, production arithmetic, supported target or publication rule changes.
 Run the tool alongside existing CI. Revisit for production dispatch, a new
 architecture or a contract change. Every future production backend will
 need its own execution evidence.
+
+[0022](0022-macos-capacity.md) schedules both compiler runs before landing.

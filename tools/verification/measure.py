@@ -30,8 +30,16 @@ def build(directory):
     original = directory / "libdense.rlib"
     run(*compiler, "--crate-type=lib", dense, "-o", original,
         "--extern", f"transit_math_portable={artifacts['transit_math_portable']}")
+    table = directory / "original_table.rs"
+    table.write_text(run("git", "show", "66c088123d1899181d31a3a4be59729066bc3c2f:crates/audio/resample/src/table.rs").stdout,
+                     encoding="utf8")
+    original_table = directory / "liboriginal_table.rlib"
+    run(*compiler, "--crate-type=lib", table, "-o", original_table,
+        "--extern", f"transit_math_portable={artifacts['transit_math_portable']}")
     exe = directory / ("measure.exe" if os.name == "nt" else "measure")
     run(*compiler, HERE / "measure.rs", "-Dwarnings", f"--emit=asm={directory / 'measure.s'},link={exe}",
+        "--extern", f"original_table={original_table}",
+        "--extern", f"transit_audio_resample={artifacts['transit_audio_resample']}",
         "--extern", f"prior={prior}", "--extern", f"dense={original}",
         "--extern", f"transit_audio_loudness={artifacts['transit_audio_loudness']}",
         "--extern", f"transit_audio_biquad={artifacts['transit_audio_biquad']}")
@@ -101,7 +109,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         executable = build(Path(tmp))
-        print("ns per channel-sample (biquad) or frame (loudness), min median MAD")
+        print("ns per channel-sample (biquad) or frame (loudness) or table (sinc), min median MAD")
         print("new/base is the dimensionless within-pair ratio")
         timed_run(executable, *(["--placement"] if args.placement else []))
         report(Path(tmp))

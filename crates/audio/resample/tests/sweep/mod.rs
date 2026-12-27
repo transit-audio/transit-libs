@@ -116,14 +116,18 @@ fn run(k0: i64, x: f64, c: &[f64], f_start: f64, f_step: f64, count: usize, mut 
         sr.push(c1);
         si.push(s1);
     }
+    let (pr, pi) = (pr.as_mut_slice(), pi.as_mut_slice());
+    let (sr, si) = (sr.as_slice(), si.as_slice());
+    let len = c.len();
+    assert!(pr.len() == len && pi.len() == len && sr.len() == len && si.len() == len);
     for n in 0..count {
         let (mut hr, mut hi) = (0.0, 0.0);
-        for ((((&cj, pr), pi), &sr), &si) in c.iter().zip(pr.iter_mut()).zip(pi.iter_mut()).zip(&sr).zip(&si) {
-            hr += cj * *pr;
-            hi += cj * *pi;
-            let (a, b) = (*pr, *pi);
-            *pr = a * sr - b * si;
-            *pi = a * si + b * sr;
+        for j in 0..len {
+            let (a, b) = (pr[j], pi[j]);
+            hr += c[j] * a;
+            hi += c[j] * b;
+            pr[j] = a * sr[j] - b * si[j];
+            pi[j] = a * si[j] + b * sr[j];
         }
         each(n, hr, hi);
     }

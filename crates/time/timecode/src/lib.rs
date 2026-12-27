@@ -99,6 +99,16 @@ fn narrow(value: i128) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| Error::Overflow)
 }
 
+// Divide first so only the integral part needs widening. The Euclidean
+// remainder is nonnegative even at i64::MIN. Its scaled value plus the
+// ceiling bias is below 2^47 for every supported rate (ADR 0002).
+fn scale(position: i64, factor: i64, divisor: i64, bias: i64) -> Result<i64, Error> {
+    let whole = position.div_euclid(divisor);
+    let remainder = position.rem_euclid(divisor);
+    let fraction = (remainder * factor + bias) / divisor;
+    narrow(i128::from(whole) * i128::from(factor) + i128::from(fraction))
+}
+
 impl Rate {
     /// Exact reduced frames per second as (numerator, denominator).
     pub fn ratio(self) -> (u32, u32) {
@@ -121,19 +131,19 @@ impl Rate {
 
     // Frames per sample. Both factors are positive and below 2^30, so
     // multiplying either by any signed 64-bit position is exact in i128.
-    fn per_sample(self, hz: u32) -> Result<(i128, i128), Error> {
+    fn per_sample(self, hz: u32) -> Result<(i64, i64), Error> {
         if !(8_000..=768_000).contains(&hz) {
             return Err(Error::InvalidSampleRate);
         }
         let (n, d) = self.ratio();
-        Ok((i128::from(n), i128::from(hz) * i128::from(d)))
+        Ok((i64::from(n), i64::from(hz) * i64::from(d)))
     }
 
     /// Frame containing this sample, rounding toward negative infinity.
     /// Returns [`Error::InvalidSampleRate`] outside 8,000 through 768,000 Hz.
     pub fn frame_at(self, sample: i64, hz: u32) -> Result<i64, Error> {
         let (n, d) = self.per_sample(hz)?;
-        narrow((i128::from(sample) * n).div_euclid(d))
+        scale(sample, n, d, 0)
     }
 
     /// First sample in this frame, rounding toward positive infinity.
@@ -142,8 +152,7 @@ impl Rate {
     /// after rounding.
     pub fn first_sample(self, frame: i64, hz: u32) -> Result<i64, Error> {
         let (n, d) = self.per_sample(hz)?;
-        // ceil(x) = -floor(-x), including positions before the origin.
-        narrow(-(-i128::from(frame) * d).div_euclid(n))
+        scale(frame, d, n, n - 1)
     }
 
     fn numbering(self) -> (i128, i128) {

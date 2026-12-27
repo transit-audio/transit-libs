@@ -86,7 +86,7 @@ Compare adjacent columns within each build. Treat these as exploratory.
 
 ## Cross-build results · 2026-12-21
 
-Run `python tools/verification/fft.py --qualify` and repeat with
+Run `python tools/verification/fft.py --grouped --qualify` and repeat with
 `--avx2` on supported x86-64 hardware. The [runner](../../tools/verification/README.md)
 compares output bits before timing and reports minimum, median and MAD
 over seven alternating pairs. Complex timing includes input restoration.

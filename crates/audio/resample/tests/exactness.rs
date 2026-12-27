@@ -8,6 +8,34 @@ mod common;
 use transit_audio_resample::{Frames, Interleaved, MAX_POSITION, PHASES, SincTable, TABLE_LEN, direct, read, read_frame, taps};
 
 #[test]
+fn window_shortcut_preserves_full_series_bits() {
+    use transit_audio_resample::{BETA, ZERO_CROSSINGS, bessel_i0, kernel};
+    use transit_math_portable::f64 as math;
+
+    let mut values = [f32::NAN; TABLE_LEN];
+    let mut deltas = [f32::NAN; TABLE_LEN];
+    let table = SincTable::prepare(&mut values, &mut deltas);
+    let denominator = bessel_i0(BETA);
+    let mut previous = 1.0_f32;
+    // Cover every stored point and each midpoint, before rounding to f32.
+    for j in 1..2 * (TABLE_LEN - 1) {
+        let u = j as f64 / (2 * PHASES) as f64;
+        let r = u / ZERO_CROSSINGS as f64;
+        let angle = core::f64::consts::PI * u;
+        let expected = (math::sin(angle) / angle) * (bessel_i0(BETA * math::sqrt(1.0 - r * r)) / denominator);
+        assert_eq!(kernel(u).to_bits(), expected.to_bits(), "kernel at {u}");
+        if j % 2 == 0 {
+            let i = j / 2;
+            let value = if i % PHASES == 0 { 0.0 } else { expected as f32 };
+            assert_eq!(table.values()[i].to_bits(), value.to_bits(), "value {i}");
+            assert_eq!(table.deltas()[i - 1].to_bits(), (value - previous).to_bits(), "delta before {i}");
+            previous = value;
+        }
+    }
+    assert_eq!(table.deltas()[TABLE_LEN - 2].to_bits(), (0.0 - previous).to_bits());
+}
+
+#[test]
 fn the_table_holds_exactly_one_at_zero_and_zero_at_every_other_integer() {
     let mut values = [0.; TABLE_LEN];
     let mut deltas = [0.; TABLE_LEN];
@@ -21,7 +49,7 @@ fn the_table_holds_exactly_one_at_zero_and_zero_at_every_other_integer() {
     for i in 0..TABLE_LEN - 1 {
         assert_eq!(d[i].to_bits(), (v[i + 1] - v[i]).to_bits(), "D[{i}]");
     }
-    assert_eq!(d[TABLE_LEN - 1], 0.0);
+    assert_eq!(d[TABLE_LEN - 1].to_bits(), 0.0_f32.to_bits());
 }
 
 #[test]

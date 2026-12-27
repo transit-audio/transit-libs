@@ -4,6 +4,7 @@ members = [
     "crates/math/portable",
     "crates/math/fft",
     "crates/audio/gain",
+    "crates/audio/file-aiff",
     "crates/audio/pcm",
     "crates/audio/peak",
     "crates/audio/resample",

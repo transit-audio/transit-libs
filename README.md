@@ -13,6 +13,7 @@ Choose the capability you need. No application, project model or UI is required.
 | [Math](crates/math/README.md) | [transit-math-fft](crates/math/fft/README.md) | Real and complex transforms with caller-owned storage |
 | [Audio](crates/audio/README.md) | [transit-audio-gain](crates/audio/gain/README.md) | Amplitude ratios, decibels and stereo pan laws |
 | [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude |
+| [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file-aiff/README.md) | AIFF inspection, exact samples and fresh export under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples |
 | [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions |
 | [Audio](crates/audio/README.md) | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay |
@@ -76,26 +77,27 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-pcm"]
-        n3["transit-audio-peak"]
-        n4["transit-audio-smoothing"]
-        n5["transit-math-portable"]
-        n6["transit-midi-notes"]
-        n7["transit-time-device-clock"]
-        n8["transit-time-musical"]
-        n9["transit-time-timecode"]
+        n2["transit-audio-file-aiff"]
+        n3["transit-audio-pcm"]
+        n4["transit-audio-peak"]
+        n5["transit-audio-smoothing"]
+        n6["transit-math-portable"]
+        n7["transit-midi-notes"]
+        n8["transit-time-device-clock"]
+        n9["transit-time-musical"]
+        n10["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n10["transit-audio-gain"]
-        n11["transit-audio-loudness"]
-        n12["transit-audio-resample"]
-        n13["transit-math-fft"]
+        n11["transit-audio-gain"]
+        n12["transit-audio-loudness"]
+        n13["transit-audio-resample"]
+        n14["transit-math-fft"]
     end
-    n0 --> n5
-    n5 --> n10
-    n5 --> n11
-    n5 --> n12
-    n5 --> n13
+    n0 --> n6
+    n6 --> n11
+    n6 --> n12
+    n6 --> n13
+    n6 --> n14
 ~~~
 <!-- dependencies:end -->
 

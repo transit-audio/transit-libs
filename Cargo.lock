@@ -81,6 +81,10 @@ name = "transit-audio-biquad"
 version = "0.1.0"
 
 [[package]]
+name = "transit-audio-file-aiff"
+version = "0.1.0"
+
+[[package]]
 name = "transit-audio-gain"
 version = "0.1.0"
 dependencies = [

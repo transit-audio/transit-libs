@@ -46,3 +46,5 @@ consumers require different windows, storage or exact per-block gating.
 with new weights in the existing storage.
 
 [0004](0004-weighted-prefix.md) permits omitting unobservable trailing sums.
+
+[0005](0005-exact.md) adds separate offline individual-block gating.

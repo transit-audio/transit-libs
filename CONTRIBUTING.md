@@ -26,12 +26,35 @@ Before every push, review the diff in a fresh context, try to disprove the
 change and resolve blocking findings. Check CI after pushing. A passing build
 does not authorize publication.
 
-Both workflows run on pull requests and pushes to `main`. To qualify a
-standalone branch before landing, push the branch and run both workflows
-with `gh workflow run verify.yml --ref BRANCH` and
-`gh workflow run native-dsp.yml --ref BRANCH`. Verify the commit SHA and
-results in both runs. Manual runs include additional numerical checks.
-A newer run supersedes an older run of the same workflow, event and ref.
+## Native checks before landing
+
+[ADR 0022](docs/adr/0022-macos-capacity.md) separates PR feedback from
+landing. A green PR alone does not qualify code. Batch related edits
+before pushing. A newer run supersedes the same workflow, event, ref and
+mode. Retry only failed jobs after checking the cause.
+
+1. Both workflows run for PRs. They test stable on macOS and both Rust
+   versions elsewhere. Only the [listed prose](tools/ci_plan.py) retains
+   just the Linux policy and link checks.
+2. Fetch the current base. For a PR, compute the proposed tree with
+   `git merge-tree --write-tree origin/main HEAD` on the PR branch.
+   Stop on conflicts. Use a branch containing that exact tree for manual
+   qualification. If the PR checks passed for that tree, complete both
+   remaining macOS jobs before merging.
+
+   ~~~sh
+   gh workflow run verify.yml --ref BRANCH -f mode=macos-msrv
+   gh workflow run native-dsp.yml --ref BRANCH -f mode=macos-msrv
+   ~~~
+
+3. For standalone branches or changed integration trees use both commands
+   without `-f mode=macos-msrv`. Default full runs include the extra studies.
+   For a prose-only PR use the two PR runs alone.
+4. Fetch again. Recompute the intended tree, check the run IDs with
+   `python tools/ci_gate.py TREE RUN_ID RUN_ID ...` and review the diff.
+   Stop on missing evidence. Merge only that tested tree and verify the
+   resulting tree. Main runs both compilers for non-prose changes.
+   Keep release and adoption checks separate.
 
 ## Dependency updates
 

@@ -1,4 +1,4 @@
-//! Paired public transforms from the workspace and an isolated grouped build.
+//! Compare a single-stage reference traversal with the selected FFT candidate.
 #![forbid(unsafe_code)]
 use std::{hint::black_box, time::Instant};
 
@@ -90,7 +90,7 @@ enum Mode {
     RealInverse,
 }
 fn main() {
-    println!("us per transform and paired ratio: min/median/MAD, base grouped grouped/base");
+    println!("us per transform and paired ratio: min/median/MAD, base candidate candidate/base");
     for shift in 8..=19 {
         let n = 1usize << shift;
         for big in [n, 2 * n, 4 * n].into_iter().filter(|&v| v <= 524_288) {

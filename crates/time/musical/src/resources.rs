@@ -134,13 +134,19 @@ pub(super) struct Resources {
 
 impl Resources {
     pub(super) fn run<T>(limits: Limits, work: impl FnOnce(&mut Self) -> Checked<T>) -> Report<T> {
+        let (result, usage) = Self::attempt(limits, work);
+        Report { result, usage }
+    }
+
+    // Preserve operation-specific diagnostics while sharing refusal accounting.
+    pub(super) fn attempt<T, E>(limits: Limits, work: impl FnOnce(&mut Self) -> Result<T, E>) -> (Result<T, E>, Usage) {
         let mut resources = Self { limits, usage: Usage::default() };
         let result = work(&mut resources);
         let mut usage = resources.usage;
         if result.is_err() {
             usage.retained_bytes = 0;
         }
-        Report { result, usage }
+        (result, usage)
     }
     pub(super) fn table<T>(&mut self, n: usize) -> Checked<Vec<T>> {
         let rows = self.reserve(n)?;
