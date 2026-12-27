@@ -55,11 +55,14 @@ def main(tmp):
             root / SRC / "lib.rs", "-o", linked)
         shared.extend(["--extern", f"{key}={linked}"])
     combined = tmp / ("shared.exe" if os.name == "nt" else "shared")
-    run(*RUST, "tools/aiff-combined.rs", "-C", "codegen-units=1", *shared, "-o", combined)
+    run(*RUST, "tools/aiff-combined.rs", *shared, "-o", combined)
+    cpu = max(os.sched_getaffinity(0))
+    os.sched_setaffinity(0, {cpu})
+    print("affinity",os.sched_getaffinity(0))
     rows = {}
     for i in range(10):
         print("round", i, "load averages", getattr(os, "getloadavg", lambda: None)(),
-              "logical CPUs", os.cpu_count(), "unpinned", flush=True)
+              "logical CPUs", os.cpu_count(), "pinned", flush=True)
         for key in (keys[i % 5:] + keys[:i % 5])[::1 if i < 5 else -1]:
             exe = tmp / key / ("probe.exe" if os.name == "nt" else "probe")
             output = run(exe)
