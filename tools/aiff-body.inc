@@ -48,34 +48,36 @@ pub fn main() {
         ("pcm20", 20, None),
     ] {
         for ch in [1usize, 2] {
-            let frames = 262144;
-            let width = (bits as usize).div_ceil(8);
-            let mut data: Vec<u8> = (0..frames * ch * width).map(|i| (i * 37 + 11) as u8).collect();
-            if bits % 8 != 0 {
-                for word in data.chunks_exact_mut(width) {
-                    word[width - 1] &= 0xf0;
+            for block in [1usize, 64] {
+                let frames = if block == 1 { 8192 } else { 65536 };
+                let width = (bits as usize).div_ceil(8);
+                let mut data: Vec<u8> = (0..frames * ch * width).map(|i| (i * 37 + 11) as u8).collect();
+                if bits % 8 != 0 {
+                    for word in data.chunks_exact_mut(width) {
+                        word[width - 1] &= 0xf0;
+                    }
                 }
-            }
-            let file = oracle::file(ch as u16, frames as u32, bits, code, &data);
-            let mut ins = Inspector::new(SizeMode::Strict, limits(), None, None);
-            while ins.layout().is_none() {
-                let offset = ins.need().unwrap().offset;
-                ins.feed(offset, &file[offset as usize..], true).unwrap();
-            }
-            let l = ins.layout().unwrap();
-            let start = l.sound.as_ref().unwrap().audio.start;
-            let mut out = vec![Sample::Signed(0); 4096 * ch];
-            let mut scratch = [0; 16];
-            report(&format!("read-{name}-{ch}"), frames * ch, || {
-                let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
-                let t = Instant::now();
-                for (i, chunk) in data.chunks_exact(4096 * ch * width).enumerate() {
-                    let p = r.read(start + (i * chunk.len()) as u64, bb(chunk), false, &mut out).unwrap();
-                    assert_eq!(p.produced, 4096);
-                    bb(&out);
+                let file = oracle::file(ch as u16, frames as u32, bits, code, &data);
+                let mut ins = Inspector::new(SizeMode::Strict, limits(), None, None);
+                while ins.layout().is_none() {
+                    let offset = ins.need().unwrap().offset;
+                    ins.feed(offset, &file[offset as usize..], true).unwrap();
                 }
-                t.elapsed().as_nanos()
-            });
+                let l = ins.layout().unwrap();
+                let start = l.sound.as_ref().unwrap().audio.start;
+                let mut out = vec![Sample::Signed(0); block * ch];
+                let mut scratch = [0; 16];
+                report(&format!("read{block}-{name}-{ch}"), frames * ch, || {
+                    let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+                    let t = Instant::now();
+                    for (i, chunk) in data.chunks_exact(block * ch * width).enumerate() {
+                        let p = r.read(start + (i * chunk.len()) as u64, bb(chunk), false, &mut out).unwrap();
+                        assert_eq!(p.produced, block);
+                        bb(&out);
+                    }
+                    t.elapsed().as_nanos()
+                });
+            }
         }
     }
 }

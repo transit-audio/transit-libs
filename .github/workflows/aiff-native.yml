@@ -12,9 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rust: ['1.90.0']
-        runner: [{os: ubuntu-latest, arch: x86_64}]
-        repeat: [1, 2, 3]
+        rust: ['1.90.0', '1.99.1']
+        runner: ${{ fromJSON(github.ref_name == 'measure/width27-mac' && '[{"os":"macos-15","arch":"arm64"}]' || '[{"os":"ubuntu-latest","arch":"x86_64"},{"os":"ubuntu-24.04-arm","arch":"aarch64"},{"os":"windows-latest","arch":"amd64"}]') }}
     runs-on: ${{ matrix.runner.os }}
     steps:
       - uses: actions/checkout@v7
@@ -26,8 +25,6 @@ jobs:
           python-version: "3.12"
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal --component rustfmt
       - name: Compare isolated and shared builds and check independent vectors
-        run: |
-          lscpu
-          python tools/aiff-native.py ${{ matrix.runner.arch }}
+        run: python tools/aiff-native.py ${{ matrix.runner.arch }}
         env:
           RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
