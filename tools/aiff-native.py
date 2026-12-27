@@ -34,11 +34,19 @@ def main(tmp):
         parts = dict(baseline=[], control=[], just16=[16], just32=[32], together=[16,32])
         fragment = "".join(Path(f"tools/narrow{w}.rs").read_text() for w in parts[key])
         if parts[key]:
-            method = Path("tools/method.rs").read_text().replace("            // Insert narrow16.rs, narrow32.rs or both here.\n", fragment)
-            fragment = Path("tools/dispatch.rs").read_text()
-            before = before.rstrip().removesuffix("}") + method + "}\n"
-        path.write_text(before.replace(anchor,fragment+anchor,1),newline="\n")
-        assert path.read_text().count("self.integer_block(") == int(bool(parts[key]))
+            start = before.index("    pub fn read(")
+            body = before.index("        self.consumed = 0;", start)
+            match = before.index("        let remaining = match", body)
+            first = before.index("            (Encoding::SignedBig, 24)", match)
+            last = before.index(anchor, first)
+            tail = before.index("        let width =", last)
+            entry = Path("tools/outer.rs").read_text().replace("16 | 32", " | ".join(map(str, parts[key])))
+            split = Path("tools/split.rs").read_text()
+            split = split.replace("                // Insert narrow16.rs and narrow32.rs here.\n",fragment)
+            split = split.replace("                // Insert the original SignedBig 24 and Float32 32 arms here.\n",before[first:last])
+            assert "// Insert" not in split and split.count("self.contiguous(") == 2+2*len(parts[key])
+            before = before[:start] + entry + before[body:match] + split + before[tail:]
+        path.write_text(before,newline="\n")
         run("rustfmt","--edition","2024","--config-path","rustfmt.toml",path)
         print(key,hashlib.sha256(path.read_text().encode()).hexdigest(),flush=True)
         lib = root / "libaiff.rlib"
@@ -46,6 +54,8 @@ def main(tmp):
             root / SRC / "lib.rs", "-o", lib)
         run(*RUST, "--crate-name", key, "tools/aiff-native.rs",
             "--extern", f"aiff={lib}", "-o", root / ("probe.exe" if os.name == "nt" else "probe"))
+        if sys.platform == "linux":
+            print(key,run("size",root / "probe"))
         if key != "control":
             name = root / ("pins.exe" if os.name == "nt" else "pins")
             run(*RUST,"--test","crates/audio/file-aiff/tests/pins.rs","--extern",f"transit_audio_file_aiff={lib}","-o",name)
