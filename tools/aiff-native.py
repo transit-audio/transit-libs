@@ -55,12 +55,12 @@ def main(tmp):
             root / SRC / "lib.rs", "-o", linked)
         shared.extend(["--extern", f"{key}={linked}"])
     combined = tmp / ("shared.exe" if os.name == "nt" else "shared")
-    run(*RUST, "tools/aiff-combined.rs", *shared, "-o", combined)
+    run(*RUST, "tools/aiff-combined.rs", "-C", "codegen-units=1", *shared, "-o", combined)
     rows = {}
-    for i in range(5):
+    for i in range(10):
         print("round", i, "load averages", getattr(os, "getloadavg", lambda: None)(),
               "logical CPUs", os.cpu_count(), "unpinned", flush=True)
-        for key in keys[i % 5:] + keys[:i % 5]:
+        for key in (keys[i % 5:] + keys[:i % 5])[::1 if i < 5 else -1]:
             exe = tmp / key / ("probe.exe" if os.name == "nt" else "probe")
             output = run(exe)
             output += "".join("linked-" + line + "\n"
@@ -70,10 +70,10 @@ def main(tmp):
                 rows.setdefault(case, {}).setdefault(key, []).append(float(med))
     if len(rows) != 48:
         raise RuntimeError("incomplete workload")
-    print("ns/sample, median of five 15-pass medians. Raw columns minimum Q1 median Q3")
+    print("ns/sample, median of ten 15-pass medians. Raw columns minimum Q1 median Q3")
     print("case baseline control just16 just32 together")
     for case, series in rows.items():
-        if any(len(series[k]) != 5 for k in keys):
+        if any(len(series[k]) != 10 for k in keys):
             raise RuntimeError(case)
         print("summary", case, *[round(statistics.median(series[k]),5) for k in keys])
 
