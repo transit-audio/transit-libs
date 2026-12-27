@@ -34,10 +34,9 @@ def main(tmp):
         parts = dict(baseline=[], control=[], just16=[16], just32=[32], together=[16,32])
         fragment = "".join(Path(f"tools/narrow{w}.rs").read_text() for w in parts[key])
         if parts[key]:
-            pos = before.index("        let width = usize::from(self.layout.sample_bytes);",before.index("let remaining = match"))
             method = Path("tools/method.rs").read_text().replace("            // Insert narrow16.rs, narrow32.rs or both here.\n", fragment)
             fragment = Path("tools/dispatch.rs").read_text()
-            before = before[:pos] + Path("tools/remainder.rs").read_text() + method + "}\n"
+            before = before.rstrip().removesuffix("}") + method + "}\n"
         path.write_text(before.replace(anchor,fragment+anchor,1),newline="\n")
         assert path.read_text().count("self.integer_block(") == int(bool(parts[key]))
         run("rustfmt","--edition","2024","--config-path","rustfmt.toml",path)
