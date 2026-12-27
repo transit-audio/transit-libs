@@ -1336,3 +1336,6 @@ mod tags27 {
         }
     }
 }
+
+#[path = "oracle/integer_reads.rs"]
+mod integer_reads;

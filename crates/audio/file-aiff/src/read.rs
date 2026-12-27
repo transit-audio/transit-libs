@@ -227,8 +227,43 @@ impl<'a> Reader<'a> {
                     *slot = Sample::Float32(u32::from_be_bytes(word));
                 }
             })?,
+            (Encoding::SignedBig, 16) => self.contiguous(bytes, out, channels, |src, dst| {
+                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
+                    *slot = Sample::Signed(i32::from(i16::from_be_bytes(word)));
+                }
+            })?,
+            (Encoding::SignedLittle, 16) => self.contiguous(bytes, out, channels, |src, dst| {
+                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
+                    *slot = Sample::Signed(i32::from(i16::from_le_bytes(word)));
+                }
+            })?,
+            (Encoding::SignedBig, 32) => self.contiguous(bytes, out, channels, |src, dst| {
+                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *slot = Sample::Signed(i32::from_be_bytes(word));
+                }
+            })?,
+            (Encoding::SignedLittle, 32) => self.contiguous(bytes, out, channels, |src, dst| {
+                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *slot = Sample::Signed(i32::from_le_bytes(word));
+                }
+            })?,
             _ => out,
         };
+        if !remaining.is_empty() {
+            self.remainder(bytes, remaining, channels)?;
+        }
+        let p = self.progress();
+        if eof
+            && self.consumed == bytes.len()
+            && let Some(missing) = p.need
+        {
+            return Err(ReadError::Input(Error::Truncated(missing)));
+        }
+        Ok(p)
+    }
+
+    #[inline(never)]
+    fn remainder(&mut self, bytes: &[u8], remaining: &mut [Sample], channels: usize) -> core::result::Result<(), ReadError> {
         let width = usize::from(self.layout.sample_bytes);
         let shift = 8 * self.layout.sample_bytes - self.layout.precision;
         let little = self.layout.encoding == Encoding::SignedLittle;
@@ -269,13 +304,6 @@ impl<'a> Reader<'a> {
             self.frame += 1;
             self.produced += 1;
         }
-        let p = self.progress();
-        if eof
-            && self.consumed == bytes.len()
-            && let Some(missing) = p.need
-        {
-            return Err(ReadError::Input(Error::Truncated(missing)));
-        }
-        Ok(p)
+        Ok(())
     }
 }
