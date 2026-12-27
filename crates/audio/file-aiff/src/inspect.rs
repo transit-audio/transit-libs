@@ -331,6 +331,8 @@ impl<'a> Inspector<'a> {
         };
         let (encoding, valid) = match code.as_ref() {
             None | Some(b"NONE" | b"twos") => (Encoding::SignedBig, (1..=32).contains(&bits)),
+            Some(b"in24") => (Encoding::SignedBig, bits == 24),
+            Some(b"in32") => (Encoding::SignedBig, bits == 32),
             Some(b"sowt") => (Encoding::SignedLittle, (1..=32).contains(&bits)),
             Some(b"fl32" | b"FL32") => (Encoding::Float32, bits == 32),
             Some(b"fl64" | b"FL64") => (Encoding::Float64, bits == 64),

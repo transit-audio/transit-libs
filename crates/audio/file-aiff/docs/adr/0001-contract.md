@@ -101,3 +101,5 @@ This reader stops at three. Keep surplus storage distinct from audio.
 These results cover only the listed files and tool versions.
 
 [0003](0003-block-accounting.md) amends writer validation and retry charges.
+
+[0004](0004-integer-tags.md) extends the original import profile for two integer identifiers. The results above describe the earlier revision.

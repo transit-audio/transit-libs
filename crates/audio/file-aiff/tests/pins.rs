@@ -1176,3 +1176,163 @@ mod bounds26 {
         assert_eq!(tight.into_inner().bytes, clean.bytes);
     }
 }
+
+mod tags27 {
+    use super::*;
+
+    const GUARD: Sample = Sample::Float64(0x1234);
+    const START: usize = 76;
+
+    fn tagged(code: o::Tag, bits: u16, payload: &[u8], block: u32) -> Vec<u8> {
+        let mut body = vec![0; 4];
+        body.extend(block.to_be_bytes());
+        body.extend(payload);
+        o::form(
+            *b"AIFC",
+            &[
+                o::chunk(*b"FVER", &o::VERSION.to_be_bytes()),
+                // A contradictory Pascal description must not select the encoding.
+                o::common(3, 3, bits, Some(code), b"fl32"),
+                o::chunk(*b"SSND", &body),
+                o::chunk(*b"ANNO", b"surplus bytes"),
+            ],
+        )
+    }
+
+    fn check_delivery(layout: &Layout, file: &[u8], expected: &[Sample; 9], stride: usize) {
+        let bytes = 3 * stride;
+        let end = START + bytes;
+        for padding in [Padding::Warn, Padding::Reject] {
+            for cut in 0..=bytes {
+                let mut scratch = [0; 12];
+                let mut r = Reader::new(layout, padding, limits(), &mut scratch).unwrap();
+                let mut out = [GUARD; 18];
+                let done = cut / stride;
+                if cut != 0 {
+                    let p = r.read(START as u64, &file[START..START + cut], false, &mut out).unwrap();
+                    assert_eq!((p.consumed, p.produced, p.next_frame as usize), (cut, done, done));
+                    assert!(p.warning.is_none());
+                    assert_eq!(&out[..3 * done], &expected[..3 * done]);
+                    assert!(out[3 * done..].iter().all(|&word| word == GUARD));
+                    if cut < bytes {
+                        let n = p.need.unwrap();
+                        assert_eq!((n.offset, n.bytes), ((START + cut) as u64, (stride - cut % stride) as u64));
+                    }
+                }
+                let at = START + cut;
+                let p = r.read(at as u64, &file[at..], true, &mut out[3 * done..]).unwrap();
+                assert_eq!((p.consumed, p.produced, p.next_frame), (bytes - cut, 3 - done, 3));
+                assert!(p.need.is_none() && p.warning.is_none());
+                assert_eq!(&out[..9], expected);
+                assert_eq!(out[9..], [GUARD; 9]);
+                assert_eq!(r.usage().inspected, bytes as u64);
+                for index in [2, 0, 1, 2] {
+                    let offset = START + index * stride;
+                    assert_eq!(r.seek(index as u32).unwrap().next_frame as usize, index);
+                    let mut frame = [GUARD; 3];
+                    let step = r.read(offset as u64, &file[offset..end], false, &mut frame).unwrap();
+                    assert_eq!((step.consumed, step.produced, step.next_frame as usize), (stride, 1, index + 1));
+                    assert!(step.warning.is_none());
+                    assert_eq!(frame, expected[3 * index..3 * index + 3]);
+                }
+                assert!(r.seek(4).is_err());
+                assert_eq!(r.progress().next_frame, 3);
+            }
+        }
+    }
+
+    #[test]
+    fn exact_big_endian_extension_words() {
+        let cases = [
+            (
+                *b"in24",
+                24,
+                0,
+                o::hex("800000 7fffff ffffff 000000 123456 edcba9 0080fe ff7f01 42a5c3"),
+                [-8388608, 8388607, -1, 0, 0x123456, -0x123457, 0x80fe, -0x80ff, 0x42a5c3],
+            ),
+            (
+                *b"in32",
+                32,
+                8,
+                o::hex(
+                    "80000000 7fffffff ffffffff 00000000 12345678 edcba987
+                        0180fe02 fe7f01fd 42a5c37e deadbeef",
+                ),
+                [i32::MIN, i32::MAX, -1, 0, 0x12345678, -0x12345679, 0x0180fe02, -0x0180fe03, 0x42a5c37e],
+            ),
+        ];
+        for (code, bits, block, payload, words) in cases {
+            let file = tagged(code, bits, &payload, block);
+            let stride = 3 * usize::from(bits / 8);
+            let end = (START + 3 * stride) as u64;
+            let inspector = inspect(&file).unwrap();
+            let l = inspector.layout().unwrap();
+            assert_eq!(l.container, Container::Aifc);
+            assert_eq!(l.version, Some(o::VERSION));
+            assert_eq!(l.code, Some(code));
+            assert_eq!(l.encoding, Encoding::SignedBig);
+            assert_eq!(u16::from(l.precision), bits);
+            assert_eq!(u16::from(l.sample_bytes), bits / 8);
+            assert_eq!((l.channels, l.frames, l.stride as usize), (3, 3, stride));
+            assert_eq!(l.indices(), 0..3);
+            assert_eq!(l.form_end, file.len() as u64);
+            let sound = l.sound.as_ref().unwrap();
+            assert_eq!(sound.audio, START as u64..end);
+            assert_eq!(sound.block_size, block);
+            if bits == 24 {
+                assert_eq!(sound.pad, end..end + 1);
+                assert_eq!(&file[end as usize..end as usize + 5], b"\0ANNO");
+            } else {
+                assert_eq!(sound.slack, end..end + 4);
+                assert_eq!(&file[end as usize..end as usize + 4], &0xdeadbeef_u32.to_be_bytes());
+            }
+            check_delivery(l, &file, &words.map(Sample::Signed), stride);
+        }
+    }
+
+    #[test]
+    fn extension_width_is_mandatory() {
+        for (tag, width) in [(*b"in24", 24), (*b"in32", 32)] {
+            for bits in (0..=33).chain([64, u16::MAX]) {
+                if bits == width {
+                    continue;
+                }
+                let file = o::file(1, 0, bits, Some(tag), &[]);
+                assert!(matches!(inspect(&file), Err(Error::Malformed { field: Field::Precision, offset: 38 })), "tag={tag:?} bits={bits}");
+            }
+        }
+    }
+
+    #[test]
+    fn exact_identifiers_only() {
+        for (bits, tags) in [
+            (24, [*b"IN24", *b"In24", *b"iN24", *b"42ni", *b"42n1", *b"24in", *b"in42", *b"in16"]),
+            (32, [*b"IN32", *b"In32", *b"iN32", *b"23ni", *b"23n1", *b"32in", *b"in23", *b"in64"]),
+        ] {
+            for tag in tags {
+                let file = o::file(1, 0, bits, Some(tag), &[]);
+                assert!(matches!(inspect(&file),Err(Error::UnsupportedEncoding(got)) if got==tag), "tag={tag:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn existing_nonbyte_padding_policy_stays_strict() {
+        for code in [*b"NONE", *b"twos"] {
+            let file = o::file(1, 2, 12, Some(code), &o::hex("fff0 fff7"));
+            let inspector = inspect(&file).unwrap();
+            let l = inspector.layout().unwrap();
+            let mut scratch = [0; 2];
+            let mut out = [GUARD; 2];
+            let mut r = Reader::new(l, Padding::Reject, limits(), &mut scratch).unwrap();
+            assert!(matches!(r.read(72, &file[72..], true, &mut out), Err(ReadError::Noncanonical(Location { frame: 1, channel: 0 }))));
+            assert_eq!(r.progress().next_frame, 1);
+            assert_eq!(out, [Sample::Signed(-1), GUARD]);
+            let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+            let p = r.read(72, &file[72..], true, &mut out).unwrap();
+            assert!(matches!(p.warning, Some(Location { frame: 1, channel: 0 })));
+            assert_eq!(out, [Sample::Signed(-1); 2]);
+        }
+    }
+}

@@ -7,6 +7,11 @@ uses safe Rust with no allocator or dependencies.
 **Under qualification.** See the [interchange results](docs/adr/0001-contract.md#interchange-results)
 for the encodings tested with an independent producer and reader.
 
+On input, AIFF-C [`in24` and `in32`](docs/adr/0004-integer-tags.md) carry
+signed big-endian PCM. The declared width must match the identifier.
+For example, `in24` with a 16-bit declaration is malformed. The reader
+keeps the identifier and returns signed codes. Export formats are unchanged.
+
 ## Export one stereo frame
 
 This example writes signed 24-bit codes at 48 kHz. The two samples take six
