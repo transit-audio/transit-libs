@@ -38,7 +38,8 @@ def main(tmp):
             method = Path("tools/method.rs").read_text().replace("            // Insert narrow16.rs, narrow32.rs or both here.\n", fragment)
             fragment = Path("tools/dispatch.rs").read_text()
             before = before[:pos] + Path("tools/remainder.rs").read_text() + method + "}\n"
-        path.write_text(before.replace(anchor,fragment+anchor),newline="\n")
+        path.write_text(before.replace(anchor,fragment+anchor,1),newline="\n")
+        assert path.read_text().count("self.integer_block(") == int(bool(parts[key]))
         run("rustfmt","--edition","2024","--config-path","rustfmt.toml",path)
         print(key,hashlib.sha256(path.read_text().encode()).hexdigest(),flush=True)
         lib = root / "libaiff.rlib"
