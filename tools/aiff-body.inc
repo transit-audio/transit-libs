@@ -48,8 +48,12 @@ pub fn main() {
         ("pcm20", 20, None),
     ] {
         for ch in [1usize, 2] {
-            for block in [1usize, 64] {
-                let frames = if block == 1 { 8192 } else { 65536 };
+            for block in [4096usize, 1, 64] {
+                let frames = match block {
+                    1 => 8192,
+                    64 => 65536,
+                    _ => 262144,
+                };
                 let width = (bits as usize).div_ceil(8);
                 let mut data: Vec<u8> = (0..frames * ch * width).map(|i| (i * 37 + 11) as u8).collect();
                 if bits % 8 != 0 {

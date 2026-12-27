@@ -35,7 +35,9 @@ def main(tmp):
         fragment = "".join(Path(f"tools/narrow{w}.rs").read_text() for w in parts[key])
         if parts[key]:
             pos = before.index("        let width = usize::from(self.layout.sample_bytes);",before.index("let remaining = match"))
-            before = before[:pos] + Path("tools/remainder.rs").read_text() + "}\n"
+            method = Path("tools/method.rs").read_text().replace("            // Insert narrow16.rs, narrow32.rs or both here.\n", fragment)
+            fragment = Path("tools/dispatch.rs").read_text()
+            before = before[:pos] + Path("tools/remainder.rs").read_text() + method + "}\n"
         path.write_text(before.replace(anchor,fragment+anchor),newline="\n")
         run("rustfmt","--edition","2024","--config-path","rustfmt.toml",path)
         print(key,hashlib.sha256(path.read_text().encode()).hexdigest(),flush=True)
@@ -56,10 +58,13 @@ def main(tmp):
         shared.extend(["--extern", f"{key}={linked}"])
     combined = tmp / ("shared.exe" if os.name == "nt" else "shared")
     run(*RUST, "tools/aiff-combined.rs", *shared, "-o", combined)
+    if sys.platform == "linux":
+        os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+        print("affinity", os.sched_getaffinity(0), run("lscpu"))
     rows = {}
     for i in range(5):
         print("round", i, "load averages", getattr(os, "getloadavg", lambda: None)(),
-              "logical CPUs", os.cpu_count(), "unpinned", flush=True)
+              "logical CPUs", os.cpu_count(), "fixed" if sys.platform == "linux" else "unpinned", flush=True)
         for key in keys[i % 5:] + keys[:i % 5]:
             exe = tmp / key / ("probe.exe" if os.name == "nt" else "probe")
             output = run(exe)
@@ -68,7 +73,7 @@ def main(tmp):
             for case, low, q1, med, q3 in csv.reader(output.splitlines()):
                 print("raw", i, key, case, low, q1, med, q3)
                 rows.setdefault(case, {}).setdefault(key, []).append(float(med))
-    if len(rows) != 96:
+    if len(rows) != 144:
         raise RuntimeError("incomplete workload")
     print("ns/sample, median of five 15-pass medians. Raw columns minimum Q1 median Q3")
     print("case baseline control just16 just32 together")
