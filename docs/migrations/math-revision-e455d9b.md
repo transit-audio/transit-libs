@@ -46,7 +46,12 @@ the butterfly at js and their differences feed the one at (j+h)s.
 No other lane reads or writes these four locations during the pair.
 These are the original indices even for oversized tables. An odd stage
 count starts with the length-two pass. Bit reversal, butterfly expressions,
-real packing and inverse scaling are unchanged. See the
+real packing and inverse scaling are unchanged. The new `#[inline(always)]`
+on the private butterfly requests inlining. It changes neither the
+expression tree nor the permitted floating-point operations. The 98
+transform pins use the largest table. The separate reuse test checks
+twiddle components across sizes without pinning every transform with
+each possible table size. See the
 [dependency derivation](../../crates/math/fft/docs/adr/0003-paired-stages.md).
 
 **Window.** The full 60-term denominator and runtime recurrence agree at
@@ -84,3 +89,10 @@ scalar hashes, both sin_cos widths, constant bits, transform pins and
 table fingerprint on all three native platforms before changing a pin.
 Library tests cannot attest to downstream feature unification, compiler
 flags, adapter behavior or consumer results. Reopen on any unexpected bit.
+
+## Windows replay
+
+Release tests for portable math, FFT, peak and resample ran together
+with default features and the locked graph on x86_64-pc-windows-msvc.
+Rust 1.90.0, 1.99.1 and 1.101.0 each passed 46 tests at `9e5dd1c2`
+and 49 at `e455d9b`. Consumer adapters still require their own replay.
