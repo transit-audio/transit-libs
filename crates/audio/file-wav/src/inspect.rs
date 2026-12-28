@@ -862,7 +862,7 @@ impl<'a> Inspector<'a> {
         if let Some(form) = self.report.form
             && end > form.end
         {
-            self.issue(Reason::ChildOverrun, at, number(end), number(form.end))?;
+            self.issue(Reason::ChildOverrun, size.at, number(end), number(form.end))?;
             if inline_data {
                 self.issue(Reason::DataMarker, at, number(raw), number(ESC))?;
             }
@@ -871,7 +871,7 @@ impl<'a> Inspector<'a> {
         let n = size.bytes;
         if id == DS && self.extended() && i == 0 {
             if n < 28 {
-                self.issue(Reason::ShortDs64, at, number(n), number(28u64))?;
+                self.issue(Reason::ShortDs64, size.at, number(n), number(28u64))?;
                 if self.report.form.is_none() && n < 8 {
                     return Err(Stop::Unresolved);
                 }
@@ -880,15 +880,15 @@ impl<'a> Inspector<'a> {
         } else if id == FMT {
             self.records[i].format = Some(Format::EMPTY);
             if n < 16 {
-                self.issue(Reason::ShortFormat, at, number(n), number(16u64))?;
+                self.issue(Reason::ShortFormat, size.at, number(n), number(16u64))?;
             }
             if n == 17 {
-                self.issue(Reason::PartialExtension, at, number(n), number(18u64))?;
+                self.issue(Reason::PartialExtension, size.at, number(n), number(18u64))?;
             }
             self.next_if(Part::Tag)?;
         } else if id == FACT {
             if n < 4 {
-                self.issue(Reason::ShortFact, at, number(n), number(4u64))?;
+                self.issue(Reason::ShortFact, size.at, number(n), number(4u64))?;
             }
             self.next_if(Part::Fact)?;
         } else if id == DATA {
@@ -1123,7 +1123,7 @@ impl<'a> Inspector<'a> {
         match self.part {
             Part::Tag => {
                 if n == 65534 && length < 40 {
-                    let size_at = self.records[i].inline.ok_or(Stop::Unresolved)?.at;
+                    let size_at = self.records[i].size.ok_or(Stop::Unresolved)?.at;
                     self.issue(Reason::ShortExtensible, size_at, number(length), number(40u64))?;
                 }
                 if !matches!(n, 1 | 3 | 65534) {
@@ -1318,7 +1318,7 @@ impl<'a> Inspector<'a> {
             if frames.remainder != 0 {
                 let i = self.first_data.ok_or(Stop::Unresolved)?;
                 let d = self.records[i];
-                let at = d.inline.ok_or(Stop::Unresolved)?.at;
+                let at = d.size.ok_or(Stop::Unresolved)?.at;
                 self.emit(Reason::IncompleteFrame, at, number(frames.remainder), number(0u64), Some((DATA, d.occurrence)))?;
             }
             self.frame_checked = true;

@@ -1,6 +1,8 @@
 //! Reservation accounting shared by inspection and frame access.
 
 /// Dimensions in reservation precedence order.
+/// Numeric discriminants and integer casts are implementation details.
+/// Use named variants when configuring limits or querying usage.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
 #[non_exhaustive]

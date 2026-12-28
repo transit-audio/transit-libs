@@ -22,6 +22,7 @@ Support modules live under `tests/oracle/`. The integration-test root runs all c
 | q_binding.rs | Binding to transit_audio_file_wav and scoped caller storage |
 | tests/pins.rs (authored as q_tests.rs) | Integration-test root, inspection and independent oracle tests |
 | q_access.rs | Selection, delivery, staging, resource and cursor tests |
+| q_sources.rs | Selected length declarations, known-end trailer order and late format proofs |
 | q_order.rs | Ordered findings, simultaneous proofs, storage capacities and budget stops |
 | docs/qualification.md (authored as provenance.md) | Derivation and qualification record |
 
@@ -48,6 +49,13 @@ reader passed all 60 cases with `cargo test -p transit-audio-file-wav
 --locked --test pins`. This includes a dedicated form size below four
 bytes. Its final byte proves both a child overrun and a short form.
 The earlier child size field determines the first retained finding.
+
+The coordinator ran 14 additional source-location cases with the
+same Windows compiler against `15fd879`. Five failed and nine passed.
+For example, an incomplete frame pointed to the escape at byte 93
+instead of the selected length at byte 45. The corrected reader passed
+all 74 cases in debug. The added cases also exercise a table-provided
+length, trailers with known storage end and data before format.
 
 ## Fixture derivation
 

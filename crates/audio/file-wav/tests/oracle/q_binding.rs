@@ -238,12 +238,8 @@ fn scope(s: &wav::Scope) -> &'static str {
         Payload,
         Pad,
         Extended,
-        Format,
-        Fact,
-        ListType,
-        FinalChecks,
-        SourceEnd,
-        Finished,
+        Format, Fact, ListType, FinalChecks, SourceEnd, Finished,
+        ; "unrecognized public inspection scope"
     )
 }
 
@@ -268,6 +264,7 @@ fn family(f: &wav::Family) -> Id {
         wav::Family::Rf64 => *b"RF64",
         wav::Family::Bw64 => *b"BW64",
         wav::Family::Other(id) => *id,
+        _ => panic!("unrecognized public family variant"),
     }
 }
 
@@ -276,6 +273,7 @@ fn size(s: &wav::Size) -> (u64, Origin) {
         wav::SizeSource::Inline => Origin::Inline(s.at),
         wav::SizeSource::Form64 | wav::SizeSource::Data64 => Origin::Dedicated(s.at),
         wav::SizeSource::Table(index) => Origin::Table { index: *index, offset: s.at },
+        _ => panic!("unrecognized public size source"),
     };
     (s.bytes, origin)
 }
@@ -285,6 +283,7 @@ pub fn observed_layout(l: &wav::Layout) -> ObservedLayout {
         wav::Representation::UnsignedPcm => Representation::UnsignedPcm,
         wav::Representation::SignedPcm => Representation::SignedPcm,
         wav::Representation::Float => Representation::Float,
+        _ => panic!("unrecognized public sample representation"),
     };
     ObservedLayout {
         representation,

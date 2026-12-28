@@ -20,6 +20,17 @@ initializers available. Make the backing arrays and dimension count
 private. Use named dimensions with `Limits::UNLIMITED.with(...)`,
 `Usage::ZERO` and the existing getters.
 
+Extend the same rule to the evidence enums Scope, SizeSource, Family
+and Representation. Treat an unfamiliar format as unsupported. Keep
+the submission and delivery protocols closed so callers must handle
+a change to the state machine explicitly.
+
+Dimension discriminants and their numeric casts are implementation
+details. Consumers name each policy limit. There is no demonstrated
+need for a public counter iterator yet. Keep the required constructor
+arguments explicit so any additional mandatory input needs a caller
+review.
+
 The reader still decides eligibility. A caller encountering an unknown
 failure must retain the refusal. An unknown diagnostic cannot establish
 that a range is safe to read. This decision preserves proof order,

@@ -40,6 +40,7 @@ pub struct Field<T> {
 
 /// Recognized outer family or the literal unsupported bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Family {
     Riff,
     Rf64,
@@ -49,6 +50,7 @@ pub enum Family {
 
 /// Origin of a resolved byte length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum SizeSource {
     Inline,
     Form64,
@@ -67,6 +69,7 @@ pub struct Size {
 
 /// Encoded representation. No decoding or routing is performed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Representation {
     UnsignedPcm,
     SignedPcm,
@@ -346,6 +349,7 @@ impl Finding {
 
 /// Unchecked scope at the next cut point.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Scope {
     Family,
     OuterSize,

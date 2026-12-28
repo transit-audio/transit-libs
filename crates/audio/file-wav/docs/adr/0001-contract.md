@@ -12,6 +12,12 @@ the gap between them. Use half-open absolute byte ranges. Check arithmetic
 before converting offsets into indices relative to the current window.
 An odd absolute base is legal. Chunk padding follows payload length.
 
+Identify the numeric field that supplied a bad size. An all-ones
+marker can select a dedicated size or a table entry. A length violation
+then points to that declaration and retains the affected child occurrence.
+A marker violation points to the marker itself. Missing storage points
+to the missing bytes. Preserve the inline and resolved evidence together.
+
 Retain the earliest findings that fit. A single proof event can establish
 several findings. Report those in ascending order of the original
 offending field offset, then profile condition order for equal offsets.
