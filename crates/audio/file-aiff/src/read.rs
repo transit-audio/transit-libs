@@ -40,6 +40,67 @@ pub enum ReadError {
     Noncanonical(Location),
 }
 
+// Only the reader admits frames and updates the cursor. Both destinations
+// receive complete, validated data and have no access to the reader.
+trait Destination {
+    const PLANAR: bool;
+
+    fn put(&mut self, frame: usize, channel: usize, sample: Sample);
+
+    fn block<const N: usize>(&mut self, first: usize, frames: usize, src: &[u8], decode: impl Fn([u8; N]) -> Sample);
+}
+
+struct Raw<'a> {
+    slots: &'a mut [Sample],
+    channels: usize,
+}
+
+impl Destination for Raw<'_> {
+    const PLANAR: bool = false;
+
+    fn put(&mut self, frame: usize, channel: usize, sample: Sample) {
+        self.slots[frame * self.channels + channel] = sample;
+    }
+
+    fn block<const N: usize>(&mut self, first: usize, frames: usize, src: &[u8], decode: impl Fn([u8; N]) -> Sample) {
+        let dst = &mut self.slots[first * self.channels..(first + frames) * self.channels];
+        for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<N>().0) {
+            *slot = decode(word);
+        }
+    }
+}
+
+struct Planar<'a, 'b> {
+    planes: &'a mut [&'b mut [f32]],
+    scale: f32,
+}
+
+fn normalized(sample: Sample, scale: f32) -> f32 {
+    let Sample::Signed(code) = sample else { unreachable!() };
+    // Integer conversion rounds once to nearest with ties to even. Scaling
+    // by an exact power of two keeps every nonzero result normal.
+    code as f32 * scale
+}
+
+impl Destination for Planar<'_, '_> {
+    const PLANAR: bool = true;
+
+    fn put(&mut self, frame: usize, channel: usize, sample: Sample) {
+        self.planes[channel][frame] = normalized(sample, self.scale);
+    }
+
+    fn block<const N: usize>(&mut self, first: usize, frames: usize, src: &[u8], decode: impl Fn([u8; N]) -> Sample) {
+        let words = src.as_chunks::<N>().0;
+        let channels = self.planes.len();
+        for (c, plane) in self.planes.iter_mut().enumerate() {
+            let dst = &mut plane[first..first + frames];
+            for (slot, &word) in dst.iter_mut().zip(words[c..].iter().step_by(channels)) {
+                *slot = normalized(decode(word), self.scale);
+            }
+        }
+    }
+}
+
 /// Incremental decoder. Caller supplies at least one frame of byte scratch.
 /// Use [Reader::progress] also after failure to recover the completed prefix.
 /// Work charges one step per window or seek plus one unit per input byte.
@@ -142,60 +203,83 @@ impl<'a> Reader<'a> {
         Ok(self.progress())
     }
 
-    // Called only for padding-free formats. Complete a staged frame first,
-    // then decode a whole contiguous prefix with the same specialized loop.
-    // Return the untouched destination suffix to the incremental decoder.
-    fn contiguous<'b>(
-        &mut self,
-        bytes: &[u8],
-        mut out: &'b mut [Sample],
-        channels: usize,
-        decode: impl Fn(&[u8], &mut [Sample]),
-    ) -> core::result::Result<&'b mut [Sample], ReadError> {
-        let stride = self.scratch.len();
-        if self.fill != 0 {
-            let missing = stride - self.fill;
-            if bytes.len() < missing {
-                return Ok(out);
-            }
-            self.meter.examine(missing as u64).map_err(ReadError::Input)?;
-            self.scratch[self.fill..].copy_from_slice(&bytes[..missing]);
-            let (first, tail) = out.split_at_mut(channels);
-            decode(self.scratch, first);
-            self.fill = 0;
-            self.frame += 1;
-            self.produced = 1;
-            self.consumed = missing;
-            out = tail;
-        }
-        let bytes = &bytes[self.consumed..];
-        let frames = (bytes.len() / stride).min(out.len() / channels).min(usize::try_from(self.layout.frames - self.frame).unwrap_or(usize::MAX));
-        if frames == 0 {
-            return Ok(out);
-        }
-        let n = frames * stride;
-        // Probe on a copy. If the budget runs out, the incremental decoder
-        // must still deliver each affordable frame before reporting failure.
-        let mut meter = self.meter;
-        if meter.examine(n as u64).is_err() {
-            return Ok(out);
-        }
-        let src = &bytes[..n];
-        let (dst, tail) = out.split_at_mut(frames * channels);
-        decode(src, dst);
-        // Preserve the final scratch contents observable after dropping Reader.
-        self.scratch.copy_from_slice(&src[n - stride..]);
-        self.meter = meter;
-        self.frame += frames as u32;
-        self.produced += frames;
-        self.consumed += n;
-        Ok(tail)
-    }
-
     /// Destination must hold a positive whole number of frames, measured in
     /// samples. Feed the requested range. EOF refers to the end of this window.
     /// A full destination leaves remaining input unconsumed.
     pub fn read(&mut self, offset: u64, bytes: &[u8], eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
+        let channels = usize::from(self.layout.channels);
+        self.window(offset, bytes, eof, out.len(), Raw { slots: out, channels })
+    }
+
+    /// Research only. Read signed PCM into equal-length channel planes in file
+    /// order. Unsupported layouts and invalid plane shapes return None without
+    /// changing the reader. Otherwise progress and failures follow [Self::read].
+    pub fn read_signed_planar(
+        &mut self,
+        offset: u64,
+        bytes: &[u8],
+        eof: bool,
+        out: &mut [&mut [f32]],
+    ) -> Option<core::result::Result<Progress, ReadError>> {
+        let channels = usize::from(self.layout.channels);
+        if !matches!(self.layout.encoding, Encoding::SignedBig | Encoding::SignedLittle) || out.len() != channels {
+            return None;
+        }
+        let capacity = out[0].len();
+        let slots = capacity.checked_mul(channels)?;
+        if out.iter().any(|plane| plane.len() != capacity) {
+            return None;
+        }
+        let scale = f32::from_bits((128 - u32::from(self.layout.precision)) << 23);
+        Some(self.window(offset, bytes, eof, slots, Planar { planes: out, scale }))
+    }
+
+    fn commit(&mut self, frames: usize) {
+        self.fill = 0;
+        self.frame += frames as u32;
+        self.produced += frames;
+    }
+
+    // Only padding-free formats enter this path. On a failed probe, leave
+    // state untouched so frame-by-frame charges recover the exact prefix.
+    fn contiguous<D: Destination>(&mut self, bytes: &[u8], capacity: usize, out: &mut D) {
+        let stride = self.scratch.len();
+        let bytes = &bytes[self.consumed..];
+        let frames = (bytes.len() / stride).min(capacity - self.produced).min(usize::try_from(self.layout.frames - self.frame).unwrap_or(usize::MAX));
+        if frames == 0 {
+            return;
+        }
+        let n = frames * stride;
+        let mut meter = self.meter;
+        if meter.examine(n as u64).is_err() {
+            return;
+        }
+        let src = &bytes[..n];
+        let first = self.produced;
+        match (self.layout.encoding, self.layout.precision) {
+            (Encoding::SignedBig, 24) => out.block::<3>(first, frames, src, |[a, b, c]| Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8)),
+            (Encoding::Float32, 32) => out.block::<4>(first, frames, src, |word| Sample::Float32(u32::from_be_bytes(word))),
+            (Encoding::SignedLittle, 24) => out.block::<3>(first, frames, src, |[a, b, c]| Sample::Signed(i32::from_le_bytes([0, a, b, c]) >> 8)),
+            (Encoding::SignedBig, 16) => out.block::<2>(first, frames, src, |word| Sample::Signed(i32::from(i16::from_be_bytes(word)))),
+            (Encoding::SignedLittle, 16) => out.block::<2>(first, frames, src, |word| Sample::Signed(i32::from(i16::from_le_bytes(word)))),
+            (Encoding::SignedBig, 32) => out.block::<4>(first, frames, src, |word| Sample::Signed(i32::from_be_bytes(word))),
+            (Encoding::SignedLittle, 32) => out.block::<4>(first, frames, src, |word| Sample::Signed(i32::from_le_bytes(word))),
+            _ => unreachable!(),
+        }
+        self.scratch.copy_from_slice(&src[n - stride..]);
+        self.meter = meter;
+        self.consumed += n;
+        self.commit(frames);
+    }
+
+    fn window<D: Destination>(
+        &mut self,
+        offset: u64,
+        bytes: &[u8],
+        eof: bool,
+        slots: usize,
+        mut out: D,
+    ) -> core::result::Result<Progress, ReadError> {
         self.consumed = 0;
         self.produced = 0;
         self.meter.window(bytes.len() as u64).map_err(ReadError::Input)?;
@@ -210,32 +294,31 @@ impl<'a> Reader<'a> {
         }
         add(offset, bytes.len() as u64).map_err(ReadError::Input)?;
         let channels = usize::from(self.layout.channels);
-        if out.len() < channels {
+        if slots < channels {
             return Err(ReadError::Input(Error::Capacity { required: channels as u64 }));
         }
-        if !out.len().is_multiple_of(channels) {
+        if !slots.is_multiple_of(channels) {
             return Err(ReadError::Input(Error::Shape));
         }
-        let remaining = match (self.layout.encoding, self.layout.precision) {
-            (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
-                for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
-                    *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
-                }
-            })?,
-            (Encoding::Float32, 32) => self.contiguous(bytes, out, channels, |src, dst| {
-                for (slot, &word) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
-                    *slot = Sample::Float32(u32::from_be_bytes(word));
-                }
-            })?,
-            _ => out,
-        };
+        let capacity = slots / channels;
         let width = usize::from(self.layout.sample_bytes);
         let shift = 8 * self.layout.sample_bytes - self.layout.precision;
         let little = self.layout.encoding == Encoding::SignedLittle;
         let low = if little { 0 } else { width - 1 };
-        for dest in remaining.chunks_exact_mut(channels) {
-            if self.frame == self.layout.frames {
-                break;
+        let mut bulk = if D::PLANAR {
+            matches!(self.layout.precision, 16 | 24 | 32)
+        } else {
+            matches!((self.layout.encoding, self.layout.precision), (Encoding::SignedBig, 24) | (Encoding::Float32, 32))
+        };
+        while self.produced < capacity && self.frame < self.layout.frames {
+            // A leading partial frame finishes through the common staging
+            // path before the single bulk attempt for this window.
+            if bulk && self.fill == 0 {
+                bulk = false;
+                self.contiguous(bytes, capacity, &mut out);
+                if self.produced == capacity || self.frame == self.layout.frames {
+                    break;
+                }
             }
             let n = (bytes.len() - self.consumed).min(self.scratch.len() - self.fill);
             self.meter.examine(n as u64).map_err(ReadError::Input)?;
@@ -255,128 +338,17 @@ impl<'a> Reader<'a> {
                     return Err(ReadError::Noncanonical(loc));
                 }
             }
-            for (slot, src) in dest.iter_mut().zip(self.scratch.chunks_exact(width)) {
-                // Visit the most significant byte first in either file order.
+            for (channel, src) in self.scratch.chunks_exact(width).enumerate() {
                 let push = |word: u64, &byte: &u8| (word << 8) | u64::from(byte);
                 let word = if little { src.iter().rev().fold(0, push) } else { src.iter().fold(0, push) };
-                *slot = match self.layout.encoding {
+                let sample = match self.layout.encoding {
                     Encoding::Float32 => Sample::Float32(word as u32),
                     Encoding::Float64 => Sample::Float64(word),
                     _ => Sample::Signed(((word as i32) << (32 - width * 8)) >> (32 - self.layout.precision)),
                 };
+                out.put(self.produced, channel, sample);
             }
-            self.fill = 0;
-            self.frame += 1;
-            self.produced += 1;
-        }
-        let p = self.progress();
-        if eof
-            && self.consumed == bytes.len()
-            && let Some(missing) = p.need
-        {
-            return Err(ReadError::Input(Error::Truncated(missing)));
-        }
-        Ok(p)
-    }
-    /// Research only. Read signed PCM into equal-length channel planes in file
-    /// order. Unsupported layouts and invalid plane shapes return None without
-    /// changing the reader. Otherwise progress and failures follow [Self::read].
-    pub fn read_signed_planar(
-        &mut self,
-        offset: u64,
-        bytes: &[u8],
-        eof: bool,
-        out: &mut [&mut [f32]],
-    ) -> Option<core::result::Result<Progress, ReadError>> {
-        let channels = usize::from(self.layout.channels);
-        if !matches!(self.layout.encoding, Encoding::SignedBig | Encoding::SignedLittle) || out.len() != channels {
-            return None;
-        }
-        let capacity = out[0].len();
-        capacity.checked_mul(channels)?;
-        if out.iter().any(|plane| plane.len() != capacity) {
-            return None;
-        }
-        Some(self.planar_window(offset, bytes, eof, out, capacity))
-    }
-
-    fn planar_window(
-        &mut self,
-        offset: u64,
-        bytes: &[u8],
-        eof: bool,
-        out: &mut [&mut [f32]],
-        capacity: usize,
-    ) -> core::result::Result<Progress, ReadError> {
-        self.consumed = 0;
-        self.produced = 0;
-        self.meter.window(bytes.len() as u64).map_err(ReadError::Input)?;
-        if let Some(loc) = self.rejected {
-            return Err(ReadError::Noncanonical(loc));
-        }
-        let Some(need) = self.progress().need else {
-            return Ok(self.progress());
-        };
-        if offset != need.offset {
-            return Err(ReadError::Input(Error::WrongOffset { expected: need.offset }));
-        }
-        add(offset, bytes.len() as u64).map_err(ReadError::Input)?;
-        if capacity == 0 {
-            return Err(ReadError::Input(Error::Capacity { required: u64::from(self.layout.channels) }));
-        }
-
-        let width = usize::from(self.layout.sample_bytes);
-        let bits = self.layout.precision;
-        let shift = 8 * self.layout.sample_bytes - bits;
-        let little = self.layout.encoding == Encoding::SignedLittle;
-        let low = if little { 0 } else { width - 1 };
-        // Casting the signed code rounds once to nearest, ties to even.
-        // Scaling by this exact power of two changes only the exponent for
-        // nonzero results. Even the smallest magnitude is at least 2^-31.
-        let scale = f32::from_bits((128 - u32::from(bits)) << 23);
-
-        for j in 0..capacity {
-            if self.frame == self.layout.frames {
-                break;
-            }
-            // Charge in frame order, including the last partial frame. This
-            // also preserves the exact scratch prefix on a failed charge.
-            let n = (bytes.len() - self.consumed).min(self.scratch.len() - self.fill);
-            self.meter.examine(n as u64).map_err(ReadError::Input)?;
-            self.scratch[self.fill..self.fill + n].copy_from_slice(&bytes[self.consumed..self.consumed + n]);
-            self.fill += n;
-            self.consumed += n;
-            if self.fill < self.scratch.len() {
-                break;
-            }
-
-            let words = self.scratch.chunks_exact(width);
-            if shift != 0
-                && let Some(channel) = words.clone().position(|s| s[low] & ((1 << shift) - 1) != 0)
-            {
-                let loc = Location { frame: self.frame, channel: channel as u16 };
-                self.warning.get_or_insert(loc);
-                if self.padding == Padding::Reject {
-                    self.rejected = Some(loc);
-                    return Err(ReadError::Noncanonical(loc));
-                }
-            }
-            for (plane, src) in out.iter_mut().zip(words) {
-                let word = match *src {
-                    [a] => i32::from(a as i8),
-                    [a, b] if little => i32::from(i16::from_le_bytes([a, b])),
-                    [a, b] => i32::from(i16::from_be_bytes([a, b])),
-                    [a, b, c] if little => i32::from_le_bytes([0, a, b, c]) >> 8,
-                    [a, b, c] => i32::from_be_bytes([a, b, c, 0]) >> 8,
-                    [a, b, c, d] if little => i32::from_le_bytes([a, b, c, d]),
-                    [a, b, c, d] => i32::from_be_bytes([a, b, c, d]),
-                    _ => unreachable!(),
-                };
-                plane[j] = (word >> shift) as f32 * scale;
-            }
-            self.fill = 0;
-            self.frame += 1;
-            self.produced += 1;
+            self.commit(1);
         }
         let p = self.progress();
         if eof
