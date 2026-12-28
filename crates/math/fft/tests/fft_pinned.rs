@@ -206,16 +206,16 @@ fn every_transform_matches_its_pinned_output_bits() {
 
 #[test]
 fn smaller_table_reuses_the_same_transform_pins() {
-    // Reuse a 1,024-point table at strides four and two. The pinned inputs
+    // Reuse a 1,024-point table at strides four, two and one. The inputs
     // cover both stage-count parities without generating new reference data.
     let single = table::<f32>(1_024);
     let double = table::<f64>(1_024);
     let mut got = Vec::new();
-    for n in [256, 512] {
+    for n in [256, 512, 1_024] {
         transform_cases("f32", &single, n, &mut got);
         transform_cases("f64", &double, n, &mut got);
     }
-    assert_eq!(got.len(), 16);
+    assert_eq!(got.len(), 24);
     for (name, hash) in got {
         let expected = PINNED.iter().find(|(key, _)| *key == name).expect("missing transform pin").1;
         assert_eq!(hash, expected, "{name} with a 1,024-point table");
