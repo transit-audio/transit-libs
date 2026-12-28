@@ -1336,3 +1336,9 @@ mod tags27 {
         }
     }
 }
+
+#[path = "oracle/planar28.rs"]
+mod planar28;
+
+#[path = "oracle/planar_cost.rs"]
+mod planar_cost;

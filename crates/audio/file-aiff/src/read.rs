@@ -278,4 +278,113 @@ impl<'a> Reader<'a> {
         }
         Ok(p)
     }
+    /// Research only. Read signed PCM into equal-length channel planes in file
+    /// order. Unsupported layouts and invalid plane shapes return None without
+    /// changing the reader. Otherwise progress and failures follow [Self::read].
+    pub fn read_signed_planar(
+        &mut self,
+        offset: u64,
+        bytes: &[u8],
+        eof: bool,
+        out: &mut [&mut [f32]],
+    ) -> Option<core::result::Result<Progress, ReadError>> {
+        let channels = usize::from(self.layout.channels);
+        if !matches!(self.layout.encoding, Encoding::SignedBig | Encoding::SignedLittle) || out.len() != channels {
+            return None;
+        }
+        let capacity = out[0].len();
+        capacity.checked_mul(channels)?;
+        if out.iter().any(|plane| plane.len() != capacity) {
+            return None;
+        }
+        Some(self.planar_window(offset, bytes, eof, out, capacity))
+    }
+
+    fn planar_window(
+        &mut self,
+        offset: u64,
+        bytes: &[u8],
+        eof: bool,
+        out: &mut [&mut [f32]],
+        capacity: usize,
+    ) -> core::result::Result<Progress, ReadError> {
+        self.consumed = 0;
+        self.produced = 0;
+        self.meter.window(bytes.len() as u64).map_err(ReadError::Input)?;
+        if let Some(loc) = self.rejected {
+            return Err(ReadError::Noncanonical(loc));
+        }
+        let Some(need) = self.progress().need else {
+            return Ok(self.progress());
+        };
+        if offset != need.offset {
+            return Err(ReadError::Input(Error::WrongOffset { expected: need.offset }));
+        }
+        add(offset, bytes.len() as u64).map_err(ReadError::Input)?;
+        if capacity == 0 {
+            return Err(ReadError::Input(Error::Capacity { required: u64::from(self.layout.channels) }));
+        }
+
+        let width = usize::from(self.layout.sample_bytes);
+        let bits = self.layout.precision;
+        let shift = 8 * self.layout.sample_bytes - bits;
+        let little = self.layout.encoding == Encoding::SignedLittle;
+        let low = if little { 0 } else { width - 1 };
+        // Casting the signed code rounds once to nearest, ties to even.
+        // Scaling by this exact power of two changes only the exponent for
+        // nonzero results. Even the smallest magnitude is at least 2^-31.
+        let scale = f32::from_bits((128 - u32::from(bits)) << 23);
+
+        for j in 0..capacity {
+            if self.frame == self.layout.frames {
+                break;
+            }
+            // Charge in frame order, including the last partial frame. This
+            // also preserves the exact scratch prefix on a failed charge.
+            let n = (bytes.len() - self.consumed).min(self.scratch.len() - self.fill);
+            self.meter.examine(n as u64).map_err(ReadError::Input)?;
+            self.scratch[self.fill..self.fill + n].copy_from_slice(&bytes[self.consumed..self.consumed + n]);
+            self.fill += n;
+            self.consumed += n;
+            if self.fill < self.scratch.len() {
+                break;
+            }
+
+            let words = self.scratch.chunks_exact(width);
+            if shift != 0
+                && let Some(channel) = words.clone().position(|s| s[low] & ((1 << shift) - 1) != 0)
+            {
+                let loc = Location { frame: self.frame, channel: channel as u16 };
+                self.warning.get_or_insert(loc);
+                if self.padding == Padding::Reject {
+                    self.rejected = Some(loc);
+                    return Err(ReadError::Noncanonical(loc));
+                }
+            }
+            for (plane, src) in out.iter_mut().zip(words) {
+                let word = match *src {
+                    [a] => i32::from(a as i8),
+                    [a, b] if little => i32::from(i16::from_le_bytes([a, b])),
+                    [a, b] => i32::from(i16::from_be_bytes([a, b])),
+                    [a, b, c] if little => i32::from_le_bytes([0, a, b, c]) >> 8,
+                    [a, b, c] => i32::from_be_bytes([a, b, c, 0]) >> 8,
+                    [a, b, c, d] if little => i32::from_le_bytes([a, b, c, d]),
+                    [a, b, c, d] => i32::from_be_bytes([a, b, c, d]),
+                    _ => unreachable!(),
+                };
+                plane[j] = (word >> shift) as f32 * scale;
+            }
+            self.fill = 0;
+            self.frame += 1;
+            self.produced += 1;
+        }
+        let p = self.progress();
+        if eof
+            && self.consumed == bytes.len()
+            && let Some(missing) = p.need
+        {
+            return Err(ReadError::Input(Error::Truncated(missing)));
+        }
+        Ok(p)
+    }
 }
