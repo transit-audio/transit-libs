@@ -82,6 +82,17 @@ fn normalized(sample: Sample, scale: f32) -> f32 {
     code as f32 * scale
 }
 
+fn planar_block<const N: usize>(planes: &mut [&mut [f32]], first: usize, scale: f32, src: &[u8], decode: impl Fn([u8; N]) -> Sample) {
+    let words = src.as_chunks::<N>().0;
+    let channels = planes.len();
+    for (c, plane) in planes.iter_mut().enumerate() {
+        let dst = &mut plane[first..];
+        for (slot, &word) in dst.iter_mut().zip(words[c..].iter().step_by(channels)) {
+            *slot = normalized(decode(word), scale);
+        }
+    }
+}
+
 impl Destination for Planar<'_, '_> {
     const PLANAR: bool = true;
 
@@ -89,15 +100,8 @@ impl Destination for Planar<'_, '_> {
         self.planes[channel][frame] = normalized(sample, self.scale);
     }
 
-    fn block<const N: usize>(&mut self, first: usize, frames: usize, src: &[u8], decode: impl Fn([u8; N]) -> Sample) {
-        let words = src.as_chunks::<N>().0;
-        let channels = self.planes.len();
-        for (c, plane) in self.planes.iter_mut().enumerate() {
-            let dst = &mut plane[first..first + frames];
-            for (slot, &word) in dst.iter_mut().zip(words[c..].iter().step_by(channels)) {
-                *slot = normalized(decode(word), self.scale);
-            }
-        }
+    fn block<const N: usize>(&mut self, first: usize, _frames: usize, src: &[u8], decode: impl Fn([u8; N]) -> Sample) {
+        planar_block(self.planes, first, self.scale, src, decode);
     }
 }
 
