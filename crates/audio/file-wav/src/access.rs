@@ -17,6 +17,7 @@ use crate::*;
 /// before bytes required for the request. `Capacity` describes insufficient
 /// caller-owned storage in bytes, or zero delivery capacity in frames.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum AccessError {
     Stale,
     Unclean,
@@ -142,6 +143,7 @@ impl Selection {
 /// Current original frame and next unread byte.
 /// `pending` counts staged bytes belonging to `frame`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Position {
     pub frame: u64,
     pub required: u64,
@@ -173,6 +175,7 @@ pub enum DeliveryState {
 /// Both contain whole frames exclusively. An empty slice has no samples.
 /// `consumed` excludes any prefix before the required input offset.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Delivery<'s, 'w> {
     pub staged: &'s [u8],
     pub direct: &'w [u8],

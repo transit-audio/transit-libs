@@ -18,6 +18,13 @@
 //!
 //! This library implements a limited structural profile. A finding does not
 //! by itself establish corruption outside that profile.
+//!
+//! Diagnostic enums may gain variants. Downstream exhaustive matches
+//! on those enums must include a fallback arm.
+//! Returned evidence records may gain fields. Downstream destructuring
+//! must allow additional fields with .. where required.
+//! Use the supplied storage initializers for caller-owned record arrays.
+//! Configure limits and inspect charges through their public methods.
 
 mod access;
 mod budget;

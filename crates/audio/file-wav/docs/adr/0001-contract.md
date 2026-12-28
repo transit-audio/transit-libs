@@ -98,3 +98,6 @@ a model that expected two simultaneous uses of one staging stride.
 The reader now retains the empty span. The model independently computes
 the unconsumed suffix when storage still holds the completed frame.
 The test resubmits that suffix and verifies the reconstructed bytes.
+
+[Decision 0002](0002-evidence.md) describes how findings and returned
+evidence may grow before adoption.

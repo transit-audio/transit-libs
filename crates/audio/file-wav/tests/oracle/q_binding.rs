@@ -41,6 +41,7 @@ fn observed_dimension(d: &wav::Dimension) -> Dimension {
         wav::Dimension::Bypassed => Dimension::Bypassed,
         wav::Dimension::Findings => Dimension::Findings,
         wav::Dimension::Work => Dimension::Work,
+        _ => panic!("unrecognized public resource dimension"),
     }
 }
 
@@ -74,6 +75,7 @@ fn arithmetic(a: &wav::Arithmetic) -> ArithmeticKind {
         wav::Arithmetic::Counter => ArithmeticKind::Counter,
         wav::Arithmetic::Host => ArithmeticKind::Host,
         wav::Arithmetic::Field => ArithmeticKind::Field,
+        _ => panic!("unrecognized public arithmetic condition"),
     }
 }
 
@@ -99,6 +101,7 @@ pub fn access_error(e: wav::AccessError) -> AccessFailure {
         A::Fragment => AccessFailure::Fragment,
         A::Arithmetic(a) => AccessFailure::Arithmetic(arithmetic(&a)),
         A::Refused(r) => AccessFailure::Refused(denial(&r)),
+        _ => panic!("unrecognized public access error"),
     }
 }
 
@@ -128,6 +131,7 @@ pub fn status(s: &wav::Status) -> Status {
             S::PromisedBytes => Status::PromisedBytes,
             S::Refused(r) => Status::Refused(denial(r)),
             S::Arithmetic(a) => Status::Arithmetic(arithmetic(a)),
+            _ => panic!("unrecognized public inspection stop"),
         },
     }
 }
@@ -141,13 +145,15 @@ pub fn input_error(e: wav::InputError) -> SubmissionError {
         E::WrongWindow(n) => SubmissionError::WrongWindow(need(&n)),
         E::Contradiction => SubmissionError::Contradiction,
         E::Arithmetic(a) => SubmissionError::Arithmetic(arithmetic(&a)),
+        _ => panic!("unrecognized public input error"),
     }
 }
 
 macro_rules! variant_names {
-    ($value:expr, $ty:ident, $($name:ident),+ $(,)?) => {
+    ($value:expr, $ty:ident, $($name:ident),+ $(,)? $(; $unknown:literal)?) => {
         match $value {
             $(wav::$ty::$name => stringify!($name),)+
+            $(_ => panic!($unknown),)?
         }
     };
 }
@@ -216,9 +222,8 @@ fn reason(r: &wav::Reason) -> &'static str {
         MissingFact,
         MissingFloatFact,
         UnresolvedFact,
-        CountConflict,
-        FactFrames,
-        ExtendedFrames,
+        CountConflict, FactFrames, ExtendedFrames,
+        ; "unrecognized public diagnostic reason"
     )
 }
 
@@ -249,6 +254,7 @@ fn value(v: &wav::Value) -> ObservedValue {
         wav::Value::Id(id) => ObservedValue::Id(*id),
         wav::Value::Subtype(id) => ObservedValue::Subtype(*id),
         wav::Value::Range(a, b) => ObservedValue::Range(*a, *b),
+        _ => panic!("unrecognized public diagnostic value"),
     }
 }
 

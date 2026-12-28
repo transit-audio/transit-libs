@@ -3,6 +3,7 @@
 /// Dimensions in reservation precedence order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
+#[non_exhaustive]
 pub enum Dimension {
     Windows,
     Seeks,
@@ -21,15 +22,17 @@ pub enum Dimension {
     Work,
 }
 
-/// Number of independently configurable dimensions.
-pub const DIMENSIONS: usize = 15;
+// Number of independently configurable dimensions.
+const DIMENSIONS: usize = 15;
 
 /// A ceiling for each dimension. Byte dimensions use individual bytes.
 /// Frames, windows, seeks, chunks, entries, descriptors and findings use
 /// individual records. Work uses the units described on `Usage`.
+/// Construct limits with Limits::UNLIMITED and Limits::with.
+/// Read individual ceilings with Limits::get.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
-    pub values: [u64; DIMENSIONS],
+    values: [u64; DIMENSIONS],
 }
 
 impl Limits {
@@ -54,9 +57,10 @@ impl Limits {
 /// Work counts admitted windows, seeks, inspected or bypassed bytes,
 /// chunk headers, table entries, descriptors, record comparisons and
 /// findings. Staged frame bytes are charged at consumption only.
+/// Read individual charges and peaks with Usage::get.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Usage {
-    pub values: [u64; DIMENSIONS],
+    values: [u64; DIMENSIONS],
 }
 
 impl Usage {
@@ -73,6 +77,7 @@ impl Usage {
 /// `used` is the prior charge. For per-call limits it is zero.
 /// `additional` is the additional amount requested.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Refusal {
     pub dimension: Dimension,
     pub used: u64,
@@ -84,6 +89,7 @@ pub struct Refusal {
 /// Arithmetic failures distinguish address calculations, counter range,
 /// representability in a host slice and representability in a wire field.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Arithmetic {
     Address,
     Counter,
@@ -93,6 +99,7 @@ pub enum Arithmetic {
 
 /// Failures that can occur before a reservation is admitted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum BudgetError {
     Arithmetic(Arithmetic),
     Refused(Refusal),

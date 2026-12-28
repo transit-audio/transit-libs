@@ -32,6 +32,7 @@ impl Span {
 /// One observed unsigned field and its original absolute byte offset.
 /// The field width is given by the Rust integer type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Field<T> {
     pub at: u64,
     pub value: T,
@@ -57,6 +58,7 @@ pub enum SizeSource {
 
 /// Resolved payload length in bytes, excluding padding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Size {
     pub bytes: u64,
     pub source: SizeSource,
@@ -75,6 +77,7 @@ pub enum Representation {
 /// `stored_bytes` is per channel sample. `stride` is bytes per frame.
 /// `valid_bits` is significant precision. Rate is frames per second.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Layout {
     pub representation: Representation,
     pub stored_bytes: u8,
@@ -110,6 +113,7 @@ impl Layout {
 /// Raw format fields. Offsets are absolute. `extra` is the declared
 /// uninterpreted suffix after the format fields recognized by this reader.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Format {
     pub tag: Option<Field<u16>>,
     pub channels: Option<Field<u16>>,
@@ -145,6 +149,7 @@ impl Format {
 
 /// Whole frames and remaining bytes for one independently measured extent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Frames {
     pub complete: u64,
     pub remainder: u16,
@@ -163,6 +168,7 @@ impl Frames {
 /// `pad_proved` distinguishes coverage from observation of its value.
 /// Raw metadata can be addressed with `payload` and `proved`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Descriptor {
     pub id: Id,
     pub occurrence: u64,
@@ -210,6 +216,7 @@ impl Descriptor {
 /// have distinct field offsets. An incomplete entry may lack its size.
 /// `assigned` is the absolute child header offset using this entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Entry {
     pub index: u32,
     pub id: Field<Id>,
@@ -225,6 +232,7 @@ impl Entry {
 /// Leading extended declaration. BW64 reserved bytes have a location
 /// only and never contribute a count or a diagnostic.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Extended {
     pub form: Option<Field<u64>>,
     pub data: Option<Field<u64>>,
@@ -239,6 +247,7 @@ impl Extended {
 
 /// Distinct structural and profile conditions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Reason {
     Family,
     FormType,
@@ -307,6 +316,7 @@ pub enum Reason {
 
 /// Original or expected evidence attached to a finding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Value {
     None,
     Number(u64),
@@ -319,6 +329,7 @@ pub enum Value {
 /// Missing children point to the completed form boundary. An occurrence
 /// is local to `id`. Table findings use the original table index.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Finding {
     pub reason: Reason,
     pub at: u64,
@@ -362,6 +373,7 @@ pub enum Need {
 
 /// A terminal inspection stop preserves the evidence already admitted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Stop {
     Partial,
     Unresolved,
@@ -383,6 +395,7 @@ pub enum Status {
 /// Caller submission failures. Invalid submissions do not change the
 /// current field or consume bytes. A wrong window is an admitted attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum InputError {
     Stale,
     State,
@@ -399,6 +412,7 @@ pub enum InputError {
 /// `retained` is occupied finding storage. Descriptor and table counts
 /// are occupied caller slots. `omitted` counts all unretained findings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Report {
     pub revision: Revision,
     pub base: u64,
