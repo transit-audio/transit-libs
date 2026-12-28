@@ -70,6 +70,14 @@ jobs:
       - run: cargo test --locked --release -p transit-time-musical
       - run: cargo test --locked -p transit-time-device-clock
       - run: cargo test --locked --release -p transit-time-device-clock
+      - if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          cargo test --locked -p transit-audio-file-wav
+          cargo test --locked --release -p transit-audio-file-wav
+      - run: cargo test --locked -p transit-audio-delay
+      - run: cargo test --locked --release -p transit-audio-delay
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: python tools/verification/delay_cost.py
       - run: cargo test --locked -p transit-audio-file-aiff
       - run: cargo test --locked --release -p transit-audio-file-aiff
       - run: cargo run --locked --release -p transit-audio-file-aiff --example playback -- 1
