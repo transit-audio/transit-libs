@@ -1,7 +1,7 @@
-name: Supplemental WAVE Linux ARM64
+name: Supplemental WAVE Windows and Linux x64
 on:
   push:
-    branches: [research/wav-arm-g1]
+    branches: [research/wav-x64-g1]
 permissions:
   contents: read
 concurrency:
@@ -9,10 +9,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   wav:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, ubuntu-latest]
         rust: ['1.90.0', stable]
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
@@ -22,8 +23,10 @@ jobs:
           ref: 114ef80dfca1645d0b8ae7209b705dc52e7bab59
           persist-credentials: false
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal
-      - run: |
-          test "$(uname -m)" = aarch64
+      - shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 114ef80dfca1645d0b8ae7209b705dc52e7bab59
+          rustc -vV | grep "host: x86_64-"
           git rev-parse HEAD
           rustc -vV
           cargo test --locked -p transit-audio-file-wav
