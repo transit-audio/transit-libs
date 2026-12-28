@@ -299,5 +299,104 @@ fn rawdiff28() -> io::Result<()> {
     for tag in [*b"fl64", *b"FL64"] {
         trace(&mut w, 64, Some(tag), &double.map(u64::to_be_bytes).concat())?;
     }
+    raw_more(&mut w)?;
     w.flush()
+}
+
+fn raw_more(w: &mut impl Write) -> io::Result<()> {
+    for bits in 1_u16..=32 {
+        for channels in [1_usize, 6] {
+            for little in [false, true] {
+                raw_more_case(w, bits, channels, little, false)?;
+                if !bits.is_multiple_of(8) {
+                    raw_more_case(w, bits, channels, little, true)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn raw_more_case(w: &mut impl Write, bits: u16, channels: usize, little: bool, dirty: bool) -> io::Result<()> {
+    let size = usize::from(bits.div_ceil(8));
+    let stride = size * channels;
+    let scale = 1_i64 << (bits - 1);
+    let pattern = [-scale, scale - 1, 0, -1, scale / 3, -(scale / 3)];
+    let mut payload = Vec::new();
+    let mut expected = Vec::new();
+    for frame in 0..4 {
+        for channel in 0..channels {
+            let x = pattern[(frame + channel) % pattern.len()] as i32;
+            expected.push(Sample::Signed(x));
+            let mut word = (x as u32) << (size * 8 - usize::from(bits));
+            if dirty && frame == 3 && channel == 0 {
+                word |= 1;
+            }
+            if little {
+                payload.extend_from_slice(&word.to_le_bytes()[..size]);
+            } else {
+                payload.extend_from_slice(&word.to_be_bytes()[4 - size..]);
+            }
+        }
+    }
+    let mut bytes = file(bits, little.then_some(*b"sowt"), &payload);
+    let common = if little { 32 } else { 20 };
+    bytes[common..common + 2].copy_from_slice(&(channels as u16).to_be_bytes());
+    bytes[common + 2..common + 6].copy_from_slice(&4_u32.to_be_bytes());
+    let mut inspector = Inspector::new(SizeMode::Strict, ample(), Some(bytes.len() as u64), None);
+    for _ in 0..bytes.len() {
+        if inspector.layout().is_some() {
+            break;
+        }
+        let offset = inspector.need().unwrap().offset;
+        inspector.feed(offset, &bytes[offset as usize..], false).unwrap();
+    }
+    let layout = inspector.layout().unwrap();
+    assert_eq!((layout.frames, layout.channels as usize, layout.stride as usize), (4, channels, stride));
+    let base = layout.sound.as_ref().unwrap().audio.start;
+    for mode in [Padding::Warn, Padding::Reject] {
+        for cut in 0..=payload.len() {
+            write!(w, "RD28|more|{bits}|{channels}|le={little}|dirty={dirty}|{mode:?}|{cut}")?;
+            let mut scratch = [0x5a; 24];
+            let mut done = 0;
+            let mut rejected = false;
+            let mut warned = false;
+            {
+                let mut r = Reader::new(layout, mode, ample(), &mut scratch[..stride]).unwrap();
+                for (start, end, eof) in [(0, cut, false), (cut, payload.len(), true)] {
+                    const GUARD: Sample = Sample::Float64(0xdead_beef_aaaa_5555);
+                    let mut out = [GUARD; 30];
+                    let result = r.read(base + start as u64, &payload[start..end], eof, &mut out[..5 * channels]);
+                    write!(w, "|r{start}:{end}={result:?}")?;
+                    state(w, &r)?;
+                    write!(w, "|d{out:?}")?;
+                    let p = r.progress();
+                    let strict = dirty && matches!(mode, Padding::Reject) && end == payload.len();
+                    let next = if strict { 3 } else { end / stride };
+                    assert_eq!((p.produced, p.next_frame as usize), (next - done, next));
+                    let count = (next - done) * channels;
+                    assert_eq!(&out[..count], &expected[done * channels..next * channels]);
+                    assert!(out[count..].iter().all(|&x| x == GUARD));
+                    done = next;
+                    if strict {
+                        assert!(matches!(result, Err(ReadError::Noncanonical(Location { frame: 3, channel: 0 }))));
+                        rejected = true;
+                        break;
+                    }
+                    let ok = result.unwrap();
+                    assert_eq!(ok.consumed, end - start);
+                    assert_eq!(ok.produced, p.produced);
+                    if let Some(location) = ok.warning {
+                        assert_eq!((location.frame, location.channel), (3, 0));
+                        warned = true;
+                    }
+                }
+            }
+            assert_eq!(rejected, dirty && matches!(mode, Padding::Reject));
+            assert_eq!(warned, dirty && matches!(mode, Padding::Warn));
+            assert_eq!(done, if rejected { 3 } else { 4 });
+            writeln!(w, "|x{scratch:02x?}")?;
+        }
+    }
+    Ok(())
 }

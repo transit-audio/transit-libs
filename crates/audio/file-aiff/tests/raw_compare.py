@@ -47,7 +47,7 @@ def main():
                 if before != after:
                     raise SystemExit(f"record {count}: {before!r} != {after!r}")
                 digest.update(before)
-        if count != 189_108:
+        if count != 206_388:
             raise SystemExit(f"incomplete or changed matrix: {count} records")
         print(count, digest.hexdigest())
 

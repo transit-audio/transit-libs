@@ -50,3 +50,16 @@ only the size of that symbol would misstate total growth. Linux and Apple
 were cross-compiled only. Measure raw encodings against e455d9b and planar
 against the separate trial and decode-then-convert control before any
 production decision. This experiment remains signed-only for planar output.
+
+## Extended differential and interface boundary
+
+The extended matrix adds 17,280 records for mono and six channels,
+including first-channel dirty padding in the fourth frame. It also asserts
+the expected values and strict refusals independently. The expanded total
+is 206,388. The additional oracle used the same isolated role and its own
+previous tests. Its logged reads and writes were audited before integration.
+
+The signed planar method exists solely in the experimental build. Remove
+the experimental entry before shipping. Preserve the existing raw API.
+Any production planar interface requires a separate decision after cost
+and compatibility review. Float layouts remain outside this signed trial.
