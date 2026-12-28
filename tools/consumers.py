@@ -108,6 +108,7 @@ def verify(tmp):
             if name == "transit-audio-delay":
                 shutil.copy(dest / "tests/sample_benchmark.rs", tests)
                 shutil.copy(dest / "tests/moving_benchmark.rs", tests)
+                shutil.copy(dest / "tests/block_pins.rs", tests)
             if name in ("transit-audio-file-aiff", "transit-audio-file-wav", "transit-audio-delay"):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
             if name == "transit-audio-loudness":

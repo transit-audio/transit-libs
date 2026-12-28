@@ -20,3 +20,5 @@ single-sample behavior and no slowdown against an equivalent copying
 history on every supported target before recommending adoption. Keep
 a slower candidate separate. Revisit for a demonstrated need for aliasing,
 additional storage or a different access pattern.
+
+See the [independent qualification plan](../block-qualification.md).
