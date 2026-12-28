@@ -2,6 +2,8 @@
 mod q_access;
 #[path = "oracle/q_adapter.rs"]
 mod q_adapter;
+#[path = "oracle/q_attribution.rs"]
+mod q_attribution;
 #[path = "oracle/q_binding.rs"]
 mod q_binding;
 #[path = "oracle/q_fixtures.rs"]

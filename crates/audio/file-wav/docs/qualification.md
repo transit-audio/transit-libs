@@ -22,6 +22,7 @@ Support modules live under `tests/oracle/`. The integration-test root runs all c
 | q_binding.rs | Binding to transit_audio_file_wav and scoped caller storage |
 | tests/pins.rs (authored as q_tests.rs) | Integration-test root, inspection and independent oracle tests |
 | q_access.rs | Selection, delivery, staging, resource and cursor tests |
+| q_attribution.rs | Declaration, identifier and physical occurrence for moved findings |
 | q_sources.rs | Selected length declarations, known-end trailer order and late format proofs |
 | q_order.rs | Ordered findings, simultaneous proofs, storage capacities and budget stops |
 | docs/qualification.md (authored as provenance.md) | Derivation and qualification record |
@@ -56,6 +57,14 @@ For example, an incomplete frame pointed to the escape at byte 93
 instead of the selected length at byte 45. The corrected reader passed
 all 74 cases in debug. The added cases also exercise a table-provided
 length, trailers with known storage end and data before format.
+
+Eight further cases check the finding's own identifier and physical
+occurrence alongside reason and location. They include short format,
+partial extension, short fact and short extensible payloads whose
+lengths come from a table. All eight failed against `15fd879` using
+that revision's public binding and passed against `c9f1292` with the
+updated binding. The 82-case debug run used the same Windows compiler.
+The test-only change leaves the reader untouched.
 
 ## Fixture derivation
 
