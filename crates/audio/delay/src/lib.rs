@@ -170,7 +170,7 @@ impl<'a> History<'a> {
     ///
     /// Either sign of zero is valid at the oldest age.
     /// Rejection leaves the history unchanged.
-    #[inline]
+    #[inline(always)]
     pub fn read_linear(&self, age: usize, fraction: f32) -> Result<f32, Error> {
         self.validate_age(age)?;
 

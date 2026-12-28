@@ -47,5 +47,35 @@ def measure():
         print("paired median", *key, statistics.median(ratios))
 
 
+def moving():
+    command = ["cargo", "test", "--locked", "--release", "-p",
+               "transit-audio-delay", "--test", "moving_benchmark"]
+    subprocess.run([*command, "--no-run"], check=True)
+    for run in range(5):
+        print("moving load", getattr(os, "getloadavg", lambda: "unavailable")())
+        data = subprocess.check_output(
+            [*command, "--", "--ignored", "--nocapture", "--test-threads=1"],
+            text=True,
+        )
+        seen = set()
+        for line in data.splitlines():
+            if not line[:1].isdigit():
+                continue
+            fields = line.split(",")
+            n, block, _, count, taps, total, trials = map(int, fields[:7])
+            key = n, block, taps
+            if key in seen or trials != 8 or total != count * taps:
+                raise ValueError(line)
+            seen.add(key)
+            values = list(map(float, fields[7:]))
+            if len(values) != 8 or not all(math.isfinite(x) and x > 0 for x in values):
+                raise ValueError(line)
+            print("moving", run, line)
+        if seen != {(n, b, t) for n in (8, 17, 64, 67, 512, 521, 4096, 4099)
+                    for b in (64, 512) for t in (1, 4)}:
+            raise ValueError("incomplete moving tap measurements")
+
+
 if __name__ == "__main__":
     measure()
+    moving()
