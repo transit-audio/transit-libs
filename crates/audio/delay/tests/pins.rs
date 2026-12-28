@@ -35,6 +35,8 @@ fn interior_equal(actual: f32, expected: f32, a: f32, b: f32, fraction: f32) {
 fn check_history(subject: &Subject<'_>, reference: &Reference) {
     let capacity = reference.capacity();
 
+    assert_eq!(subject.capacity(), capacity);
+
     for age in 1..=capacity {
         let expected = reference.integer(age).unwrap();
         bits_equal(subject.integer(age).unwrap(), expected, age);
@@ -52,9 +54,13 @@ fn check_history(subject: &Subject<'_>, reference: &Reference) {
     for &fraction_bits in ZERO_FRACTIONS {
         assert_eq!(subject.linear(beyond, f32::from_bits(fraction_bits)), Err(Error::InvalidAge),);
     }
+
+    assert_eq!(subject.capacity(), capacity);
 }
 
 fn check_silence(subject: &Subject<'_>, capacity: usize) {
+    assert_eq!(subject.capacity(), capacity);
+
     for age in 1..=capacity {
         assert_eq!(subject.integer(age).unwrap().to_bits(), 0);
 
@@ -78,8 +84,10 @@ fn check_silence(subject: &Subject<'_>, capacity: usize) {
     assert_eq!(subject.linear(beyond, -0.0), Err(Error::InvalidAge));
 
     for &fraction_bits in INTERIOR_FRACTIONS {
-        assert!(subject.linear(capacity, f32::from_bits(fraction_bits)).is_err());
+        assert_eq!(subject.linear(capacity, f32::from_bits(fraction_bits)), Err(Error::InvalidAge), "capacity={capacity} f={fraction_bits:08x}",);
     }
+
+    assert_eq!(subject.capacity(), capacity);
 }
 
 fn check_interior(subject: &Subject<'_>, reference: &Reference, age: usize, fraction: f32) {
@@ -94,17 +102,15 @@ fn check_interior(subject: &Subject<'_>, reference: &Reference, age: usize, frac
 fn check_rejections(subject: &Subject<'_>, reference: &Reference) {
     let capacity = reference.capacity();
 
+    assert_eq!(subject.capacity(), capacity);
+
     for age in invalid_ages(capacity) {
         assert_eq!(subject.integer(age), Err(Error::InvalidAge), "integer age={age}",);
 
-        for &fraction_bits in ZERO_FRACTIONS.iter().chain(INTERIOR_FRACTIONS) {
+        for &fraction_bits in ZERO_FRACTIONS.iter().chain(INTERIOR_FRACTIONS).chain(INVALID_FRACTIONS) {
             let fraction = f32::from_bits(fraction_bits);
-            assert_eq!(subject.linear(age, fraction), Err(Error::InvalidAge), "age={age} f={fraction_bits:08x}",);
-        }
 
-        for &fraction_bits in INVALID_FRACTIONS {
-            let fraction = f32::from_bits(fraction_bits);
-            assert!(matches!(subject.linear(age, fraction), Err(Error::InvalidAge | Error::InvalidFraction)), "age={age} f={fraction_bits:08x}",);
+            assert_eq!(subject.linear(age, fraction), Err(Error::InvalidAge), "capacity={capacity} age={age} f={fraction_bits:08x}",);
         }
 
         check_history(subject, reference);
@@ -114,20 +120,20 @@ fn check_rejections(subject: &Subject<'_>, reference: &Reference) {
         for &fraction_bits in INVALID_FRACTIONS {
             let fraction = f32::from_bits(fraction_bits);
 
-            if age < capacity {
-                assert_eq!(subject.linear(age, fraction), Err(Error::InvalidFraction), "age={age} f={fraction_bits:08x}",);
-            } else {
-                assert!(matches!(subject.linear(age, fraction), Err(Error::InvalidAge | Error::InvalidFraction)), "age={age} f={fraction_bits:08x}",);
-            }
+            assert_eq!(subject.linear(age, fraction), Err(Error::InvalidFraction), "capacity={capacity} age={age} f={fraction_bits:08x}",);
         }
     }
 
     for &fraction_bits in INTERIOR_FRACTIONS {
         let fraction = f32::from_bits(fraction_bits);
-        assert!(
-            matches!(subject.linear(capacity, fraction), Err(Error::InvalidAge | Error::InvalidFraction)),
-            "age={capacity} f={fraction_bits:08x}",
-        );
+
+        assert_eq!(subject.linear(capacity, fraction), Err(Error::InvalidAge), "capacity={capacity} age={capacity} f={fraction_bits:08x}",);
+    }
+
+    for &fraction_bits in ZERO_FRACTIONS {
+        let expected = reference.integer(capacity).unwrap();
+
+        bits_equal(subject.linear(capacity, f32::from_bits(fraction_bits)).unwrap(), expected, capacity);
     }
 
     check_history(subject, reference);
@@ -157,7 +163,7 @@ fn empty_storage_is_explicitly_rejected() {
 
     assert!(matches!(Subject::new(&mut empty), Err(Error::EmptyStorage)));
 
-    assert!(Reference::new(0).is_err());
+    assert!(matches!(Reference::new(0), Err(())));
 }
 
 #[test]
@@ -177,6 +183,7 @@ fn singleton_retains_only_the_latest_bit_pattern() {
     let mut subject = Subject::new(&mut storage).unwrap();
     let mut reference = Reference::new(1).unwrap();
 
+    assert_eq!(subject.capacity(), 1);
     check_silence(&subject, 1);
     check_rejections(&subject, &reference);
 
@@ -187,15 +194,25 @@ fn singleton_retains_only_the_latest_bit_pattern() {
         subject.advance(value);
         reference.advance(value);
 
+        assert_eq!(subject.capacity(), 1);
         assert_eq!(subject.integer(1).unwrap().to_bits(), bits);
         check_history(&subject, &reference);
 
         for &fraction_bits in INTERIOR_FRACTIONS {
-            assert!(matches!(subject.linear(1, f32::from_bits(fraction_bits)), Err(Error::InvalidAge | Error::InvalidFraction)));
+            assert_eq!(subject.linear(1, f32::from_bits(fraction_bits)), Err(Error::InvalidAge), "singleton f={fraction_bits:08x}",);
+        }
+
+        for &fraction_bits in INVALID_FRACTIONS {
+            assert_eq!(subject.linear(1, f32::from_bits(fraction_bits)), Err(Error::InvalidFraction), "singleton f={fraction_bits:08x}",);
+        }
+
+        for &fraction_bits in ZERO_FRACTIONS {
+            assert_eq!(subject.linear(1, f32::from_bits(fraction_bits)).unwrap().to_bits(), bits,);
         }
     }
 
     subject.reset();
+    assert_eq!(subject.capacity(), 1);
     check_silence(&subject, 1);
 }
 
@@ -430,27 +447,25 @@ fn isolated_invalid_read_preserves_every_age_and_future_advances() {
             assert_eq!(subject.integer(age), Err(Error::InvalidAge));
             check_history(&subject, &reference);
 
-            for &fraction_bits in &[0, 0x8000_0000, 0x3f00_0000, 0x7f80_0001] {
-                let result = subject.linear(age, f32::from_bits(fraction_bits));
-
-                if fraction_bits == 0x7f80_0001 {
-                    assert!(matches!(result, Err(Error::InvalidAge | Error::InvalidFraction)));
-                } else {
-                    assert_eq!(result, Err(Error::InvalidAge));
-                }
+            for &fraction_bits in ZERO_FRACTIONS.iter().chain(INTERIOR_FRACTIONS).chain(INVALID_FRACTIONS) {
+                assert_eq!(
+                    subject.linear(age, f32::from_bits(fraction_bits)),
+                    Err(Error::InvalidAge),
+                    "capacity={capacity} age={age} f={fraction_bits:08x}",
+                );
 
                 check_history(&subject, &reference);
             }
         }
 
         for &fraction_bits in INVALID_FRACTIONS {
-            let result = subject.linear(1, f32::from_bits(fraction_bits));
+            let fraction = f32::from_bits(fraction_bits);
 
-            if capacity > 1 {
-                assert_eq!(result, Err(Error::InvalidFraction));
-            } else {
-                assert!(matches!(result, Err(Error::InvalidAge | Error::InvalidFraction)));
-            }
+            assert_eq!(subject.linear(1, fraction), Err(Error::InvalidFraction), "capacity={capacity} age=1 f={fraction_bits:08x}",);
+
+            check_history(&subject, &reference);
+
+            assert_eq!(subject.linear(capacity, fraction), Err(Error::InvalidFraction), "capacity={capacity} age={capacity} f={fraction_bits:08x}",);
 
             check_history(&subject, &reference);
 
@@ -461,7 +476,20 @@ fn isolated_invalid_read_preserves_every_age_and_future_advances() {
         }
 
         for &fraction_bits in INTERIOR_FRACTIONS {
-            assert!(matches!(subject.linear(capacity, f32::from_bits(fraction_bits)), Err(Error::InvalidAge | Error::InvalidFraction)));
+            assert_eq!(
+                subject.linear(capacity, f32::from_bits(fraction_bits)),
+                Err(Error::InvalidAge),
+                "capacity={capacity} age={capacity} f={fraction_bits:08x}",
+            );
+
+            check_history(&subject, &reference);
+        }
+
+        for &fraction_bits in ZERO_FRACTIONS {
+            let expected = reference.integer(capacity).unwrap();
+
+            bits_equal(subject.linear(capacity, f32::from_bits(fraction_bits)).unwrap(), expected, capacity);
+
             check_history(&subject, &reference);
         }
     }
@@ -764,20 +792,21 @@ fn deterministic_mixed_trace_matches_chronological_history() {
                 }
                 11 => {
                     let age = invalid_ages(capacity)[sequence.index(5)];
+
                     assert_eq!(subject.integer(age), Err(Error::InvalidAge));
                     assert_eq!(subject.linear(age, 0.5), Err(Error::InvalidAge));
+                    assert_eq!(subject.linear(age, f32::NAN), Err(Error::InvalidAge));
+                    assert_eq!(subject.capacity(), capacity);
                 }
                 12 => {
                     let age = 1 + sequence.index(capacity);
                     let fraction = f32::from_bits(INVALID_FRACTIONS[sequence.index(INVALID_FRACTIONS.len())]);
-                    let result = subject.linear(age, fraction);
 
-                    if age < capacity {
-                        assert_eq!(result, Err(Error::InvalidFraction));
-                    } else {
-                        assert!(matches!(result, Err(Error::InvalidAge | Error::InvalidFraction)));
-                    }
+                    assert_eq!(subject.linear(age, fraction), Err(Error::InvalidFraction),);
+
+                    assert_eq!(subject.capacity(), capacity);
                 }
+
                 13 => {
                     let age = 1 + sequence.index(capacity);
                     let fraction = f32::from_bits(ZERO_FRACTIONS[sequence.index(2)]);
@@ -832,6 +861,8 @@ fn large_power_of_two_and_irregular_windows() {
     for &capacity in &[4096_usize, 4099, 16384, 16411] {
         let mut storage = poisoned_storage(capacity);
         let mut subject = Subject::new(&mut storage).unwrap();
+        assert_eq!(subject.capacity(), capacity);
+
         let mut stream = Vec::with_capacity(2 * capacity + 13);
 
         for index in 0..(2 * capacity + 13) {
@@ -852,6 +883,7 @@ fn large_power_of_two_and_irregular_windows() {
         }
 
         subject.reset();
+        assert_eq!(subject.capacity(), capacity);
 
         for age in 1..=capacity {
             assert_eq!(subject.integer(age).unwrap().to_bits(), 0);
@@ -874,5 +906,70 @@ fn large_power_of_two_and_irregular_windows() {
         assert_eq!(subject.integer(capacity).unwrap().to_bits(), 0x3f00_0001,);
 
         assert_eq!(subject.integer(beyond), Err(Error::InvalidAge));
+        assert_eq!(subject.capacity(), capacity);
+    }
+}
+
+#[test]
+fn capacity_reports_original_slice_length_through_state_changes() {
+    for &capacity in CAPACITIES {
+        let mut storage = poisoned_storage(capacity);
+        let original_length = storage.len();
+        let mut subject = Subject::new(&mut storage).unwrap();
+        let mut reference = Reference::new(original_length).unwrap();
+
+        assert_eq!(subject.capacity(), original_length);
+        assert_eq!(subject.capacity(), original_length);
+
+        for step in 0..(3 * original_length + 5) {
+            let value = f32::from_bits(SAMPLE_BITS[(step * 13 + 7) % SAMPLE_BITS.len()]);
+
+            assert_eq!(subject.capacity(), original_length);
+
+            subject.advance(value);
+            reference.advance(value);
+
+            assert_eq!(subject.capacity(), original_length);
+
+            let oldest = reference.integer(original_length).unwrap();
+
+            bits_equal(subject.integer(original_length).unwrap(), oldest, original_length);
+
+            for &fraction_bits in ZERO_FRACTIONS {
+                bits_equal(subject.linear(original_length, f32::from_bits(fraction_bits)).unwrap(), oldest, original_length);
+            }
+
+            assert_eq!(subject.linear(original_length, 0.5), Err(Error::InvalidAge),);
+
+            assert_eq!(subject.linear(original_length, f32::NAN), Err(Error::InvalidFraction),);
+
+            assert_eq!(subject.linear(usize::MAX, f32::NAN), Err(Error::InvalidAge),);
+
+            assert_eq!(subject.capacity(), original_length);
+        }
+
+        check_history(&subject, &reference);
+
+        subject.reset();
+        reference.reset();
+
+        assert_eq!(subject.capacity(), original_length);
+        check_silence(&subject, original_length);
+
+        subject.reset();
+
+        assert_eq!(subject.capacity(), original_length);
+        check_history(&subject, &reference);
+
+        for index in 0..=original_length {
+            let value = f32::from_bits(0x3f00_0000 + index as u32);
+
+            subject.advance(value);
+            reference.advance(value);
+
+            assert_eq!(subject.capacity(), original_length);
+        }
+
+        check_history(&subject, &reference);
     }
 }

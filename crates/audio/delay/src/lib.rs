@@ -4,8 +4,9 @@
 //! A single-channel sample history backed by borrowed storage.
 //!
 //! [`History`] uses every slot in a nonempty mutable slice. Construction,
-//! reset, advancing, and individual reads each take constant time and
-//! constant auxiliary storage. The library performs no allocation.
+//! reset, capacity queries, advancing, and individual reads each take
+//! constant time and constant auxiliary storage. The library performs
+//! no allocation.
 //!
 //! # Timing
 //!
@@ -54,6 +55,7 @@
 
 /// A bounded rejection returned by history construction or reading.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Error {
     /// The supplied storage has no slots.
     EmptyStorage,
@@ -83,6 +85,7 @@ impl<'a> History<'a> {
     /// # Errors
     ///
     /// Returns [`Error::EmptyStorage`] if the slice is empty.
+    #[inline]
     pub fn new(storage: &'a mut [f32]) -> Result<Self, Error> {
         if storage.is_empty() {
             return Err(Error::EmptyStorage);
@@ -91,10 +94,20 @@ impl<'a> History<'a> {
         Ok(Self { storage, next: 0, filled: 0 })
     }
 
+    /// Returns the number of sample slots in constant time.
+    ///
+    /// This is the supplied slice length and the maximum valid integer
+    /// age. It remains unchanged across advances and resets.
+    #[inline]
+    pub fn capacity(&self) -> usize {
+        self.storage.len()
+    }
+
     /// Restarts the history with positive zero at every valid age.
     ///
     /// Capacity and the exclusive storage borrow are retained. Reset
     /// takes constant time and does not clear the backing slice.
+    #[inline]
     pub fn reset(&mut self) {
         self.next = 0;
         self.filled = 0;
@@ -104,6 +117,7 @@ impl<'a> History<'a> {
     ///
     /// Previous samples become one age older. Only the oldest sample
     /// falls outside the history. Every binary32 bit pattern is accepted.
+    #[inline]
     pub fn advance(&mut self, sample: f32) {
         let capacity = self.storage.len();
         self.storage[self.next] = sample;
@@ -124,6 +138,7 @@ impl<'a> History<'a> {
     ///
     /// Returns [`Error::InvalidAge`] if `age` is zero or greater than
     /// the supplied slice length.
+    #[inline]
     pub fn read(&self, age: usize) -> Result<f32, Error> {
         self.validate_age(age)?;
         Ok(self.sample(age))
@@ -141,13 +156,19 @@ impl<'a> History<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidAge`] for an invalid integer age.
-    /// Returns [`Error::InvalidFraction`] for a negative nonzero
-    /// fraction, a fraction at least one, infinity, or NaN.
-    /// A valid nonzero fraction at the oldest age returns
-    /// [`Error::InvalidAge`].
+    /// Validation follows this precedence, returning the first applicable
+    /// error even when multiple controls are invalid.
     ///
+    /// 1. An integer age of zero or greater than capacity returns
+    ///    [`Error::InvalidAge`].
+    /// 2. A negative nonzero fraction, a fraction at least one, infinity,
+    ///    or NaN returns [`Error::InvalidFraction`].
+    /// 3. A valid interior fraction at the oldest age returns
+    ///    [`Error::InvalidAge`] because the older neighbor is unavailable.
+    ///
+    /// Either sign of zero is valid at the oldest age.
     /// Rejection leaves the history unchanged.
+    #[inline]
     pub fn read_linear(&self, age: usize, fraction: f32) -> Result<f32, Error> {
         self.validate_age(age)?;
 
@@ -172,10 +193,12 @@ impl<'a> History<'a> {
         Ok(first + second)
     }
 
+    #[inline]
     fn validate_age(&self, age: usize) -> Result<(), Error> {
         if age == 0 || age > self.storage.len() { Err(Error::InvalidAge) } else { Ok(()) }
     }
 
+    #[inline]
     fn sample(&self, age: usize) -> f32 {
         if age > self.filled {
             return 0.0;

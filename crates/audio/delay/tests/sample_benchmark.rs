@@ -104,6 +104,8 @@ fn check_outputs(actual: &[f32], expected: &[f32]) {
 fn check_history(subject: &Subject<'_>, reference: &TwoCopy) {
     let capacity = reference.history.len();
 
+    assert_eq!(subject.capacity(), capacity);
+
     for age in 1..=capacity {
         let actual = subject.integer(age).unwrap().to_bits();
         let expected = reference.integer_bits(age);
@@ -116,6 +118,17 @@ fn check_history(subject: &Subject<'_>, reference: &TwoCopy) {
     assert_eq!(subject.integer(beyond), Err(Error::InvalidAge));
     assert_eq!(subject.linear(beyond, 0.0), Err(Error::InvalidAge));
     assert_eq!(subject.linear(beyond, -0.0), Err(Error::InvalidAge));
+    assert_eq!(subject.linear(beyond, f32::NAN), Err(Error::InvalidAge));
+
+    assert_eq!(subject.linear(capacity, f32::NAN), Err(Error::InvalidFraction),);
+
+    assert_eq!(subject.linear(capacity, 0.5), Err(Error::InvalidAge),);
+
+    for fraction in [0.0_f32, -0.0_f32] {
+        assert_eq!(subject.linear(capacity, fraction).unwrap().to_bits(), reference.integer_bits(capacity),);
+    }
+
+    assert_eq!(subject.capacity(), capacity);
 }
 
 fn check_against_stream(subject: &Subject<'_>, reference: &TwoCopy, stream: &[f32]) {

@@ -57,3 +57,18 @@ review. It does not claim operating-system isolation.
 Before migration, choose the advance order explicitly, test impulse
 timing and measure the complete consumer loop. Keep modulation, feedback
 and all unit conversions in the consumer.
+
+## Pre-adoption clarification
+
+Expose the borrowed slice length as a constant-time capacity query.
+Use non-exhaustive error variants so future operations can describe
+additional failures. Callers must handle unknown rejections as failures.
+For linear reads, reject an out-of-range integer age first with
+`InvalidAge`. Then reject an invalid fractional control with
+`InvalidFraction`. Finally reject a valid nonzero fraction at the oldest
+age with `InvalidAge`. These checks preserve the existing decisions
+and make their precedence observable.
+
+Permit cross-crate inlining of hot operations. Inspect optimized code
+from an external consumer and measure moving taps separately from the
+fixed oldest-age comparison. Reopen if code size or timings regress.

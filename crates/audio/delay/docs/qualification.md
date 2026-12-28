@@ -42,9 +42,9 @@ The adapter contains only the borrowed subject and forwards construction, reset,
 
 It preserves the original Error values and all successful binary32 return values.
 
-The adapter supplies no validation, error conversion, history emulation, numerical calculation, capacity accessor or test-owned capacity field.
+The adapter supplies no validation, error conversion, history emulation, numerical calculation or test-owned capacity field.
 
-The reviewed interface exposes no capacity getter.
+The adapter forwards the public capacity query without synthesizing a result.
 
 Expected capacity comes from the independently configured storage length, chronological reference or benchmark reference.
 
@@ -58,11 +58,10 @@ Invalid integer ages and invalid ages paired with otherwise valid fractions are 
 
 Invalid fractions at ages with an available adjacent sample are checked against Error::InvalidFraction.
 
-The supplied profile and declarations do not establish precedence for simultaneous invalid age and fraction controls. They also do not explicitly classify the unavailable adjacent sample at the oldest age.
-
-Those ambiguous cases require either Error::InvalidAge or Error::InvalidFraction. They exclude success and Error::EmptyStorage.
-
-The reviewed declarations are the only subject-specific information used in these edits.
+The revised binding checks integer age first, fractional control second
+and neighbor availability last. An unavailable older neighbor for an
+interior phase requires InvalidAge. A non-exhaustive error type does
+not permit accepting an unrelated failure.
 
 ## Source placement
 
@@ -285,12 +284,6 @@ The oldest-tap throughput comparison does not characterize fractional reads, arb
 
 The binding uses the reviewed public declarations. The qualification author did not execute it. See the coordinator measurements below.
 
-The public interface exposes no capacity getter. Qualification checks observable capacity behavior through valid and rejected ages, retention, discard and reset behavior.
-
-Error precedence for simultaneous invalid controls and the precise classification of an unavailable adjacent sample at the oldest age remain unspecified in the supplied material.
-
-No compiler or runtime behavior has been observed. Syntax, signatures, test outcomes and benchmark behavior require coordinator-side review and execution.
-
 Source-level separation of floating-point operations does not independently establish the generated instructions on every target. Shared compiler or floating-point environment behavior may affect both parity paths.
 
 The exact integer accuracy oracle consumes the observed binary32 representation without reproducing the ordered floating-point operations. It cannot establish that the subject used a particular instruction sequence.
@@ -331,6 +324,8 @@ No tools, commands, external access, file operations or delegation were used for
 
 ## Coordinator measurements
 
+Initial revision before the cross-crate inline annotations.
+
 Run the timing experiment separately from correctness checks.
 
 ~~~sh
@@ -359,3 +354,13 @@ capacity at least the block length. The latter finding also held on
 Rust 1.90 and 1.101 on this machine. Keep contiguous copies for block
 compensation. The experiment does not decide the cost of a modulated tap.
 Cross-platform performance qualification remains open.
+
+### Inline revision
+
+Five further processes per compiler, same machine and harness, reproduced
+the result after enabling cross-crate inlining. For each of Rust 1.90,
+1.99.1 and 1.101 the sample loop was slower in 36 of 42 cases, including
+all 24 where capacity was at least one block. For the three equal-size
+cases Rust 1.99.1 paired medians were 4.33, 7.70 and 7.70. Load ranged
+from 51% to 85% on that compiler. This corroborates the direction.
+The different host loads preclude a speedup estimate.

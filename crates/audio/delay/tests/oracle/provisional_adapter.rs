@@ -11,6 +11,10 @@ impl<'a> Subject<'a> {
         History::new(storage).map(|inner| Self { inner })
     }
 
+    pub fn capacity(&self) -> usize {
+        self.inner.capacity()
+    }
+
     pub fn reset(&mut self) {
         self.inner.reset();
     }
