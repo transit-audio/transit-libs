@@ -303,3 +303,137 @@ fn floats_decline_without_observable_effects() {
         assert_eq!(a, b);
     }
 }
+
+// A usize overflow in capacity * channels would require more than
+// usize::MAX simultaneously live, disjoint f32 elements. Safe callers
+// cannot supply those planes. Never fabricate invalid slice metadata.
+#[test]
+fn staged_budget_edges_across_integer_widths() {
+    for case in o::integers() {
+        let p = inspect(&case.file).unwrap();
+        let l = p.layout().unwrap();
+        let base = case.audio.start as u64;
+        let data = &case.file[case.audio.clone()];
+        let total = data.len() as u64;
+        for cut in case.stride + 1..data.len() {
+            let at = base + cut as u64;
+            for resource in ["work", "inspected", "requests"] {
+                let exact = match resource {
+                    "work" => total + 2,
+                    "inspected" => total,
+                    _ => 2,
+                };
+                for ceiling in [exact - 1, exact] {
+                    let mut policy = limits();
+                    match resource {
+                        "work" => policy.work = ceiling,
+                        "inspected" => policy.inspected = ceiling,
+                        _ => policy.requests = ceiling,
+                    }
+                    compare(l, &case.samples, Padding::Warn, policy, |t| {
+                        let head = t.step(base, &data[..cut], false, 2, cut % 2 == 1).unwrap();
+                        assert_eq!((head.consumed, head.produced), (cut, 1));
+                        t.invalid_shapes();
+                        let result = t.step(at, &data[cut..], true, 1, true);
+                        if ceiling == exact {
+                            let tail = result.unwrap();
+                            assert_eq!((tail.consumed, tail.produced), (data.len() - cut, 1));
+                            assert_eq!(tail.next_frame, 2);
+                            assert_eq!(tail.warning.is_some(), case.first_warning.is_some());
+                        } else {
+                            assert!(matches!(result,Err(ReadError::Input(Error::Limit{
+                                    resource:which,limit,..
+                                })) if which==resource && limit==ceiling));
+                            let state = t.other.progress();
+                            assert_eq!((state.consumed, state.produced, state.next_frame), (0, 0, 1));
+                            assert_eq!(state.need.unwrap().offset, at);
+                            t.invalid_shapes();
+                            for planar in [true, false] {
+                                assert!(matches!(t.step(at, &data[cut..], true, 1, planar), Err(ReadError::Input(Error::Limit { .. }))));
+                                assert_eq!(t.other.progress().next_frame, 1);
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn retry_smaller_fragment_after_denial() {
+    for case in o::integers().filter(|c| c.first_warning.is_none()) {
+        let p = inspect(&case.file).unwrap();
+        let l = p.layout().unwrap();
+        let base = case.audio.start as u64;
+        let data = &case.file[case.audio.clone()];
+        let mut policy = limits();
+        policy.inspected = (case.stride - 1) as u64;
+        compare(l, &case.samples, Padding::Reject, policy, |t| {
+            t.step(base, &data[..1], false, 1, false).unwrap();
+            assert!(matches!(t.step(base + 1, &data[1..], true, 2, true), Err(ReadError::Input(Error::Limit { resource: "inspected", .. }))));
+            let retry = t.step(base + 1, &data[1..case.stride - 1], false, 1, true).unwrap();
+            assert_eq!((retry.consumed, retry.produced), (case.stride - 2, 0));
+            assert_eq!(retry.need.unwrap().bytes, 1);
+            assert_eq!(t.other.usage().inspected, policy.inspected);
+        });
+    }
+}
+
+#[test]
+#[ignore = "full-size final-channel unused-bit scan"]
+fn late_padding_failure_keeps_whole_frame_uncommitted() {
+    const FRAMES: usize = 65_536;
+    const CHANNELS: usize = 16;
+    const STRIDE: usize = CHANNELS * 4;
+    let codes: [i32; CHANNELS] = std::array::from_fn(|i| match i {
+        0 => -1_073_741_824,
+        1 => 1_073_741_823,
+        2 => 0,
+        3 => 16_777_219,
+        _ => -(i as i32),
+    });
+    for little in [false, true] {
+        let mut frame = Vec::with_capacity(STRIDE);
+        for code in codes {
+            let word = (code as u32) << 1;
+            frame.extend(if little { word.to_le_bytes() } else { word.to_be_bytes() });
+        }
+        let mut payload = frame.repeat(FRAMES);
+        let last = payload.len() - if little { 4 } else { 1 };
+        payload[last] |= 1;
+        let tag = if little { Some(*b"sowt") } else { Some(*b"twos") };
+        let file = o::file(CHANNELS as u16, FRAMES as u32, 31, tag, &payload);
+        let inspector = inspect(&file).unwrap();
+        let layout = inspector.layout().unwrap();
+        let base = layout.sound.as_ref().unwrap().audio.start;
+        let mut a = [0; STRIDE];
+        let mut b = a;
+        let mut raw = Reader::new(layout, Padding::Reject, limits(), &mut a).unwrap();
+        let mut planar = Reader::new(layout, Padding::Reject, limits(), &mut b).unwrap();
+        let mut out = vec![RAW; (FRAMES + 1) * CHANNELS];
+        let mut planes = vec![f32::from_bits(MARK); (FRAMES + 1) * CHANNELS];
+        let expected = raw.read(base, &payload, true, &mut out);
+        let result = {
+            let mut refs = planes.as_chunks_mut::<{ FRAMES + 1 }>().0.iter_mut().map(|plane| plane.as_mut_slice()).collect::<Vec<_>>();
+            planar.read_signed_planar(base, &payload, true, &mut refs).unwrap()
+        };
+        assert_eq!(result, expected);
+        assert!(matches!(result,Err(ReadError::Noncanonical(Location{frame,channel}))
+                if frame as usize==FRAMES-1 && channel as usize==CHANNELS-1));
+        observations(&raw, &planar);
+        let progress = planar.progress();
+        assert_eq!(progress.produced, FRAMES - 1);
+        assert_eq!(progress.next_frame as usize, FRAMES - 1);
+        for (channel, plane) in planes.as_chunks::<{ FRAMES + 1 }>().0.iter().enumerate() {
+            let value = bits(codes[channel], 31);
+            assert!(plane[..FRAMES - 1].iter().all(|x| x.to_bits() == value));
+            assert!(plane[FRAMES - 1..].iter().all(|x| x.to_bits() == MARK));
+        }
+        for frame in out[..(FRAMES - 1) * CHANNELS].as_chunks::<CHANNELS>().0 {
+            assert_eq!(*frame, codes.map(Sample::Signed));
+        }
+        assert!(out[(FRAMES - 1) * CHANNELS..].iter().all(|&x| x == RAW));
+        assert_eq!(a, b);
+    }
+}

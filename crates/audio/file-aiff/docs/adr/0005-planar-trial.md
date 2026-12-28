@@ -40,3 +40,24 @@ The caller forms plane references inside each measured window. These
 measurements cannot isolate the difference from a flat strided destination.
 Neither file I/O nor ring writes are included. This comparison alone
 cannot qualify the unchanged raw paths against the shipping build.
+
+## Interpretation and exit criteria
+
+Use 65,536 frames for the refill claim. Single 4,096-frame calls are
+preview diagnostics subject to timer resolution. The intermediate buffer
+is warm, which can favor the control. For big-endian 24-bit data the
+control uses a bulk routine and the trial processes one frame at a time.
+Report that difference beside the result. A slower trial rules out only
+this implementation. It does not establish a lower bound for direct
+conversion.
+
+If sustained results warrant a production proposal, require one common
+reader loop for window accounting, retries, partial frames, validation
+and commit. Select the destination outside the inner loop where practical.
+Requalify unchanged raw paths independently. The duplicate loop and
+ungated experimental method must never ship as written.
+
+The capacity product check is defensive. Disjoint, valid, nonempty
+binary32 planes would exhaust the target address space before their
+combined element count could overflow usize. Do not construct invalid
+slices to test the guard.
