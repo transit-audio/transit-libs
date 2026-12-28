@@ -1,0 +1,44 @@
+name: AIFF raw differential study
+on:
+  push:
+    branches: [research/aiff-raw-mac28]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aiff-differential-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Raw trace (macos-15, arm64)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: e455d9b140f438e921e687b5aadcd401e92bfeac
+          path: baseline
+          persist-credentials: false
+      - name: Compare native reader traces
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          for version in 1.90.0 1.99.1 1.101.0; do
+            rustup toolchain install "$version" --profile minimal
+            export RUSTUP_TOOLCHAIN="$version"
+            rustc -Vv
+            rustc -Vv | grep -Fx 'host: aarch64-apple-darwin'
+            for mode in debug release; do
+              args=()
+              if [[ "$mode" = release ]]; then args+=(--release); fi
+              result=$(python3 crates/audio/file-aiff/tests/raw_compare.py baseline "${args[@]}")
+              echo "$version $mode $result"
+              test "$result" = '206388 e39e235a3008e1d45657f6f4d31c9c00c854727795b74f6242ed734abd5537a3'
+            done
+          done
