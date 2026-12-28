@@ -120,6 +120,15 @@
       "tier": 0
     },
     {
+      "id": "transit-audio-file-wav@0.1.0",
+      "name": "transit-audio-file-wav",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-audio-gain@0.1.0",
       "name": "transit-audio-gain",
       "version": "0.1.0",

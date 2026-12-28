@@ -52,6 +52,11 @@ The compatibility baseline is [Transit e55aa592](https://github.com/transit-audi
 The package tests use original synthetic observations. Application replay
 files are separate qualification inputs and are excluded from the archive.
 
+[WAVE inspection](crates/audio/file-wav/README.md) uses independently
+authored Rust and synthetic tests. Its [source record](crates/audio/file-wav/docs/adr/0001-contract.md)
+identifies the field references and the separation between implementation
+and qualification.
+
 [AIFF interchange](crates/audio/file-aiff/README.md) uses independently
 authored Rust and synthetic fixtures. The [source record](crates/audio/file-aiff/docs/adr/0001-contract.md)
 describes the specification inputs, separate author sessions and audit limits.
