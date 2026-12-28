@@ -52,6 +52,8 @@ The compatibility baseline is [Transit e55aa592](https://github.com/transit-audi
 The package tests use original synthetic observations. Application replay
 files are separate qualification inputs and are excluded from the archive.
 
+[Sample history](crates/audio/delay/README.md) uses independently authored Rust and synthetic tests. See its [source record](crates/audio/delay/docs/adr/0001-contract.md).
+
 [WAVE inspection](crates/audio/file-wav/README.md) uses independently
 authored Rust and synthetic tests. Its [source record](crates/audio/file-wav/docs/adr/0001-contract.md)
 identifies the field references and the separation between implementation

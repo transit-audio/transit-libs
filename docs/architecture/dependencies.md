@@ -15,28 +15,29 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-file-aiff"]
-        n3["transit-audio-file-wav"]
-        n4["transit-audio-pcm"]
-        n5["transit-audio-peak"]
-        n6["transit-audio-smoothing"]
-        n7["transit-math-portable"]
-        n8["transit-midi-notes"]
-        n9["transit-time-device-clock"]
-        n10["transit-time-musical"]
-        n11["transit-time-timecode"]
+        n2["transit-audio-delay"]
+        n3["transit-audio-file-aiff"]
+        n4["transit-audio-file-wav"]
+        n5["transit-audio-pcm"]
+        n6["transit-audio-peak"]
+        n7["transit-audio-smoothing"]
+        n8["transit-math-portable"]
+        n9["transit-midi-notes"]
+        n10["transit-time-device-clock"]
+        n11["transit-time-musical"]
+        n12["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n12["transit-audio-gain"]
-        n13["transit-audio-loudness"]
-        n14["transit-audio-resample"]
-        n15["transit-math-fft"]
+        n13["transit-audio-gain"]
+        n14["transit-audio-loudness"]
+        n15["transit-audio-resample"]
+        n16["transit-math-fft"]
     end
-    n0 --> n7
-    n7 --> n12
-    n7 --> n13
-    n7 --> n14
-    n7 --> n15
+    n0 --> n8
+    n8 --> n13
+    n8 --> n14
+    n8 --> n15
+    n8 --> n16
 ~~~
 
 ## All dependencies
@@ -56,41 +57,42 @@ flowchart LR
     n7(["stats_alloc 0.1.10"])
     n8(["strength_reduce 0.2.4"])
     n9["transit-audio-biquad 0.1.0"]
-    n10["transit-audio-file-aiff 0.1.0"]
-    n11["transit-audio-file-wav 0.1.0"]
-    n12["transit-audio-gain 0.1.0"]
-    n13["transit-audio-loudness 0.1.0"]
-    n14["transit-audio-pcm 0.1.0"]
-    n15["transit-audio-peak 0.1.0"]
-    n16["transit-audio-resample 0.1.0"]
-    n17["transit-audio-smoothing 0.1.0"]
-    n18["transit-math-fft 0.1.0"]
-    n19["transit-math-portable 0.1.0"]
-    n20["transit-midi-notes 0.1.0"]
-    n21["transit-time-device-clock 0.1.0"]
-    n22["transit-time-musical 0.1.0"]
-    n23["transit-time-timecode 0.1.0"]
-    n24(["transpose 0.2.3"])
+    n10["transit-audio-delay 0.1.0"]
+    n11["transit-audio-file-aiff 0.1.0"]
+    n12["transit-audio-file-wav 0.1.0"]
+    n13["transit-audio-gain 0.1.0"]
+    n14["transit-audio-loudness 0.1.0"]
+    n15["transit-audio-pcm 0.1.0"]
+    n16["transit-audio-peak 0.1.0"]
+    n17["transit-audio-resample 0.1.0"]
+    n18["transit-audio-smoothing 0.1.0"]
+    n19["transit-math-fft 0.1.0"]
+    n20["transit-math-portable 0.1.0"]
+    n21["transit-midi-notes 0.1.0"]
+    n22["transit-time-device-clock 0.1.0"]
+    n23["transit-time-musical 0.1.0"]
+    n24["transit-time-timecode 0.1.0"]
+    n25(["transpose 0.2.3"])
     n0 -->|build| n4
-    n1 --> n19
+    n1 --> n20
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n24
+    n3 --> n25
     n4 --> n2
     n4 --> n3
     n4 --> n6
     n5 --> n6
-    n6 -.->|dev| n18
-    n7 -.->|dev| n16
-    n7 -.->|dev| n18
+    n6 -.->|dev| n19
+    n7 -.->|dev| n17
+    n7 -.->|dev| n19
     n8 --> n6
-    n8 --> n24
-    n19 --> n12
-    n19 --> n13
-    n19 --> n16
-    n19 --> n18
-    n24 --> n6
+    n8 --> n25
+    n20 --> n13
+    n20 --> n14
+    n20 --> n17
+    n20 --> n19
+    n25 --> n6
 ~~~
 
 ## Reuse the graph

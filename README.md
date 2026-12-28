@@ -14,6 +14,7 @@ Choose the capability you need. No application, project model or UI is required.
 | [Audio](crates/audio/README.md) | [transit-audio-gain](crates/audio/gain/README.md) | Amplitude ratios, decibels and stereo pan laws |
 | [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude |
 | [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file-aiff/README.md) | AIFF inspection, exact samples and fresh export under qualification |
+| [Audio](crates/audio/README.md) | [transit-audio-delay](crates/audio/delay/README.md) | Single-channel integer and fractional delay taps under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-file-wav](crates/audio/file-wav/README.md) | WAVE inspection and encoded frame access under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples |
 | [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions |
@@ -78,28 +79,29 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-file-aiff"]
-        n3["transit-audio-file-wav"]
-        n4["transit-audio-pcm"]
-        n5["transit-audio-peak"]
-        n6["transit-audio-smoothing"]
-        n7["transit-math-portable"]
-        n8["transit-midi-notes"]
-        n9["transit-time-device-clock"]
-        n10["transit-time-musical"]
-        n11["transit-time-timecode"]
+        n2["transit-audio-delay"]
+        n3["transit-audio-file-aiff"]
+        n4["transit-audio-file-wav"]
+        n5["transit-audio-pcm"]
+        n6["transit-audio-peak"]
+        n7["transit-audio-smoothing"]
+        n8["transit-math-portable"]
+        n9["transit-midi-notes"]
+        n10["transit-time-device-clock"]
+        n11["transit-time-musical"]
+        n12["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n12["transit-audio-gain"]
-        n13["transit-audio-loudness"]
-        n14["transit-audio-resample"]
-        n15["transit-math-fft"]
+        n13["transit-audio-gain"]
+        n14["transit-audio-loudness"]
+        n15["transit-audio-resample"]
+        n16["transit-math-fft"]
     end
-    n0 --> n7
-    n7 --> n12
-    n7 --> n13
-    n7 --> n14
-    n7 --> n15
+    n0 --> n8
+    n8 --> n13
+    n8 --> n14
+    n8 --> n15
+    n8 --> n16
 ~~~
 <!-- dependencies:end -->
 

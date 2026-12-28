@@ -26,9 +26,11 @@ NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
 AIFF = "transit-audio-file-aiff"
 WAV = "transit-audio-file-wav"
-STANDALONE = {AIFF, WAV, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
+DELAY = "transit-audio-delay"
+STANDALONE = {AIFF, WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             AIFF: Path("crates/audio/file-aiff"),
+            DELAY: Path("crates/audio/delay"),
             WAV: Path("crates/audio/file-wav"),
             NOTES: Path("crates/midi/notes"),
             MUSICAL: Path("crates/time/musical"),
