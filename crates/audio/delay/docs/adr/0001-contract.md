@@ -72,3 +72,14 @@ and make their precedence observable.
 Permit cross-crate inlining of hot operations. Inspect optimized code
 from an external consumer and measure moving taps separately from the
 fixed oldest-age comparison. Reopen if code size or timings regress.
+
+### Moving taps
+
+The initial inline hint left one call per fractional tap on Windows
+x64 and Cortex-M4. Request mandatory inlining for the linear tap in
+this candidate. Six alternating pairs of optimized external consumers
+on Windows x64, Rust 1.99.1, yielded median time ratios of 0.66 for
+one moving tap and 0.62 for four. See the [measurements](../qualification.md#moving-taps).
+The Cortex-M4 probe grows from 303 to 423 static instructions across
+the two wrappers and their shared tap body. Revisit if another target
+regresses, flash use is prohibitive or compiler behavior changes.

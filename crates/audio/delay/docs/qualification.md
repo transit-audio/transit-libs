@@ -364,3 +364,37 @@ all 24 where capacity was at least one block. For the three equal-size
 cases Rust 1.99.1 paired medians were 4.33, 7.70 and 7.70. Load ranged
 from 51% to 85% on that compiler. This corroborates the direction.
 The different host loads preclude a speedup estimate.
+
+## Moving taps
+
+Run the separate integration timing target with
+`cargo test --locked --release -p transit-audio-delay --test moving_benchmark -- --ignored --nocapture --test-threads=1`.
+The independent test author generated controls and checked each result
+against a chronological history. Timings exclude control generation.
+On the Windows x64 Ryzen host above, five release processes per compiler
+used logical CPU 16. Sampled load ranged from 12% to 55%. Take the median
+of the five process medians at each capacity. Ranges below span capacities
+8, 17, 64, 67, 512, 521, 4096 and 4099. Units are ns per frame including
+one advance and all requested taps.
+
+| Rust | Frames | One tap | Four taps |
+| --- | ---: | ---: | ---: |
+| 1.90 | 64 | 2.60–3.02 | 8.38–10.27 |
+| 1.90 | 512 | 2.45–2.90 | 8.26–10.22 |
+| 1.99.1 | 64 | 2.88–3.68 | 10.07–11.82 |
+| 1.99.1 | 512 | 2.74–3.50 | 9.45–12.62 |
+| 1.101 | 64 | 2.61–3.01 | 8.70–10.22 |
+| 1.101 | 512 | 2.42–2.87 | 8.42–10.08 |
+
+For the inline decision, separate Rust 1.99.1 optimized executables
+alternated first position across six pairs. Median paired ratios for
+forced versus suggested inlining ranged from 0.60 to 0.82 for one tap
+and 0.48 to 0.77 for four. The paired runs did not record host load.
+These timings are local observations pending native qualification.
+
+Rust 1.99.1 Cortex-M4 assembly of the external wrappers contained
+90 and 126 static instructions plus one shared 87-instruction tap
+with the original hint. Forced inlining produced 131 and 292 instructions
+with no call to the tap. The interpolation uses two binary32 multiplies,
+a subtraction and an addition per tap. Counts include error branches.
+They are neither cycle counts nor hardware execution results.
