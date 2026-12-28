@@ -53,6 +53,8 @@
 //! Construction and reset establish logical silence without clearing
 //! the backing slice. Its physical storage order is unspecified.
 
+mod block;
+
 /// A bounded rejection returned by history construction or reading.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]

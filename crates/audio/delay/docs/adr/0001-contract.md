@@ -72,3 +72,5 @@ and make their precedence observable.
 Permit cross-crate inlining of hot operations. Inspect optimized code
 from an external consumer and measure moving taps separately from the
 fixed oldest-age comparison. Reopen if code size or timings regress.
+
+[Decision 0002](0002-block.md) adds block operations with the same age convention.
