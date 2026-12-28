@@ -12,7 +12,10 @@ the gap between them. Use half-open absolute byte ranges. Check arithmetic
 before converting offsets into indices relative to the current window.
 An odd absolute base is legal. Chunk padding follows payload length.
 
-Retain the earliest findings that fit. Count every omission. A full
+Retain the earliest findings that fit. A single proof event can establish
+several findings. Report those in ascending order of the original
+offending field offset, then profile condition order for equal offsets.
+Never reorder an earlier proof behind a later one. Count every omission. A full
 diagnostic buffer must not change the walk. A resource limit can stop
 the walk and leaves the remaining scope unchecked. Never classify a
 resource refusal as damage to a file. Reject direct frame access when
@@ -20,7 +23,12 @@ findings remain, even if none fit in the destination.
 
 RIFF uses inline sizes. RF64 and BW64 need the leading extended size
 information. Preserve the distinction between an RF64 sample count and
-the reserved BW64 bytes. The latter cannot supply a count. Keep unknown
+the reserved BW64 bytes. [EBU Tech 3306 v1.1](https://tech.ebu.ch/docs/tech/tech3306v1_1.pdf)
+pages 8 and 10 include
+the count among the mandatory extended values. This profile compares
+the literal count even when zero. A mismatch with a proved integral
+frame count is a finding, including for PCM. This is a strict eligibility
+decision for this reader. BW64 reserved bytes supply no count. Keep unknown
 metadata opaque and report unsupported tags or full subtype identifiers
 separately from malformed fields.
 

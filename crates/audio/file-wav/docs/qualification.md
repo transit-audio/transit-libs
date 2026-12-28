@@ -22,13 +22,32 @@ Support modules live under `tests/oracle/`. The integration-test root runs all c
 | q_binding.rs | Binding to transit_audio_file_wav and scoped caller storage |
 | tests/pins.rs (authored as q_tests.rs) | Integration-test root, inspection and independent oracle tests |
 | q_access.rs | Selection, delivery, staging, resource and cursor tests |
+| q_order.rs | Ordered findings, simultaneous proofs, storage capacities and budget stops |
 | docs/qualification.md (authored as provenance.md) | Derivation and qualification record |
 
 The integration-test root enables all tests directly. The binding creates real inspectors, obtains actual public reports, selects from the inspected report and uses real subject cursors.
 
 Inspector records, table entries and finding storage are bounded by test fixture capacities. Cursor scratch is scoped independently for each cursor. No leaked allocation is required.
 
-The coordinator reported that the earlier bound suite compiled and ran 39 tests. This record does not assert an independent execution result or a successful rerun after the consumption-model revision.
+After correcting the empty metadata span and single-stride model,
+the coordinator ran all 39 cases at `6338e15` with Rust 1.99.1 on
+Windows x64 MSVC. All passed in debug and release. The packaged
+archive and its separate consumer passed the same 39 cases. The
+independent test author did not run the implementation.
+
+The ordering suite distinguishes the field that proves a conflict from
+the offending field. For example, when an inline data length contradicts
+the extended size, the inline field completes the proof. The extended
+size is the contradicted declaration. Its location precedes the marker
+in that proof group. Already established findings stay in place.
+
+On Windows x64 MSVC with Rust 1.99.1, the coordinator linked the
+unchanged 21 ordering tests against the archived source of `6338e15`
+using `rustc --test`. Twelve failed and nine passed. The corrected
+reader passed all 60 cases with `cargo test -p transit-audio-file-wav
+--locked --test pins`. This includes a dedicated form size below four
+bytes. Its final byte proves both a child overrun and a short form.
+The earlier child size field determines the first retained finding.
 
 ## Fixture derivation
 

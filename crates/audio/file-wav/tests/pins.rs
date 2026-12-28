@@ -8,6 +8,8 @@ mod q_binding;
 mod q_fixtures;
 #[path = "oracle/q_model.rs"]
 mod q_model;
+#[path = "oracle/q_order.rs"]
+mod q_order;
 
 use q_adapter::*;
 use q_binding::*;

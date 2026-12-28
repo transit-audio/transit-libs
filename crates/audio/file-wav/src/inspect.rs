@@ -617,15 +617,7 @@ impl<'a> Inspector<'a> {
             Part::Outer => {
                 let n = self.u32();
                 self.report.inline = Some(field(at, n));
-                if self.extended() {
-                    if n != ESC {
-                        self.issue(Reason::OuterMarker, at, number(n), number(ESC))?;
-                        self.form_size(u64::from(n), SizeSource::Inline, at)?;
-                    }
-                } else {
-                    if n == ESC && self.report.family.is_some_and(|f| f.value == Family::Riff) {
-                        self.issue(Reason::RiffFormEscape, at, number(n), Value::None)?;
-                    }
+                if !self.extended() || n != ESC {
                     self.form_size(u64::from(n), SizeSource::Inline, at)?;
                 }
                 self.part = Part::Type;
@@ -680,12 +672,66 @@ impl<'a> Inspector<'a> {
 
     fn form_size(&mut self, n: u64, source: SizeSource, at: u64) -> ResultI<()> {
         self.report.size = Some(Size { bytes: n, source, at });
+        let endpoint = address(self.report.base, 8).and_then(|start| address(start, n));
+        let mut overrun = None;
+        let mut trailer_at = None;
+
+        if let Ok(end) = endpoint {
+            self.report.form = Some(Span { start: self.report.base, end });
+
+            if self.report.end.is_some_and(|storage| end < storage) {
+                trailer_at = Some(end);
+            }
+
+            if source == SizeSource::Form64 {
+                let i = self.current.ok_or(Stop::Unresolved)?;
+                let d = self.records[i];
+                let payload = d.payload.ok_or(Stop::Unresolved)?;
+                if payload.end > end {
+                    let length = d.inline.ok_or(Stop::Unresolved)?;
+                    overrun = Some((length.at, payload.end, end));
+                }
+            }
+        }
+
+        if let Some((length_at, payload_end, form_end)) = overrun {
+            if trailer_at.is_some_and(|offset| offset <= length_at) {
+                self.check_end()?;
+            }
+            self.issue(Reason::ChildOverrun, length_at, number(payload_end), number(form_end))?;
+        }
+
+        if trailer_at.is_some_and(|offset| offset < at) {
+            self.check_end()?;
+        }
+
         if n < 4 {
             self.issue(Reason::SmallForm, at, number(n), number(4u64))?;
         }
-        let end = address(address(self.report.base, 8)?, n)?;
-        self.report.form = Some(Span { start: self.report.base, end });
-        self.check_end()
+
+        if endpoint.is_ok() && trailer_at.is_none_or(|offset| offset <= at) {
+            self.check_end()?;
+        }
+
+        if source == SizeSource::Inline {
+            if self.extended() {
+                self.issue(Reason::OuterMarker, at, number(n), number(ESC))?;
+            } else if n == u64::from(ESC) && self.report.family.is_some_and(|f| f.value == Family::Riff) {
+                self.issue(Reason::RiffFormEscape, at, number(n), Value::None)?;
+            }
+        }
+
+        endpoint?;
+
+        if trailer_at.is_some_and(|offset| offset > at) {
+            self.check_end()?;
+        }
+
+        if overrun.is_some() {
+            return Err(Stop::Unresolved);
+        }
+
+        Ok(())
     }
 
     fn check_end(&mut self) -> ResultI<()> {
@@ -768,6 +814,7 @@ impl<'a> Inspector<'a> {
         let raw = self.u32();
         self.records[i].inline = Some(field(at, raw));
         self.records[i].header.end = self.report.stop;
+        let inline_data = self.extended() && id == DATA && raw != ESC;
         let mut size = Size { bytes: u64::from(raw), source: SizeSource::Inline, at };
         if !self.extended() {
             if raw == ESC {
@@ -783,30 +830,42 @@ impl<'a> Inspector<'a> {
                     return Err(Stop::Unresolved);
                 };
                 size = Size { bytes: d.value, source: SizeSource::Data64, at: d.at };
-            } else {
-                self.issue(Reason::DataMarker, at, number(raw), number(ESC))?;
-                if let Some(d) = self.report.extended.data
-                    && d.value != u64::from(raw)
-                {
-                    self.issue(Reason::DataConflict, d.at, number(d.value), number(raw))?;
-                }
             }
         } else if raw == ESC {
             size = self.resolve_entry(id, at)?;
         }
         self.records[i].size = Some(size);
         let start = self.report.stop;
-        let end = address(start, size.bytes)?;
-        let padded = address(end, size.bytes & 1)?;
-        self.records[i].payload = Some(Span { start, end });
-        if padded != end {
-            self.records[i].pad = Some(Span { start: end, end: padded });
+        let bounds = address(start, size.bytes).and_then(|end| address(end, size.bytes & 1).map(|padded| (end, padded)));
+        if let Ok((end, padded)) = bounds {
+            self.records[i].payload = Some(Span { start, end });
+            if padded != end {
+                self.records[i].pad = Some(Span { start: end, end: padded });
+            }
+            self.refresh();
         }
-        self.refresh();
+        if inline_data
+            && let Some(d) = self.report.extended.data
+            && d.value != u64::from(raw)
+        {
+            self.issue(Reason::DataConflict, d.at, number(d.value), number(raw))?;
+        }
+        let (end, _) = match bounds {
+            Ok(bounds) => bounds,
+            Err(error) => {
+                if inline_data {
+                    self.issue(Reason::DataMarker, at, number(raw), number(ESC))?;
+                }
+                return Err(error.into());
+            }
+        };
         if let Some(form) = self.report.form
             && end > form.end
         {
             self.issue(Reason::ChildOverrun, at, number(end), number(form.end))?;
+            if inline_data {
+                self.issue(Reason::DataMarker, at, number(raw), number(ESC))?;
+            }
             return Err(Stop::Unresolved);
         }
         let n = size.bytes;
@@ -833,7 +892,16 @@ impl<'a> Inspector<'a> {
             }
             self.next_if(Part::Fact)?;
         } else if id == DATA {
-            self.audio_checks()?;
+            let integral = self.report.declared_frames.is_some_and(|frames| frames.remainder == 0);
+            if inline_data && integral {
+                self.audio_checks()?;
+            }
+            if inline_data {
+                self.issue(Reason::DataMarker, at, number(raw), number(ESC))?;
+            }
+            if !inline_data || !integral {
+                self.audio_checks()?;
+            }
             self.skip(end, Part::Pad);
         } else {
             self.opaque(start, end)?;
@@ -1054,12 +1122,12 @@ impl<'a> Inspector<'a> {
         self.records[i].format = Some(f);
         match self.part {
             Part::Tag => {
-                if !matches!(n, 1 | 3 | 65534) {
-                    self.issue(Reason::UnsupportedTag, at, number(n), Value::None)?;
-                }
                 if n == 65534 && length < 40 {
                     let size_at = self.records[i].inline.ok_or(Stop::Unresolved)?.at;
                     self.issue(Reason::ShortExtensible, size_at, number(length), number(40u64))?;
+                }
+                if !matches!(n, 1 | 3 | 65534) {
+                    self.issue(Reason::UnsupportedTag, at, number(n), Value::None)?;
                 }
                 if n == 3 && self.report.family.is_some_and(|v| v.value == Family::Bw64) {
                     self.issue(Reason::Bw64Representation, at, number(n), number(1u64))?;
@@ -1100,10 +1168,10 @@ impl<'a> Inspector<'a> {
                 if self.buf != PCM && self.buf != FLOAT {
                     self.issue(Reason::UnsupportedSubtype, at, Value::Subtype(self.buf), Value::None)?;
                 } else {
+                    self.verify_layout(i)?;
                     if self.buf == FLOAT && self.report.family.is_some_and(|v| v.value == Family::Bw64) {
                         self.issue(Reason::Bw64Representation, at, Value::Subtype(self.buf), Value::Subtype(PCM))?;
                     }
-                    self.verify_layout(i)?;
                 }
             }
             _ => {}
@@ -1120,6 +1188,7 @@ impl<'a> Inspector<'a> {
         if !float && !pcm {
             return Ok(());
         }
+
         let bits = f.bits.ok_or(Stop::Unresolved)?;
         let width = bits.value;
         let supported = if float {
@@ -1131,6 +1200,7 @@ impl<'a> Inspector<'a> {
         };
         let precision = f.valid.map_or(width, |v| v.value);
         let valid = !ext || if float { precision == width && precision != 0 } else { precision != 0 && precision <= width };
+
         let channels = f.channels.ok_or(Stop::Unresolved)?.value;
         let rate = f.rate.ok_or(Stop::Unresolved)?.value;
         let alignment = f.alignment.ok_or(Stop::Unresolved)?;
@@ -1138,25 +1208,7 @@ impl<'a> Inspector<'a> {
         let bytes = u64::from(width).div_ceil(8);
         let stride = product(u64::from(channels), bytes)?;
         let expected = product(u64::from(rate), stride)?;
-        if supported {
-            if expected > u64::from(u32::MAX) {
-                self.issue(Reason::ByteRateOverflow, byte_rate.at, number(expected), number(u32::MAX))?;
-            } else if expected != u64::from(byte_rate.value) {
-                self.issue(Reason::ByteRateMismatch, byte_rate.at, number(byte_rate.value), number(expected))?;
-            }
-            if stride > u64::from(u16::MAX) {
-                self.issue(Reason::AlignmentOverflow, alignment.at, number(stride), number(u16::MAX))?;
-            } else if stride != u64::from(alignment.value) {
-                self.issue(Reason::AlignmentMismatch, alignment.at, number(alignment.value), number(stride))?;
-            }
-        } else if width != 0 {
-            self.issue(Reason::UnsupportedWidth, bits.at, number(width), Value::None)?;
-        }
-        if !valid {
-            let v = f.valid.ok_or(Stop::Unresolved)?;
-            let required = if float { number(width) } else { Value::Range(1, u64::from(width)) };
-            self.issue(Reason::InvalidPrecision, v.at, number(v.value), required)?;
-        }
+
         if supported && valid && channels != 0 && rate != 0 && stride == u64::from(alignment.value) && stride != 0 {
             let representation = if float {
                 Representation::Float
@@ -1192,6 +1244,28 @@ impl<'a> Inspector<'a> {
                 }
             }
         }
+
+        if supported {
+            if expected > u64::from(u32::MAX) {
+                self.issue(Reason::ByteRateOverflow, byte_rate.at, number(expected), number(u32::MAX))?;
+            } else if expected != u64::from(byte_rate.value) {
+                self.issue(Reason::ByteRateMismatch, byte_rate.at, number(byte_rate.value), number(expected))?;
+            }
+            if stride > u64::from(u16::MAX) {
+                self.issue(Reason::AlignmentOverflow, alignment.at, number(stride), number(u16::MAX))?;
+            } else if stride != u64::from(alignment.value) {
+                self.issue(Reason::AlignmentMismatch, alignment.at, number(alignment.value), number(stride))?;
+            }
+        } else if width != 0 {
+            self.issue(Reason::UnsupportedWidth, bits.at, number(width), Value::None)?;
+        }
+
+        if !valid {
+            let v = f.valid.ok_or(Stop::Unresolved)?;
+            let required = if float { number(width) } else { Value::Range(1, u64::from(width)) };
+            self.issue(Reason::InvalidPrecision, v.at, number(v.value), required)?;
+        }
+
         Ok(())
     }
 
