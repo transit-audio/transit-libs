@@ -66,3 +66,28 @@ the final output against independent expected bits. Columns after the
 path are minimum, lower quartile, median, upper quartile and p95 in
 nanoseconds per channel sample. Treat the percentiles as summaries of
 pass averages. They do not estimate individual callback tail latency.
+
+### Preliminary measurements at 78ea9a2
+
+[Windows x64, Linux x64 and Linux ARM64](https://github.com/transit-audio/transit-libs/actions/runs/52302130133)
+passed on Rust 1.90, 1.99.1 and 1.101. Each cell below gives the
+slowest of nine host/compiler medians at 65,536 stereo frames, in ns
+per channel sample. Each job combines three process medians by median.
+These are unpinned hosted runs. macOS qualification remains open.
+
+| Input | Prepared | Prepared split | Inspect | Inspect split |
+| --- | ---: | ---: | ---: | ---: |
+| Signed 16 | 0.2062 | 0.2480 | 0.2237 | 0.2608 |
+| Signed 24 | 0.8586 | 0.8597 | 0.8766 | 0.8749 |
+| Signed 32 | 0.2169 | 0.2542 | 0.2315 | 0.2672 |
+| Float 32 | 0.2170 | 0.2609 | 0.2334 | 0.2752 |
+| Float 64 | 0.3616 | 0.3748 | 0.3867 | 0.3961 |
+
+All tested large refills met the 2.8 target. At 64 frames, fresh
+inspection reached 19.6499 ns per sample. With an existing selection
+the slowest median across both delivery shapes was 2.2991. Reuse a
+validated selection while its source revision is unchanged. The file
+has only format, optional fact and audio chunks. Larger metadata sets
+can increase inspection cost. This experiment uses a dedicated stereo
+loop. It makes no claim about the generic channel loop, storage latency
+or any AIFF path.
