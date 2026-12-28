@@ -56,25 +56,29 @@ fn cases<T: Hash>(width: &str, out: &mut Vec<(String, u64)>) {
     let tw = table::<T>(MAX_LEN);
     out.push((format!("{width} twiddles {MAX_LEN}"), hash_c(&tw)));
     for n in sizes() {
-        let mut x = cplx::<T>(seed(n, 1), n);
-        fft::forward(&tw, &mut x).unwrap();
-        out.push((format!("{width} complex forward {n}"), hash_c(&x)));
-
-        let mut x = cplx::<T>(seed(n, 2), n);
-        fft::inverse(&tw, &mut x).unwrap();
-        out.push((format!("{width} complex inverse {n}"), hash_c(&x)));
-
-        let x = real::<T>(seed(n, 3), n);
-        let mut spec = vec![Complex::default(); n / 2 + 1];
-        fft::forward_real(&tw, &x, &mut spec).unwrap();
-        out.push((format!("{width} real forward {n}"), hash_c(&spec)));
-
-        let spec = cplx::<T>(seed(n, 4), n / 2 + 1);
-        let mut y = vec![T::default(); n];
-        let mut scratch = vec![Complex::default(); n / 2];
-        fft::inverse_real(&tw, &spec, &mut y, &mut scratch).unwrap();
-        out.push((format!("{width} real inverse {n}"), hash_r(&y)));
+        transform_cases(width, &tw, n, out);
     }
+}
+
+fn transform_cases<T: Hash>(width: &str, tw: &[Complex<T>], n: usize, out: &mut Vec<(String, u64)>) {
+    let mut x = cplx::<T>(seed(n, 1), n);
+    fft::forward(tw, &mut x).unwrap();
+    out.push((format!("{width} complex forward {n}"), hash_c(&x)));
+
+    let mut x = cplx::<T>(seed(n, 2), n);
+    fft::inverse(tw, &mut x).unwrap();
+    out.push((format!("{width} complex inverse {n}"), hash_c(&x)));
+
+    let x = real::<T>(seed(n, 3), n);
+    let mut spec = vec![Complex::default(); n / 2 + 1];
+    fft::forward_real(tw, &x, &mut spec).unwrap();
+    out.push((format!("{width} real forward {n}"), hash_c(&spec)));
+
+    let spec = cplx::<T>(seed(n, 4), n / 2 + 1);
+    let mut y = vec![T::default(); n];
+    let mut scratch = vec![Complex::default(); n / 2];
+    fft::inverse_real(tw, &spec, &mut y, &mut scratch).unwrap();
+    out.push((format!("{width} real inverse {n}"), hash_r(&y)));
 }
 
 fn computed() -> Vec<(String, u64)> {
@@ -198,6 +202,24 @@ fn every_transform_matches_its_pinned_output_bits() {
     }
     assert_eq!(PINNED.len(), got.len(), "every case has exactly one pin; computed:\n{}", bad.join("\n"));
     assert!(bad.is_empty(), "FFT output bits moved (a change of the FFT's arithmetic or of libm, ADR 0055 2.1):\n{}", bad.join("\n"));
+}
+
+#[test]
+fn smaller_table_reuses_the_same_transform_pins() {
+    // Reuse a 1,024-point table at strides four and two. The pinned inputs
+    // cover both stage-count parities without generating new reference data.
+    let single = table::<f32>(1_024);
+    let double = table::<f64>(1_024);
+    let mut got = Vec::new();
+    for n in [256, 512] {
+        transform_cases("f32", &single, n, &mut got);
+        transform_cases("f64", &double, n, &mut got);
+    }
+    assert_eq!(got.len(), 16);
+    for (name, hash) in got {
+        let expected = PINNED.iter().find(|(key, _)| *key == name).expect("missing transform pin").1;
+        assert_eq!(hash, expected, "{name} with a 1,024-point table");
+    }
 }
 
 /// Capture helper, ignored by design: prints the whole table in the form of `PINNED`.
