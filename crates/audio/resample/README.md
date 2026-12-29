@@ -51,6 +51,23 @@ direct index at unity rate and integral positions to preserve raw sample bits.
 Requires Rust 1.90, IEEE round-to-nearest ties-to-even and gradual underflow.
 See [the reader decision](docs/adr/0001-reader.md) for measured bounds.
 
+Finite input can still overflow the accumulation. A peak of at most
+f32::MAX / 128 is [sufficient](docs/adr/0008-status.md). No limit is applied.
+Use the reporting read to detect contaminated input or arithmetic overflow.
+On either fault discard the frame and choose a response in the caller.
+Use accepts separately to check coordinates.
+
+~~~rust
+use transit_audio_resample::{Mono, ReadStatus, SincTable, TABLE_LEN, read_frame_with_status};
+let mut values = [0.; TABLE_LEN];
+let mut deltas = [0.; TABLE_LEN];
+let table = SincTable::prepare(&mut values, &mut deltas);
+let mut out = [0.];
+let status = read_frame_with_status(&table, &Mono(&[1.]), 0., 1., &mut out);
+assert_eq!(status, ReadStatus::Finite);
+assert_eq!(out, [1.]);
+~~~
+
 ## Source and license
 
 Adapted from the [Transit fractional reader](https://github.com/transit-audio/transit/tree/bb7ccf56619dc34f5ad1c6dfa6c91591b1712aed/crates/resample).

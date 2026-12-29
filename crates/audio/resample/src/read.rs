@@ -307,3 +307,55 @@ pub fn read(table: &SincTable, src: &[f32], x: f64, q: f64) -> f32 {
     read_frame(table, &Mono(src), x, q, &mut out);
     out[0]
 }
+
+/// Result of observing a single frame. On either fault the entire frame is unusable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum ReadStatus {
+    /// Finite output. Check [accepts] separately to distinguish refused coordinates.
+    Finite,
+    /// Finite source samples produced a nonfinite output.
+    ArithmeticOverflow,
+    /// A requested sample was nonfinite. This takes precedence over overflow.
+    InputNonfinite,
+}
+
+// Observe only actual sample calls. The flag is local to one read.
+struct Observed<'a, S: ?Sized> {
+    source: &'a S,
+    contaminated: core::cell::Cell<bool>,
+}
+
+impl<S: Frames + ?Sized> Frames for Observed<'_, S> {
+    #[inline]
+    fn channels(&self) -> usize {
+        self.source.channels()
+    }
+
+    #[inline]
+    fn sample(&self, channel: usize, frame: i64) -> f32 {
+        let value = self.source.sample(channel, frame);
+        self.contaminated.set(self.contaminated.get() | !value.is_finite());
+        value
+    }
+}
+
+/// Perform [read_frame] once, observing even samples with zero coefficients.
+/// Preserve finite lanes bit for bit and replace each nonfinite result with
+/// quiet NaN (0x7fc00000). On a fault the caller decides what to write for
+/// the entire frame. Invalid coordinates still produce finite silence.
+/// Input magnitudes at most f32::MAX / 128 suffice to avoid overflow.
+/// No allocation or second source pass.
+#[inline]
+pub fn read_frame_with_status<S: Frames + ?Sized>(table: &SincTable, src: &S, x: f64, q: f64, out: &mut [f32]) -> ReadStatus {
+    let observed = Observed { source: src, contaminated: core::cell::Cell::new(false) };
+    read_frame(table, &observed, x, q, out);
+    let mut status = ReadStatus::Finite;
+    for sample in out {
+        if !sample.is_finite() {
+            *sample = f32::from_bits(0x7fc0_0000);
+            status = ReadStatus::ArithmeticOverflow;
+        }
+    }
+    if observed.contaminated.get() { ReadStatus::InputNonfinite } else { status }
+}
