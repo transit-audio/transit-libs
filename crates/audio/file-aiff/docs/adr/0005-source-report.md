@@ -20,3 +20,14 @@ Classify original float words. No narrowing, sanitizing or substitution.
 Inspection alone is unexamined. No migration required. Check strict refusal,
 split reads, exhaustion, raw identity and cost before adoption. Revisit if
 measurement justifies specialized reporting loops.
+
+## Contiguous reporting
+
+Amend the incremental-only choice above. In an initial 64-frame stereo
+comparison the reporting float32 reader took over 800 ns against about
+51 ns without reporting on Windows x64. Avoid staging each complete
+frame. For padding-free contiguous blocks with no pending fragment, probe
+both byte and classification costs on a copy before delivery. If either
+does not fit, retain incremental progress and refusal order. Keep the
+incremental path for staged reads. Do not change words or charges.
+Recheck with staged, budget-limited and ordinary reads.

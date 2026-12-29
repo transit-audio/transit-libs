@@ -38,3 +38,8 @@ and one conversion per sample). No allocation, callback or shared state.
 Test ties, signed extrema, strict refusal, split progress, input words and
 rounding boundaries. Compare cost against specialized paths before adoption.
 Reopen for measured layout costs or a concrete need for double output.
+
+For a known storage width, load an exact byte array rather than copying
+each sample to a variable-length temporary. The first dynamic-width
+version took over a microsecond for 64 stereo binary32 frames on Windows
+x64. Compare widths, padding refusals and both byte orders before adoption.

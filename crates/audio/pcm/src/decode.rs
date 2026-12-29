@@ -140,48 +140,110 @@ pub fn decode_interleaved(
     reports.fill(ChannelReport::default());
     let shift = bits - valid;
     let mask = (1_u32 << shift) - 1;
-    let word = |bytes: &[u8]| {
-        let mut w = [0; 8];
-        match order {
-            ByteOrder::Little => {
-                w[..width].copy_from_slice(bytes);
-                u64::from_le_bytes(w)
-            }
-            ByteOrder::Big => {
-                w[8 - width..].copy_from_slice(bytes);
-                u64::from_be_bytes(w)
-            }
-        }
-    };
-    for (delivered, (src, dst)) in input.chunks_exact(stride).zip(output.chunks_exact_mut(channels)).enumerate() {
-        let frame = first_frame + delivered as u64;
-        if mask != 0
-            && let Some(channel) = src.chunks_exact(width).position(|b| word(b) as u32 & mask != 0)
-        {
-            return Err(Padding { delivered, frame, channel });
-        }
-        for ((bytes, slot), report) in src.chunks_exact(width).zip(dst).zip(&mut *reports) {
-            let raw = word(bytes);
-            let (source, sample) = match format {
-                Float32(_) => {
-                    let value = f32::from_bits(raw as u32);
-                    (if value.is_finite() { f64::from(value) } else { f64::NAN }, value)
-                }
-                Float64(_) => {
-                    let value = f64::from_bits(raw);
-                    let sample = value as f32;
-                    *report.narrowing_overflow.get_or_insert(0) += u64::from(value.is_finite() && sample.is_infinite());
-                    (value, sample)
-                }
-                _ => {
-                    let code = if matches!(format, Offset8 { .. }) { raw as i32 - 128 } else { ((raw as i32) << (32 - bits)) >> (32 - bits) };
-                    let value = f64::from(code) / f64::from(1_u32 << (bits - 1));
-                    (value, value as f32)
-                }
-            };
-            report.observe_source(frame, source);
-            *slot = sample;
-        }
-    }
+    let mut span = Span { first_frame, reports, output };
+    match format {
+        Signed8 { .. } => span.decode::<1>(input, mask, |[a]| u64::from(a), signed::<8>),
+        Offset8 { .. } => span.decode::<1>(input, mask, |[a]| u64::from(a ^ 128), signed::<8>),
+        Signed16 { .. } => span.decode::<2>(
+            input,
+            mask,
+            |b| {
+                u64::from(match order {
+                    ByteOrder::Big => u16::from_be_bytes(b),
+                    ByteOrder::Little => u16::from_le_bytes(b),
+                })
+            },
+            signed::<16>,
+        ),
+        Signed24 { .. } => span.decode::<3>(
+            input,
+            mask,
+            |[a, b, c]| {
+                u64::from(match order {
+                    ByteOrder::Big => u32::from_be_bytes([0, a, b, c]),
+                    ByteOrder::Little => u32::from_le_bytes([a, b, c, 0]),
+                })
+            },
+            signed::<24>,
+        ),
+        Signed32 { .. } => span.decode::<4>(
+            input,
+            mask,
+            |b| {
+                u64::from(match order {
+                    ByteOrder::Big => u32::from_be_bytes(b),
+                    ByteOrder::Little => u32::from_le_bytes(b),
+                })
+            },
+            signed::<32>,
+        ),
+        Float32(_) => span.decode::<4>(
+            input,
+            0,
+            |b| {
+                u64::from(match order {
+                    ByteOrder::Big => u32::from_be_bytes(b),
+                    ByteOrder::Little => u32::from_le_bytes(b),
+                })
+            },
+            |raw, _| {
+                let value = f32::from_bits(raw as u32);
+                (if value.is_finite() { f64::from(value) } else { f64::NAN }, value)
+            },
+        ),
+        Float64(_) => span.decode::<8>(
+            input,
+            0,
+            |b| match order {
+                ByteOrder::Big => u64::from_be_bytes(b),
+                ByteOrder::Little => u64::from_le_bytes(b),
+            },
+            |raw, r| {
+                let value = f64::from_bits(raw);
+                let sample = value as f32;
+                *r.narrowing_overflow.get_or_insert(0) += u64::from(value.is_finite() && sample.is_infinite());
+                (value, sample)
+            },
+        ),
+    }?;
     Ok(count)
+}
+
+fn signed<const BITS: u32>(raw: u64, _: &mut ChannelReport) -> (f64, f32) {
+    let code = ((raw as i32) << (32 - BITS)) >> (32 - BITS);
+    let value = f64::from(code) / f64::from(1_u32 << (BITS - 1));
+    (value, value as f32)
+}
+
+struct Span<'a> {
+    first_frame: u64,
+    reports: &'a mut [ChannelReport],
+    output: &'a mut [f32],
+}
+
+impl Span<'_> {
+    fn decode<const N: usize>(
+        &mut self,
+        input: &[u8],
+        mask: u32,
+        word: impl Fn([u8; N]) -> u64,
+        convert: impl Fn(u64, &mut ChannelReport) -> (f64, f32),
+    ) -> Result<(), DecodeError> {
+        let channels = self.reports.len();
+        let frames = input.as_chunks::<N>().0.chunks_exact(channels);
+        for (delivered, (src, dst)) in frames.zip(self.output.chunks_exact_mut(channels)).enumerate() {
+            let frame = self.first_frame + delivered as u64;
+            if mask != 0
+                && let Some(channel) = src.iter().position(|b| word(*b) as u32 & mask != 0)
+            {
+                return Err(DecodeError::Padding { delivered, frame, channel });
+            }
+            for ((bytes, slot), report) in src.iter().zip(dst).zip(&mut *self.reports) {
+                let (source, sample) = convert(word(*bytes), report);
+                report.observe_source(frame, source);
+                *slot = sample;
+            }
+        }
+        Ok(())
+    }
 }

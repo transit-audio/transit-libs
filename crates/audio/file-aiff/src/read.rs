@@ -143,6 +143,55 @@ impl<'a> Reader<'a> {
         Ok(self.progress())
     }
 
+    // Padding-free contiguous reporting. A partial frame or a tight
+    // budget retains incremental progress and error ordering.
+    fn reported_prefix<'b>(&mut self, bytes: &[u8], out: &'b mut [Sample], reports: &mut [ChannelReport]) -> &'b mut [Sample] {
+        let stride = self.scratch.len();
+        let channels = reports.len();
+        let frames = (bytes.len() / stride).min(out.len() / channels).min((self.layout.frames - self.frame) as usize);
+        if frames == 0
+            || self.fill != 0
+            || !matches!((self.layout.encoding, self.layout.precision), (Encoding::SignedBig, 24) | (Encoding::Float32, 32))
+        {
+            return out;
+        }
+        let n = frames * stride;
+        let samples = frames * channels;
+        let mut meter = self.meter;
+        if meter.examine(n as u64).is_err() || add(meter.used.work, samples as u64).and_then(|v| meter.work(v)).is_err() {
+            return out;
+        }
+        let (dst, tail) = out.split_at_mut(samples);
+        let src = &bytes[..n];
+        let mut frame = u64::from(self.frame);
+        if self.layout.encoding == Encoding::Float32 {
+            for (input, output) in src.as_chunks::<4>().0.chunks_exact(channels).zip(dst.chunks_exact_mut(channels)) {
+                for ((word, slot), r) in input.iter().zip(output).zip(&mut *reports) {
+                    let bits = u32::from_be_bytes(*word);
+                    *slot = Sample::Float32(bits);
+                    let value = f32::from_bits(bits);
+                    r.observe_source(frame, if value.is_finite() { f64::from(value) } else { f64::NAN });
+                }
+                frame += 1;
+            }
+        } else {
+            for (input, output) in src.as_chunks::<3>().0.chunks_exact(channels).zip(dst.chunks_exact_mut(channels)) {
+                for ((&[a, b, c], slot), r) in input.iter().zip(output).zip(&mut *reports) {
+                    let code = i32::from_be_bytes([a, b, c, 0]) >> 8;
+                    *slot = Sample::Signed(code);
+                    r.observe_source(frame, f64::from(code) / 8_388_608.);
+                }
+                frame += 1;
+            }
+        }
+        self.scratch.copy_from_slice(&src[n - stride..]);
+        self.meter = meter;
+        self.frame += frames as u32;
+        self.produced = frames;
+        self.consumed = n;
+        tail
+    }
+
     // Called only for padding-free formats. Complete a staged frame first,
     // then decode a whole contiguous prefix with the same specialized loop.
     // Return the untouched destination suffix to the incremental decoder.
@@ -233,7 +282,6 @@ impl<'a> Reader<'a> {
         self.decode::<true>(offset, bytes, eof, out, reports)
     }
 
-    #[inline]
     fn decode<const REPORT: bool>(
         &mut self,
         offset: u64,
@@ -263,7 +311,7 @@ impl<'a> Reader<'a> {
             return Err(ReadError::Input(Error::Shape));
         }
         let remaining = match (self.layout.encoding, self.layout.precision) {
-            _ if REPORT => out,
+            _ if REPORT => self.reported_prefix(bytes, out, reports),
             (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
                 for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
                     *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
