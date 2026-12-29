@@ -72,3 +72,6 @@ pub fn encode_i32_le(sample: f32) -> [u8; 4] {
 
 mod decode;
 pub use decode::{ByteOrder, ChannelReport, DecodeError, Encoding, decode_interleaved};
+
+mod boundary;
+pub use boundary::{SanitizeCounts, SanitizeError, sanitize_interleaved, sanitize_planar};
