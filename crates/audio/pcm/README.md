@@ -24,3 +24,26 @@ buffer, see the `as_chunks_mut` example on `encode_i24_le`. Measure the
 actual loop before migration. See the [decision](docs/adr/0002-packed-conversion.md).
 
 Licensed under MIT OR Apache-2.0. See [NOTICE](NOTICE).
+
+## Optional floating sample pass
+
+For caller-owned buffers, map all nonfinite values to positive zero and
+clip finite samples to the unit interval. The threshold controls counting
+only. A refusal leaves both buffers unchanged. Handle it before using the
+samples. Counts replace the previous block's totals.
+
+~~~rust
+use transit_audio_pcm::{Counts, sanitize_interleaved, sanitize_planar};
+
+let mut left = [1.25, -1.0];
+let mut right = [f32::NAN, 0.75];
+let mut reports = [Counts::default(); 2];
+assert_eq!(sanitize_planar(&mut [&mut left, &mut right], 0.5, &mut reports), Ok(2));
+assert_eq!(reports[0].at_rail, 2);
+assert_eq!(reports[1].nonfinite, 1);
+let mut packed = [1.25, f32::NAN, -1.0, 0.75];
+assert_eq!(sanitize_interleaved(&mut packed, 2, 0.5, &mut reports), Ok(2));
+assert_eq!(packed, [1.0, 0.0, -1.0, 0.75]);
+~~~
+
+See the [count identities](docs/adr/0003-amplitude.md).

@@ -69,3 +69,6 @@ pub fn encode_i32_le(sample: f32) -> [u8; 4] {
     let code = (SCALE_32 * sample) as i32;
     code.to_le_bytes()
 }
+
+mod boundary;
+pub use boundary::{BoundaryError, Counts, sanitize_interleaved, sanitize_planar};
