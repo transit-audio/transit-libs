@@ -1,4 +1,5 @@
 #![cfg(all(target_has_atomic = "64", any(target_arch = "x86_64", target_arch = "aarch64")))]
+use std::sync::mpsc::{self, TryRecvError};
 use transit_audio_loudness::measurement::*;
 
 fn plan(rate: u32, slot: &mut PlanSlot) -> Plan<'_> {
@@ -17,6 +18,106 @@ fn same(a: Report, b: Report) {
     assert_eq!(a.maximum_momentary(), b.maximum_momentary());
     assert_eq!(a.maximum_short_term(), b.maximum_short_term());
 }
+// Build a serial oracle for each complete tick. Check every hop against
+// Programme separately so a shared publication bug cannot define the oracle.
+fn serial_ticks(p: Plan<'_>, n: u64, expected: &[(Statistic<Level>, Statistic<Range>)]) -> Vec<Report> {
+    let mut bank = LiveSlot::empty();
+    let mut i = [const { Word::zero() }; 37];
+    let mut r = [const { Word::zero() }; 11];
+    let mut live = Live::new(p, n, 9, &mut bank, &mut i, &mut r).unwrap();
+    let (mut w, v) = live.split().unwrap();
+    let mut ticks = vec![v.read(&mut []).unwrap()];
+    let step = u64::from(p.rate() / 100);
+    for j in 0..n {
+        let progress = w.push(&frame(j)).unwrap();
+        let end = j + 1;
+        assert_eq!(progress.tick_closed, end.is_multiple_of(step));
+        if progress.tick_closed {
+            let a = v.read(&mut [0.; 37]).unwrap();
+            assert_eq!(a.diagnostics().source, end);
+            assert_eq!(a.diagnostics().analysis, end);
+            let tick = end / step;
+            if tick >= 40 {
+                assert_eq!(a.momentary().value().unwrap().end, end);
+            }
+            if tick >= 300 {
+                assert_eq!(a.short_term().value().unwrap().end, end);
+            }
+            let hop = (tick / 10) as usize;
+            if hop == 0 {
+                assert_eq!(a.integrated().reading, Reading::Incomplete);
+                assert_eq!(a.range().reading, Reading::Incomplete);
+            } else {
+                assert_eq!((a.integrated(), a.range()), expected[hop - 1]);
+            }
+            ticks.push(a);
+        }
+    }
+    ticks
+}
+
+// Checkpoints force both readers to observe every history length even
+// on a single core. Between checkpoints there is no synchronization
+// with the producer beyond the meter itself. Dropped endpoints release
+// the peer if an assertion fails.
+fn stress(w: &mut Writer<'_>, v: &View<'_>, n: u64, step: u64, ticks: &[Report]) {
+    std::thread::scope(|scope| {
+        let mut peers = Vec::new();
+        for _ in 0..2 {
+            let (request, rx) = mpsc::channel::<u64>();
+            let (ack, reply) = mpsc::channel();
+            peers.push((request, reply));
+            scope.spawn(move || {
+                let mut tmp = [0.; 37];
+                let mut last = 0;
+                let mut seen = 0;
+                loop {
+                    let checkpoint = match rx.try_recv() {
+                        Ok(end) => Some(end),
+                        Err(TryRecvError::Empty) => None,
+                        Err(TryRecvError::Disconnected) => break,
+                    };
+                    let report = match v.read(&mut tmp) {
+                        Ok(report) => report,
+                        Err(Error::Changed) if checkpoint.is_none() => continue,
+                        other => panic!("{other:?}"),
+                    };
+                    let end = report.diagnostics().source;
+                    assert!(end >= last);
+                    assert_eq!(end % step, 0);
+                    assert_eq!(report, ticks[(end / step) as usize]);
+                    last = end;
+                    if let Some(goal) = checkpoint {
+                        assert_eq!(end, goal);
+                        assert_eq!(end / (10 * step), seen);
+                        seen += 1;
+                        ack.send(()).unwrap();
+                    }
+                }
+                assert_eq!(seen, 41);
+                assert_eq!(last, 400 * step);
+            });
+        }
+        let checkpoint = |end| {
+            for (tx, _) in &peers {
+                tx.send(end).unwrap();
+            }
+            for (_, rx) in &peers {
+                rx.recv().unwrap();
+            }
+        };
+        checkpoint(0);
+        for j in 0..n {
+            w.push(&frame(j)).unwrap();
+            if (j + 1) % (10 * step) == 5 * step && j + 1 > 10 * step {
+                checkpoint(j + 1);
+            }
+        }
+        // The last partial tick must leave the last full tick readable.
+        checkpoint(400 * step);
+    });
+}
+
 #[test]
 fn concurrent_and_final() {
     for rate in [44100, 48000] {
@@ -40,6 +141,7 @@ fn concurrent_and_final() {
             })
             .collect();
         assert!(expected.iter().any(|(i, _)| i.kept < i.candidates));
+        let ticks = serial_ticks(p, n, &expected);
         let mut bank = LiveSlot::empty();
         let mut i = [const { Word::zero() }; 37];
         let mut r = [const { Word::zero() }; 11];
@@ -48,37 +150,7 @@ fn concurrent_and_final() {
         let snap = {
             let (mut w, v) = live.split().unwrap();
             assert_eq!(v.read(&mut []).unwrap().integrated().reading, Reading::Incomplete);
-            std::thread::scope(|scope| {
-                for _ in 0..2 {
-                    scope.spawn(|| {
-                        let mut last = 0;
-                        let mut tmp = [0.; 37];
-                        for _ in 0..500 {
-                            match v.read(&mut tmp) {
-                                Ok(a) => {
-                                    let d = a.diagnostics();
-                                    assert_eq!(d.run_id, Some(9));
-                                    assert!(d.source >= last);
-                                    assert_eq!(d.source % u64::from(rate / 100), 0);
-                                    let hop = (d.source / u64::from(rate / 10)) as usize;
-                                    if hop == 0 {
-                                        assert_eq!(a.integrated().reading, Reading::Incomplete);
-                                        assert_eq!(a.range().reading, Reading::Incomplete);
-                                    } else {
-                                        assert_eq!((a.integrated(), a.range()), expected[hop - 1]);
-                                    }
-                                    last = d.source;
-                                }
-                                Err(Error::Changed) => (),
-                                x => panic!("{x:?}"),
-                            }
-                        }
-                    });
-                }
-                for j in 0..n {
-                    w.push(&frame(j)).unwrap();
-                }
-            });
+            stress(&mut w, &v, n, u64::from(rate / 100), &ticks);
             assert_eq!(v.read(&mut scratch[..36]), Err(Error::Capacity));
             let before = v.read(&mut scratch).unwrap();
             assert_eq!(before.diagnostics().reached_at, None);
@@ -111,7 +183,10 @@ fn concurrent_and_final() {
         }
         live.reset(10);
         let (mut w, v) = live.split().unwrap();
-        assert_eq!(v.read(&mut []).unwrap().diagnostics().run_id, Some(10));
+        let fresh = v.read(&mut []).unwrap().diagnostics();
+        assert_eq!(fresh.run_id, Some(10));
+        assert_eq!(fresh.reached_at, None);
+        assert_eq!(w.diagnostics(), fresh);
         for _ in 0..rate * 4 / 10 {
             w.push(&[0.]).unwrap();
         }
@@ -123,6 +198,21 @@ fn concurrent_and_final() {
         assert_eq!(live.finish(&mut scratch), Err(Error::Invalid));
         assert_eq!(snap.diagnostics().run_id, Some(9));
         assert_eq!(saved.diagnostics().fault, None);
+        live.reset(11);
+        let (mut w, v) = live.split().unwrap();
+        for _ in 0..rate * 4 / 10 {
+            w.push(&[0.5]).unwrap();
+        }
+        let prior = v.read(&mut [0.]).unwrap();
+        assert_eq!(w.push(&[]), Err(Error::Width));
+        let fault = w.diagnostics().fault.unwrap();
+        assert_eq!(fault.reason, Error::Width);
+        assert_eq!(fault.source, Some(prior.diagnostics().source));
+        assert_eq!(fault.lane, None);
+        assert_eq!(v.read(&mut []), Err(Error::Invalid));
+        assert_eq!(w.push(&[0.]), Err(Error::Invalid));
+        assert_eq!(live.diagnostics().fault, Some(fault));
+        assert_eq!(prior.diagnostics().fault, None);
     }
 }
 #[test]

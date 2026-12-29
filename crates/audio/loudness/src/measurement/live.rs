@@ -43,12 +43,18 @@ impl Publication {
     }
     fn publish(&self, d: Diagnostics, cells: &Cells, tick: u64) {
         self.source.store(d.source, SeqCst);
+        // Force a reader into the interval where only the new source
+        // count is visible. Committing the stamp first must fail here.
+        #[cfg(test)]
+        assert_eq!(self.capture(self.run.load(SeqCst), |_| {}), Err(Error::Changed));
         self.analysis.store(d.analysis, SeqCst);
         for ((word, end), cell) in self.cells.iter().zip(cells) {
             let (v, k) = cell.unwrap_or((f64::from_bits(ABSENT), 0));
             word.store(v.to_bits(), SeqCst);
             end.store(k, SeqCst);
         }
+        #[cfg(test)]
+        assert_eq!(self.stamp.load(SeqCst), BUSY);
         self.stamp.store(tick, SeqCst);
     }
     // Committed stamps strictly increase within this lease. A matching pair

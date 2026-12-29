@@ -7,19 +7,42 @@ Specify every speaker in file order. Prepare the plan and size histories
 with `Programme::requirements` before processing. Finish off thread.
 See the [measurement evidence](docs/measurement.md) and [changes](CHANGELOG.md).
 
-For live measurement on x86-64 and AArch64, use `Live::requirements` and
-initialize both histories with `Word::zero()`. Choose a maximum duration
-of up to 24 hours. Give each run a unique ID. Only the writer belongs on
-the audio thread. Read from the shared view with separate scratch per
-worker. Coalesce requests by completed hop, refresh the tick and check
-the run and capacity before displaying results. Release both leases before
-finishing or resetting. See the [two-reader example](tests/live.rs).
+### Live measurement
+
+On x86-64 and AArch64, prepare a plan for 1 to 16 lanes at 44.1 or 48 kHz.
+Use `Live::requirements` and initialize both histories with `Word::zero()`.
+The 24-hour maximum takes 13,823,744 history bytes plus 6,911,976 bytes
+of scratch per reader. Use a fresh run ID. `Live::new` clears the previous
+report in the slot. Keep an owned copy if you need it.
+
+Only the writer belongs on the audio thread. The view reports the latest
+complete 10 ms tick. Integrated and range histories advance every 100 ms
+once their first windows close. Read off thread with separate scratch per
+worker. Retry `Changed` later and check the run ID before display.
+
+- The last frame that fits succeeds. The first refused push sets
+  `reached_at` to the accepted frame count and returns `Capacity` before
+  inspecting the frame. The last tick remains readable. Finish includes
+  all accepted frames. Reset clears the latch.
+- Before capacity, a wrong lane count or nonfinite sample ends the run.
+  A change of layout would mix incompatible channel histories. Save the
+  writer's error and `diagnostics().fault` for the first failing frame.
+  The view returns `Invalid` without a reason. The meter retains the fault
+  after hand-back. Reset before measuring again.
+- Both handles borrow the meter. End both borrows before finishing or
+  resetting. The [two-reader example](tests/live.rs) uses scoped threads.
+  A callback requiring `'static` cannot borrow a local meter this way.
+  The current API has no owned hand-back for such callbacks.
+
+### Peak measurement
 
 Use `PeakPlan` and `Peak` separately for the H16 **8x inter-sample peak
 estimate**. Abrupt cuts and near-Nyquist signals can exceed it. Feed the
 same raw frames, including any LFE lane. The estimate lags by 17.875
 source frames. Call `finish` off thread to include the final response.
 See the [peak example](tests/peak.rs).
+
+### Integrated loudness from K-weighted frames
 
 For frames that have already passed through K weighting use the original meters.
 
