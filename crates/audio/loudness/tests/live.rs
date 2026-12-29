@@ -23,6 +23,23 @@ fn concurrent_and_final() {
         let mut s = PlanSlot::empty();
         let p = plan(rate, &mut s);
         let n = u64::from(rate) * 4 + 9;
+        // A louder section can evict earlier survivors. Compare the whole
+        // statistic at every possible hop with independently finished cuts.
+        let expected: Vec<_> = (1..=40)
+            .map(|hop| {
+                let count = hop * u64::from(rate / 10);
+                let mut os = ProgrammeSlot::empty();
+                let mut oi = [0.; 37];
+                let mut or = [0.; 11];
+                let mut off = Programme::new(p, count, Policy::CompleteWindows, &mut os, &mut oi, &mut or).unwrap();
+                for j in 0..count {
+                    off.push(&frame(j)).unwrap();
+                }
+                let z = off.finish().unwrap();
+                (z.integrated(), z.range())
+            })
+            .collect();
+        assert!(expected.iter().any(|(i, _)| i.kept < i.candidates));
         let mut bank = LiveSlot::empty();
         let mut i = [const { Word::zero() }; 37];
         let mut r = [const { Word::zero() }; 11];
@@ -43,7 +60,13 @@ fn concurrent_and_final() {
                                     assert_eq!(d.run_id, Some(9));
                                     assert!(d.source >= last);
                                     assert_eq!(d.source % u64::from(rate / 100), 0);
-                                    assert_eq!(a.integrated().kept, (d.source / u64::from(rate / 10)).saturating_sub(3));
+                                    let hop = (d.source / u64::from(rate / 10)) as usize;
+                                    if hop == 0 {
+                                        assert_eq!(a.integrated().reading, Reading::Incomplete);
+                                        assert_eq!(a.range().reading, Reading::Incomplete);
+                                    } else {
+                                        assert_eq!((a.integrated(), a.range()), expected[hop - 1]);
+                                    }
                                     last = d.source;
                                 }
                                 Err(Error::Changed) => (),
