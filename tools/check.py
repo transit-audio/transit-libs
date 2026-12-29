@@ -148,7 +148,9 @@ def workspace():
         if name == AIFF:
             expected = {PCM.replace('-', '_')}
         require(actual == expected, actual)
-        for folder in (directory, directory.parent):
+        # A family groups packages without introducing a new decision scope.
+        domain = Path(*directory.parts[:2])
+        for folder in (directory, domain):
             for doc in ("AGENTS.md", "README.md", "docs/adr/README.md"):
                 require((folder / doc).is_file(), folder / doc)
         credits.check(name, directory)
