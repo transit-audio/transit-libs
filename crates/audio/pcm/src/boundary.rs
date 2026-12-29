@@ -101,8 +101,9 @@ fn accumulate_group<const N: usize>(block: &mut [f32], stride: usize, start: usi
         r.add(lane);
     }
 }
-fn wide(samples: &mut [f32], threshold: u32, reports: &mut [Counts]) {
-    let channels = reports.len();
+
+#[inline(always)]
+fn wide(samples: &mut [f32], threshold: u32, reports: &mut [Counts], channels: usize) {
     reports.fill(Counts::default());
     for block in samples.chunks_mut(channels.saturating_mul(256)) {
         let (groups, tail) = reports.as_chunks_mut::<4>();
@@ -143,7 +144,13 @@ pub fn sanitize_interleaved(samples: &mut [f32], channels: usize, limit: f32, re
             if !samples.len().is_multiple_of(channels) {
                 return Err(BoundaryError::Shape);
             }
-            wide(samples, threshold, reports);
+            // Keep the stride constant for common wide layouts. This lets
+            // the compiler simplify indexing across four-channel groups.
+            match channels {
+                8 => wide(samples, threshold, reports, 8),
+                16 => wide(samples, threshold, reports, 16),
+                _ => wide(samples, threshold, reports, channels),
+            }
             Ok(samples.len() / channels)
         }
     }
