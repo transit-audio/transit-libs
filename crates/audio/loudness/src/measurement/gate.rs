@@ -207,7 +207,8 @@ mod tests {
     use super::*;
     #[test]
     fn decision_neighbors() {
-        let mut a = [f64::from_bits(ABS - 1), f64::from_bits(ABS), f64::from_bits(ABS + 1)];
+        // Adjacent binary64 powers bracketing the mathematical -70 LUFS cut.
+        let mut a = [0x3e7f791ec6e1d5aa, 0x3e7f791ec6e1d5ab, 0x3e7f791ec6e1d5ac].map(f64::from_bits);
         assert_eq!(integrated(&mut a.clone()).kept, 2);
         assert_eq!(range(&mut a).kept, 2);
         for (small, k) in [(1f64.next_down(), 1), (1., 1), (1f64.next_up(), 2)] {
@@ -219,10 +220,24 @@ mod tests {
         assert_eq!(integrated(&mut [1., 1f64.next_up()]).reading.value().unwrap().power.get(), 1.);
         assert_eq!(integrated(&mut [f64::MAX; 3]).reading.value().unwrap().power.get(), f64::MAX);
         assert_eq!(range(&mut [1.; 11]).reading.value().unwrap().ranks, [1, 10]);
-        for word in [FLOOR - 1, FLOOR, FLOOR + 1] {
+        // Independent words immediately below, at and above 2^-200.
+        for (word, at_or_above_floor) in [(0x336fffffffffffff, false), (0x3370000000000000, true), (0x3370000000000001, true)] {
             let x = f64::from_bits(word);
-            assert_eq!(cell(Some((x, 1))).value().is_some(), word >= FLOOR);
-            assert_eq!(integrated(&mut [x]).reading, if word < FLOOR { Reading::NoSignal } else { Reading::GatedOut });
+            assert_eq!(cell(Some((x, 1))).value().is_some(), at_or_above_floor);
+            assert_eq!(integrated(&mut [x]).reading, if at_or_above_floor { Reading::GatedOut } else { Reading::NoSignal });
+            assert_eq!(range(&mut [x]).reading, if at_or_above_floor { Reading::GatedOut } else { Reading::NoSignal });
         }
+    }
+    #[test]
+    fn rejected_power_cannot_shift_the_relative_gate() {
+        // Even adding the rejected power only to the numerator would
+        // move the relative cut above the smaller survivor.
+        let i = integrated(&mut [1e-8, 1f64.next_up(), 19.]);
+        assert_eq!((i.candidates, i.absolute, i.kept), (3, 2, 2));
+        let r = range(&mut [1e-8, 1., 199.]);
+        assert_eq!((r.candidates, r.absolute, r.kept), (3, 2, 2));
+        // Including the rejected entry in the divisor lowers both cuts.
+        assert_eq!(integrated(&mut [1e-8, 1., 19.]).kept, 1);
+        assert_eq!(range(&mut [1e-8, 1f64.next_down(), 199.]).kept, 1);
     }
 }

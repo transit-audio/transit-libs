@@ -1,4 +1,4 @@
-//! L4.2 measurements. Input frames contain raw binary32 samples in layout order.
+//! Programme loudness and inter-sample peak estimates from raw binary32 frames in layout order.
 //! See [Programme] for offline use. Establish nearest-even rounding, masked
 //! exceptions and clear ARM AH on each computing thread. No runtime probing.
 //!

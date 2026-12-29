@@ -120,7 +120,9 @@ fn tail_is_range_only() {
     let b = run(Policy::ZeroInput1500ms);
     assert_eq!(a.range().candidates, 1);
     assert_eq!(a.range().reading.value().unwrap().span.get(), 0.);
-    assert_eq!(b.range().candidates, 16);
+    let range = b.range();
+    assert_eq!((range.candidates, range.absolute, range.kept), (16, 16, 16));
+    assert_eq!(range.reading.value().unwrap().ranks, [2, 14]);
     assert!(b.range().reading.value().unwrap().span.get() > 2.);
     assert_eq!(a.integrated(), b.integrated());
     assert_eq!(a.momentary(), b.momentary());

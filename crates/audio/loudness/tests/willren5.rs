@@ -70,7 +70,7 @@ fn explicit_roles() {
     }
 }
 
-// Test-only B prefilter for exercising the approved 48 kHz kernel.
+// Test-only Gaussian-windowed sinc prefilter for conversion to 48 kHz.
 // No public high-rate admission. Every chunk is an integral phase cycle.
 fn filters(rate: usize) -> Vec<Vec<f64>> {
     let m = match rate {
