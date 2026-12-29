@@ -150,7 +150,9 @@ def workspace():
                   if any(k["kind"] != "dev" for k in d["dep_kinds"])}
         expected = set() if name in STANDALONE else {"libm" if name == PORTABLE else "transit_math_portable"}
         require(actual == expected, actual)
-        for folder in (directory, directory.parent):
+        # A family groups packages without introducing a new decision scope.
+        domain = Path(*directory.parts[:2])
+        for folder in (directory, domain):
             for doc in ("AGENTS.md", "README.md", "docs/adr/README.md"):
                 require((folder / doc).is_file(), folder / doc)
         credits.check(name, directory)
