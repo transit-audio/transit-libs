@@ -42,6 +42,8 @@ pub enum ReadError {
 }
 
 /// Incremental decoder. Caller supplies at least one frame of byte scratch.
+/// Scratch is private working storage while borrowed. Its contents after
+/// release are unspecified, including after failed or partial reads.
 /// Use [Reader::progress] also after failure to recover the completed prefix.
 /// Work charges one step per window or seek plus one unit per input byte.
 /// Strict rejection caches its location until a successful seek, so a retry

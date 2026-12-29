@@ -36,8 +36,11 @@ assert_eq!(pan_gains(1.0, law), (0.0, 1.0));
 ~~~
 
 Check settings before raw conversion can map a NaN to center or silence.
-Handle any application mute sentinel first. Finite levels still use the
-usual floor and cap.
+Translate mute and top-of-travel sentinels before validation. Raw conversion
+maps negative infinity to zero gain, but the check rejects both infinities
+because it cannot distinguish a sentinel from a fault. If your policy clamps
+out-of-range values, clamp before checking and preserve NaN for rejection.
+Finite levels still use the usual floor and cap.
 
 ~~~rust
 use transit_audio_gain::{checked_level_db, checked_pan_position};

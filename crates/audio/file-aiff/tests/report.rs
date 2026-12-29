@@ -166,3 +166,25 @@ fn one_work_unit_short_never_commits_half_a_stereo_frame() {
         assert_eq!(reports, [finite(2, f64::from(f32::from_bits(1))), finite(2, f64::from(f32::from_bits(0x007f_ffff)))]);
     }
 }
+
+#[test]
+fn reported_prefix_stops_at_declared_end_with_spare_output() {
+    for (bits, tag, data, sample) in
+        [(24, None, &[0x40, 0, 0][..], Sample::Signed(1 << 22)), (32, Some(*b"fl32"), &[0x3f, 0, 0, 0][..], Sample::Float32(0x3f00_0000))]
+    {
+        let file = oracle::file(1, 1, bits, tag, data);
+        let i = inspect(&file);
+        let mut scratch = [0; 4];
+        let mut r = Reader::new(i.layout().unwrap(), Padding::Reject, limits(), &mut scratch).unwrap();
+        let offset = r.progress().need.unwrap().offset;
+        let mut window = file[offset as usize..].to_vec();
+        window.extend_from_slice(&[0xff; 8]);
+        let mut dst = [GUARD; 3];
+        let mut reports = [ChannelReport::default()];
+        let step = r.read_with_report(offset, &window, true, &mut dst, &mut reports).unwrap();
+        assert_eq!((step.consumed, step.produced), (data.len(), 1));
+        assert!(step.need.is_none());
+        assert_eq!(dst, [sample, GUARD, GUARD]);
+        assert_eq!(reports, [finite(1, 0.5)]);
+    }
+}

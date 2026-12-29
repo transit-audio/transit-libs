@@ -27,6 +27,11 @@ Licensed under MIT OR Apache-2.0. See [NOTICE](NOTICE).
 
 ## Checked interleaved decoding
 
+Binary64 narrowing requires round-to-nearest, ties-to-even and gradual
+underflow. Disable flush-to-zero and denormals-are-zero for qualified
+results. With flushing enabled a result in the binary32 subnormal range
+can become signed zero. The decoder does not change the host environment.
+
 Use [source observations](docs/adr/0005-observed-decode.md) to distinguish
 nonfinite samples from finite values above unity. This conversion loses
 precision for binary64 and wide integers. Keep the original bytes for

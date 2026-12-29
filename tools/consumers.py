@@ -110,6 +110,7 @@ def verify(tmp):
                 shutil.copy(dest / "tests/report.rs", tests)
             if name == "transit-audio-pcm":
                 shutil.copy(dest / "tests/decode.rs", tests)
+                shutil.copy(dest / "tests/boundary.rs", tests)
             if name == "transit-audio-loudness":
                 shutil.copy(dest / "tests/reset_weights.rs", tests)
                 for suite in ("measurement", "measurement_words", "live", "peak"):

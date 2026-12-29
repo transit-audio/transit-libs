@@ -94,3 +94,21 @@ fn sufficient_peak_and_partitions_preserve_bits() {
         }
     }
 }
+
+#[test]
+fn distinguish_infinite_source_from_negative_overflow() {
+    let (mut a, mut b) = ([0.; TABLE_LEN], [0.; TABLE_LEN]);
+    let t = SincTable::prepare(&mut a, &mut b);
+    for input in [f32::INFINITY, f32::NEG_INFINITY] {
+        let mut lane = [0.; 64];
+        lane[32] = input;
+        let mut out = [0.];
+        assert_eq!(read_frame_with_status(&t, &Planar(&[&lane]), 32., 1., &mut out), ReadStatus::InputNonfinite);
+        assert_eq!(out[0].to_bits(), 0x7fc0_0000);
+    }
+    let lane = [-f32::MAX; 64];
+    assert_eq!(read(&t, &lane, 32., 2.), f32::NEG_INFINITY);
+    let mut out = [0.];
+    assert_eq!(read_frame_with_status(&t, &Planar(&[&lane]), 32., 2., &mut out), ReadStatus::ArithmeticOverflow);
+    assert_eq!(out[0].to_bits(), 0x7fc0_0000);
+}
