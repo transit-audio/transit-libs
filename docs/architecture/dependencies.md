@@ -3,6 +3,13 @@
 Arrows point from dependencies to their direct consumers. Rectangles are
 workspace crates. Rounded nodes are external packages.
 
+Use a domain folder, an optional family folder and a crate folder, with
+a published name that follows those words and remains independent of the path.
+Under audio, `file/<container>` owns file structure and encoded frame access.
+`codec/<codec>` owns compressed sample conversion and inseparable framing.
+Neither family depends on the other. Consumers compose them. Uncompressed
+sample conversion stays in PCM.
+
 ## Production
 
 Tier 0 has no internal production dependencies. Each consumer sits one tier

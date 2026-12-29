@@ -54,11 +54,11 @@ files are separate qualification inputs and are excluded from the archive.
 
 [Sample history](crates/audio/delay/README.md) uses independently authored Rust and synthetic tests. See its [source record](crates/audio/delay/docs/adr/0001-contract.md).
 
-[WAVE inspection](crates/audio/file-wav/README.md) uses independently
-authored Rust and synthetic tests. Its [source record](crates/audio/file-wav/docs/adr/0001-contract.md)
+[WAVE inspection](crates/audio/file/wav/README.md) uses independently
+authored Rust and synthetic tests. Its [source record](crates/audio/file/wav/docs/adr/0001-contract.md)
 identifies the field references and the separation between implementation
 and qualification.
 
-[AIFF interchange](crates/audio/file-aiff/README.md) uses independently
-authored Rust and synthetic fixtures. The [source record](crates/audio/file-aiff/docs/adr/0001-contract.md)
+[AIFF interchange](crates/audio/file/aiff/README.md) uses independently
+authored Rust and synthetic fixtures. The [source record](crates/audio/file/aiff/docs/adr/0001-contract.md)
 describes the specification inputs, separate author sessions and audit limits.
