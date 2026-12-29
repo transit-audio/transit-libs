@@ -29,6 +29,11 @@ worker. Retry `Changed` later and check the run ID before display.
   writer's error and `diagnostics().fault` for the first failing frame.
   The view returns `Invalid` without a reason. The meter retains the fault
   after hand-back. Reset before measuring again.
+- Safe bounds and division checks remain in the compiled writer. The
+  admitted rates give 441 or 480 frames per tick. Construction reserves
+  both histories through the frame limit, and the writer checks that
+  limit before appending. These invariants keep the panic paths
+  unreachable for valid plans.
 - Both handles borrow the meter. End both borrows before finishing or
   resetting. The [two-reader example](tests/live.rs) uses scoped threads.
   A callback requiring `'static` cannot borrow a local meter this way.
