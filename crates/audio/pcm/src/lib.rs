@@ -71,4 +71,4 @@ pub fn encode_i32_le(sample: f32) -> [u8; 4] {
 }
 
 mod boundary;
-pub use boundary::{BoundaryError, Counts, sanitize_interleaved, sanitize_planar};
+pub use boundary::{SanitizeCounts, SanitizeError, sanitize_interleaved, sanitize_planar};

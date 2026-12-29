@@ -6,7 +6,8 @@ const INF: u32 = f32::INFINITY.to_bits();
 
 /// Overwritten once per successful call, in input channel order.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Counts {
+#[non_exhaustive]
+pub struct SanitizeCounts {
     /// Number of NaNs and infinities replaced by positive zero.
     pub nonfinite: usize,
     /// Finite input magnitudes strictly above the caller's limit.
@@ -19,7 +20,7 @@ pub struct Counts {
 
 /// First failed check. Neither samples nor reports are modified on failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoundaryError {
+pub enum SanitizeError {
     /// The limit was negative or nonfinite.
     Limit,
     /// Zero channels or a report length different from the channel count.
@@ -28,14 +29,14 @@ pub enum BoundaryError {
     Shape,
 }
 
-fn validate(limit: f32, channels: usize, reports: &[Counts]) -> Result<u32, BoundaryError> {
+fn validate(limit: f32, channels: usize, reports: &[SanitizeCounts]) -> Result<u32, SanitizeError> {
     let word = limit.to_bits();
     let magnitude = word & !SIGN;
     if magnitude >= INF || (word & SIGN != 0 && magnitude != 0) {
-        return Err(BoundaryError::Limit);
+        return Err(SanitizeError::Limit);
     }
     if channels == 0 || reports.len() != channels {
-        return Err(BoundaryError::Channels);
+        return Err(SanitizeError::Channels);
     }
     Ok(magnitude)
 }
@@ -53,7 +54,7 @@ fn classify(sample: &mut f32, threshold: u32) -> [u32; 4] {
     [invalid as u32, (mag > threshold) as u32, (mag >= ONE) as u32, (mag > ONE) as u32]
 }
 
-impl Counts {
+impl SanitizeCounts {
     #[inline]
     fn add(&mut self, [bad, over, rail, clip]: [u32; 4]) {
         self.nonfinite += bad as usize;
@@ -64,8 +65,8 @@ impl Counts {
 }
 
 #[inline(always)]
-fn scan<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [Counts; N]) {
-    *reports = [Counts::default(); N];
+fn scan<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [SanitizeCounts; N]) {
+    *reports = [SanitizeCounts::default(); N];
     // The tile size is divisible by both contiguous strides. Each u32
     // partial count is bounded by the number of samples in the tile.
     if samples.len() <= 65_536 {
@@ -78,7 +79,7 @@ fn scan<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [Coun
 }
 
 #[inline]
-fn contiguous<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [Counts; N]) {
+fn contiguous<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [SanitizeCounts; N]) {
     // At unity the strict threshold and clipping comparisons coincide.
     if threshold == ONE { scan(samples, ONE, reports) } else { scan(samples, threshold, reports) }
 }
@@ -86,7 +87,7 @@ fn contiguous<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut
 // Process up to four adjacent channels per pass over a tile. Every sample
 // belongs to exactly one group. Keep the strided working set bounded.
 #[inline(always)]
-fn accumulate_group<const N: usize>(block: &mut [f32], stride: usize, start: usize, threshold: u32, dst: &mut [Counts; N]) {
+fn accumulate_group<const N: usize>(block: &mut [f32], stride: usize, start: usize, threshold: u32, dst: &mut [SanitizeCounts; N]) {
     let mut lanes = [[0u32; 4]; N];
     for frame in block.chunks_exact_mut(stride) {
         let f = &mut frame[start..start + N];
@@ -103,8 +104,8 @@ fn accumulate_group<const N: usize>(block: &mut [f32], stride: usize, start: usi
 }
 
 #[inline(always)]
-fn wide(samples: &mut [f32], threshold: u32, reports: &mut [Counts], channels: usize) {
-    reports.fill(Counts::default());
+fn wide(samples: &mut [f32], threshold: u32, reports: &mut [SanitizeCounts], channels: usize) {
+    reports.fill(SanitizeCounts::default());
     for block in samples.chunks_mut(channels.saturating_mul(256)) {
         let (groups, tail) = reports.as_chunks_mut::<4>();
         for (index, dst) in groups.iter_mut().enumerate() {
@@ -121,10 +122,10 @@ fn wide(samples: &mut [f32], threshold: u32, reports: &mut [Counts], channels: u
 }
 
 /// Zero nonfinite samples and clip finite samples to [-1, 1] in frame order.
-/// The finite nonnegative limit affects only [Counts::over_limit].
+/// The finite nonnegative limit affects only [SanitizeCounts::over_limit].
 /// Overwrite all reports and return the frame count, including for empty input.
-/// See [BoundaryError] for validation order.
-pub fn sanitize_interleaved(samples: &mut [f32], channels: usize, limit: f32, reports: &mut [Counts]) -> Result<usize, BoundaryError> {
+/// See [SanitizeError] for validation order.
+pub fn sanitize_interleaved(samples: &mut [f32], channels: usize, limit: f32, reports: &mut [SanitizeCounts]) -> Result<usize, SanitizeError> {
     let threshold = validate(limit, channels, reports)?;
     match reports {
         [mono] => {
@@ -133,16 +134,16 @@ pub fn sanitize_interleaved(samples: &mut [f32], channels: usize, limit: f32, re
         }
         [left, right] => {
             if !samples.len().is_multiple_of(2) {
-                return Err(BoundaryError::Shape);
+                return Err(SanitizeError::Shape);
             }
-            let mut pair = [Counts::default(); 2];
+            let mut pair = [SanitizeCounts::default(); 2];
             contiguous(samples, threshold, &mut pair);
             [*left, *right] = pair;
             Ok(samples.len() / 2)
         }
         _ => {
             if !samples.len().is_multiple_of(channels) {
-                return Err(BoundaryError::Shape);
+                return Err(SanitizeError::Shape);
             }
             // Keep the stride constant for common wide layouts. This lets
             // the compiler simplify indexing across four-channel groups.
@@ -158,11 +159,11 @@ pub fn sanitize_interleaved(samples: &mut [f32], channels: usize, limit: f32, re
 
 /// Like [sanitize_interleaved], with one equally long plane per channel.
 /// The returned count is the length of one plane.
-pub fn sanitize_planar(planes: &mut [&mut [f32]], limit: f32, reports: &mut [Counts]) -> Result<usize, BoundaryError> {
+pub fn sanitize_planar(planes: &mut [&mut [f32]], limit: f32, reports: &mut [SanitizeCounts]) -> Result<usize, SanitizeError> {
     let threshold = validate(limit, planes.len(), reports)?;
     let frames = planes[0].len();
     if planes.iter().any(|p| p.len() != frames) {
-        return Err(BoundaryError::Shape);
+        return Err(SanitizeError::Shape);
     }
     for (report, plane) in reports.iter_mut().zip(planes) {
         contiguous(plane, threshold, core::array::from_mut(report));

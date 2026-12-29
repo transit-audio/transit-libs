@@ -26,3 +26,12 @@ the original samples first if needed. Existing calls require no migration.
 Test bit patterns, shape refusal, layouts and partitions against an independent
 predicate. Require consumer timing before adoption. Revisit if formats require
 different ranges or if another statistic has a demonstrated consumer.
+
+## Names before first adoption
+
+Use SanitizeCounts and SanitizeError instead of Counts and BoundaryError.
+The old names lose context at the call site. Use Default to construct the
+non-exhaustive counts so that future reports can add fields. The two
+function signatures otherwise stay unchanged. Retaining aliases would
+duplicate an unpublished API. Check all examples, layouts and validation
+failures. Reopen if a different reporting contract is needed.
