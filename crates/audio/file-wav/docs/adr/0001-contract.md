@@ -1,6 +1,6 @@
 # 0001 · Reader scope and provenance
 
-The [workspace decision](../../../../../docs/adr/0023-wav.md) separates
+The workspace decision `docs/adr/0023-wav.md` separates
 inspection from frame access. The package owns neither storage nor
 scheduling. It does not repair files, choose a decoder or produce floats.
 
