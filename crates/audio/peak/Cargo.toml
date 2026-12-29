@@ -10,3 +10,7 @@ readme = "README.md"
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "report"
+harness = false

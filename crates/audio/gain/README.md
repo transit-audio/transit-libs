@@ -23,3 +23,14 @@ Transit Libraries independently implemented the conversions, grid tests and
 benchmarks against the Transit numerical contract and reference tables.
 
 MIT OR Apache-2.0. See the packaged `NOTICE` file.
+
+Validate settings once before processing. The cap check covers the numerical
+domain. The accuracy qualification above still applies only to the listed caps.
+
+~~~rust
+use transit_audio_gain::{checked_cap, checked_pan_law, db_to_gain_f64, pan_gains};
+let cap = checked_cap(24.0).unwrap();
+let law = checked_pan_law(-3.0).unwrap();
+assert_eq!(db_to_gain_f64(20.0, cap), 10.0);
+assert_eq!(pan_gains(1.0, law), (0.0, 1.0));
+~~~
