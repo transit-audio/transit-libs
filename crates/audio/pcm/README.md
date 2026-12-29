@@ -28,7 +28,7 @@ Licensed under MIT OR Apache-2.0. See [NOTICE](NOTICE).
 ## Optional floating sample pass
 
 For caller-owned buffers, map all nonfinite values to positive zero and
-clip finite samples to the unit interval. The threshold controls counting
+clip finite samples to [-1, 1]. The threshold controls counting
 only. A refusal leaves both buffers unchanged. Handle it before using the
 samples. Counts replace the previous block's totals.
 

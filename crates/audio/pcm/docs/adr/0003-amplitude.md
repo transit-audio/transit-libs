@@ -1,7 +1,7 @@
 # 0003 · Optional normalized amplitude pass
 
 Extend [0001](0001-contract.md) independently of integer encoding.
-Consumers of floating samples also need a defined unit interval and
+Consumers of floating samples also need the range [-1, 1] and
 per-channel totals. Fusing this with every encoder would change the sign
 saturation of infinities and impose accounting on callers that do not use it.
 
@@ -11,7 +11,8 @@ Use caller-owned buffers and overwrite each report, even on empty success.
 No allocation, state across calls, layout conversion or channel routing.
 
 Classify signless words before changing any sample. Map every nonfinite to
-positive zero and increment only nonfinite. On finite samples count strict
+positive zero and increment only nonfinite. A floating-point clamp alone
+sends infinities to their signed rails and leaves NaNs in the buffer. On finite samples count strict
 excess over the supplied finite nonnegative threshold, treating -0 as +0.
 Clip strictly outside [-1, 1] preserving sign. Preserve all other finite bits.
 Count exact rails after clipping. Changed = nonfinite + clipped. Original

@@ -129,3 +129,17 @@ fn long_contiguous_counts_do_not_wrap() {
     assert_eq!(counts[0], Counts { nonfinite: data.len(), ..Counts::default() });
     assert!(data.iter().all(|x| x.to_bits() == 0));
 }
+
+#[test]
+fn last_plane_must_match_even_when_first_pair_agrees() {
+    let mut left = [2., 3.];
+    let mut right = [-2., -3.];
+    let mut last = [f32::INFINITY];
+    let old = [Counts { clipped: 17, ..Counts::default() }; 3];
+    let mut reports = old;
+    assert_eq!(sanitize_planar(&mut [&mut left, &mut right, &mut last], 1., &mut reports), Err(Shape));
+    assert_eq!(left, [2., 3.]);
+    assert_eq!(right, [-2., -3.]);
+    assert_eq!(last, [f32::INFINITY]);
+    assert_eq!(reports, old);
+}
