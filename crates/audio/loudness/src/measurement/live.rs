@@ -91,6 +91,7 @@ pub struct LiveSlot {
     publication: Publication,
     report: Option<Report>,
 }
+const _: () = assert!(size_of::<LiveSlot>() <= 112 * 1024);
 impl LiveSlot {
     pub const fn empty() -> Self {
         Self { engine: Engine::EMPTY, publication: Publication::new(0), report: None }
@@ -139,6 +140,16 @@ impl Log<'_> {
 /// Exact live history for up to 24 hours. Prepare, reset and finish off thread.
 /// Supply a fresh run ID across all banks while earlier reports are observable.
 /// The host must discard reports for a bank it no longer presents.
+///
+/// A reader pins the bank until its last use.
+/// ```compile_fail,E0499
+/// use transit_audio_loudness::measurement::Live;
+/// fn reset_too_early(meter: &mut Live<'_>) {
+///     let (_, view) = meter.split().unwrap();
+///     meter.reset(42);
+///     let _ = view.read(&mut []);
+/// }
+/// ```
 pub struct Live<'a> {
     slot: &'a mut LiveSlot,
     log: Log<'a>,
@@ -220,11 +231,25 @@ impl Writer<'_> {
         if ev.progress.tick_closed {
             let tick = ev.progress.analysis / u64::from(self.log.plan.analysis_rate() / 100);
             p.stamp.store(BUSY, SeqCst);
+            #[cfg(test)]
+            assert_eq!(p.stamp.load(SeqCst), BUSY);
             if let Some(v) = ev.integrated {
                 self.log.i[(tick / 10 - 4) as usize].0.store(v.to_bits(), Relaxed)
             }
             if let Some(v) = ev.range {
                 self.log.r[(tick / 10 - 30) as usize].0.store(v.to_bits(), Relaxed)
+            }
+            #[cfg(test)]
+            {
+                // A premature commit must be detected before metadata can
+                // expose counts for a prefix that has not yet been written.
+                assert_eq!(p.stamp.load(SeqCst), BUSY);
+                if let Some(v) = ev.integrated {
+                    assert_eq!(self.log.i[(tick / 10 - 4) as usize].0.load(Relaxed), v.to_bits());
+                }
+                if let Some(v) = ev.range {
+                    assert_eq!(self.log.r[(tick / 10 - 30) as usize].0.load(Relaxed), v.to_bits());
+                }
             }
             p.publish(self.diagnostics(), &self.engine.cells, tick);
         }
@@ -250,8 +275,32 @@ impl View<'_> {
 mod tests {
     use super::*;
     #[test]
+    fn publication_order() {
+        let mut ps = PlanSlot::empty();
+        let layout = Layout::new(1, &[Lane::standard(Role::C).ok()]).unwrap();
+        let plan = Plan::prepare(48000, &layout, &mut ps).unwrap();
+        let mut bank = LiveSlot::empty();
+        let mut i = [const { Word::zero() }; 27];
+        let mut r = [Word::zero()];
+        let mut live = Live::new(plan, 144000, 99, &mut bank, &mut i, &mut r).unwrap();
+        let (mut w, v) = live.split().unwrap();
+        for j in 0..144000 {
+            w.push(&[if j % 2 == 0 { 1. } else { -1. }]).unwrap();
+        }
+        let report = v.read(&mut [0.; 27]).unwrap();
+        assert_eq!(report.integrated().kept, 27);
+        assert_eq!(report.range().kept, 1);
+    }
+    #[test]
     fn interleavings() {
         for cut in 0..3 {
+            let bank = Publication::new(7);
+            assert_eq!(
+                bank.capture(7, |n| if n == cut {
+                    bank.run.store(8, SeqCst)
+                }),
+                Err(Error::Changed)
+            );
             for next in [BUSY, INVALID, 2] {
                 let p = Publication::new(7);
                 p.stamp.store(1, SeqCst);

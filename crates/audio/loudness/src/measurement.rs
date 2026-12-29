@@ -463,8 +463,9 @@ impl Life {
     }
     fn commit(&mut self, tick: bool, hop: bool) -> Progress {
         self.status = Status::Accumulating;
-        self.diag.source += 1;
-        self.diag.analysis += 1;
+        // check() excluded u64::MAX and direct rates emit one frame per push.
+        self.diag.source = (u128::from(self.diag.source) + 1) as u64;
+        self.diag.analysis = (u128::from(self.diag.analysis) + 1) as u64;
         Progress { source: self.diag.source, analysis: self.diag.analysis, emitted: true, tick_closed: tick, hop_closed: hop }
     }
     fn report<T: Copy>(&self, saved: &Option<T>) -> Result<T> {

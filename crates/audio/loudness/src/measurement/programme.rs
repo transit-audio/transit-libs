@@ -96,7 +96,7 @@ impl Engine {
         if !self.tick_sum.is_finite() || !self.step_sum.is_finite() {
             return Err(self.life.fail(Error::Overflow(Stage::Window), None));
         }
-        let end = self.life.diag.analysis + 1;
+        let end = (u128::from(self.life.diag.analysis) + 1) as u64;
         let t = u64::from(plan.rate() / 100);
         let tick = end.is_multiple_of(t);
         let hop = end.is_multiple_of(10 * t);
@@ -166,6 +166,7 @@ pub struct ProgrammeSlot {
     engine: Engine,
     report: Option<Report>,
 }
+const _: () = assert!(size_of::<ProgrammeSlot>() <= 80 * 1024);
 impl ProgrammeSlot {
     pub const fn empty() -> Self {
         Self { engine: Engine::EMPTY, report: None }

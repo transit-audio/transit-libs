@@ -179,6 +179,7 @@ pub struct PeakSlot {
     channels: [Channel; 16],
     report: Option<PeakReport>,
 }
+const _: () = assert!(size_of::<PeakSlot>() <= 12 * 1024);
 impl PeakSlot {
     pub const fn empty() -> Self {
         Self { life: Life::EMPTY, channels: [Channel::EMPTY; 16], report: None }
