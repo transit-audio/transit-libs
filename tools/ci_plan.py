@@ -10,11 +10,17 @@ PROSE = frozenset("docs/architecture/" + name + ".md" for name in (
     "dsp-review", "engineering-guidance", "extraction-review",
     "musical-time-review", "pcm-review", "primitive-review",
 ))
-MAC = "macos-15"
+MAC = "macos-latest"
 MSRV = "1.90.0"
+DSP_ARCH = {
+    "windows-latest": "x86_64",
+    "ubuntu-latest": "x86_64",
+    MAC: "aarch64",
+    "ubuntu-24.04-arm": "aarch64",
+}
 TARGETS = {
     "verify": ("windows-latest", "ubuntu-latest", MAC),
-    "compare": ("windows-latest", "ubuntu-latest", MAC, "ubuntu-24.04-arm"),
+    "compare": tuple(DSP_ARCH),
 }
 
 
@@ -50,7 +56,10 @@ def plan(kind, event, base, mode):
             if phase == "full" or (phase == "pr" and not deferred) or (
                 phase == "macos-msrv" and deferred
             ):
-                jobs.append({"os": target, "rust": rust})
+                row = {"os": target, "rust": rust}
+                if kind == "compare":
+                    row["arch"] = DSP_ARCH[target]
+                jobs.append(row)
     return phase, jobs
 
 
