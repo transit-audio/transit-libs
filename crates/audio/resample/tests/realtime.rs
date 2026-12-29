@@ -8,7 +8,7 @@ mod common;
 use std::cell::Cell;
 
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
-use transit_audio_resample::{Frames, Interleaved, MAX_RATE, SincTable, direct, halo, read_frame, taps};
+use transit_audio_resample::{Frames, Interleaved, MAX_RATE, ReadStatus, SincTable, direct, halo, read_frame, read_frame_with_status, taps};
 
 #[global_allocator]
 static ALLOC: &StatsAlloc<std::alloc::System> = &INSTRUMENTED_SYSTEM;
@@ -41,6 +41,7 @@ fn reading_does_not_allocate() {
                 let x = 4000.0 + f64::from(j) * 0.37;
                 read_frame(t, &s, x, q, &mut out);
                 sum += out[0] + out[1];
+                assert_eq!(read_frame_with_status(t, stereo, x, q, &mut out), ReadStatus::Finite);
                 read_frame(t, stereo, x, q, &mut out);
                 sum += out[0] + out[1];
                 sum += direct(x, q).map_or(0.0, |k| k as f32);
@@ -90,6 +91,10 @@ fn one_frame_reads_a_bounded_ascending_tap_set() {
             let src = Counting { calls: Cell::new(0), last: Cell::new(i64::MIN) };
             let mut out = [0.0f32; 2];
             read_frame(t, &src, x, q, &mut out);
+            let count = src.calls.replace(0);
+            src.last.set(i64::MIN);
+            assert_eq!(read_frame_with_status(t, &src, x, q, &mut out), ReadStatus::Finite);
+            assert_eq!(count, src.calls.get());
             let per_channel = src.calls.get() / 2;
             assert_eq!(per_channel, taps(x, q).count(), "q = {q}, x = {x}");
             assert!(per_channel as f64 <= 2.0 * 16.0 * m + 1.0, "q = {q}, x = {x}: {per_channel} taps");

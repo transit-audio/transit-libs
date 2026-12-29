@@ -7,3 +7,4 @@
 - [0005 · Shared fractional distance](0005-tap-distance.md)
 - [0006 · Window preparation](0006-window-preparation.md)
 - [0007 · Index the frequency sweep in tap order](0007-sweep.md)
+- [0008 · Observe nonfinite fractional reads](0008-status.md)
