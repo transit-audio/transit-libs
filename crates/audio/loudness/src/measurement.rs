@@ -357,7 +357,7 @@ unit!(Power);
 unit!(Lufs);
 unit!(Lu);
 unit!(Magnitude);
-unit!(Dbtp);
+unit!(InterSamplePeakEstimateDbfs);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level {
     pub power: Power,

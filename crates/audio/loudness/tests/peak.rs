@@ -36,7 +36,7 @@ fn independent_full_convolutions() {
             let v = report.overall().value().unwrap();
             assert_eq!(v.lane, 1);
             assert!((v.magnitude.get() - magnitude).abs() < 1e-14);
-            assert!((v.dbtp.get() - db).abs() < 1e-11);
+            assert!((v.estimate_dbfs.get() - db).abs() < 1e-11);
             assert_eq!(report.diagnostics().source, samples.len() as u64);
             assert_eq!(meter.latest(), Err(Error::Finished));
             assert_eq!(meter.report(), Ok(report));
@@ -44,6 +44,30 @@ fn independent_full_convolutions() {
         }
     }
 }
+#[test]
+fn reset_forgets_larger_peaks_at_maximum_width() {
+    let mut storage = PeakPlanSlot::empty();
+    let plan = PeakPlan::prepare(48000, 16, PeakMethod::H16, &mut storage).unwrap();
+    let mut slot = PeakSlot::empty();
+    let mut meter = Peak::new(plan, &mut slot).unwrap();
+    let mut frame = [0.; 16];
+    frame[15] = 2.;
+    meter.push(&frame).unwrap();
+    let loud = meter.finish().unwrap();
+    assert_eq!(loud.lanes().len(), 16);
+    assert_eq!(loud.overall().value().unwrap().lane, 15);
+    meter.reset();
+    frame[15] = 0.;
+    frame[0] = 0.25;
+    meter.push(&frame).unwrap();
+    let quiet = meter.finish().unwrap();
+    assert_eq!(quiet.lanes()[15], Reading::NoSignal);
+    let peak = quiet.overall().value().unwrap();
+    assert_eq!(peak.lane, 0);
+    assert_eq!(peak.magnitude.get(), 0.25);
+    assert_eq!(loud.overall().value().unwrap().magnitude.get(), 2.);
+}
+
 #[test]
 fn floor_ties_faults() {
     let mut storage = PeakPlanSlot::empty();

@@ -57,3 +57,29 @@ zero between samples, convolve in full and keep both tails. Compare
 maximum absolute magnitude and 20 log10 of that magnitude. The four
 controls test an impulse, a sign change, an abrupt ending and a longer
 deterministic sequence. They do not bound the error on arbitrary audio.
+
+### Interpreting the estimate
+
+`PeakValue::estimate_dbfs` reports 20 log10 of the estimated magnitude,
+with unit magnitude at 0 dBFS. Use it as an estimate. It cannot guarantee
+that reconstructed audio stays below a clipping threshold.
+
+- **Steady sinusoids.** Through 0.45 times the sample rate, the analytical
+  under-read bound is 0.15 dB relative to the continuous crest. The nearest
+  point on the 8x grid can miss the crest by up to half a grid interval.
+  At the band edge this costs about 0.136 dB, with up to 0.012 dB more
+  from passband droop. The largest observed under-read was 0.113 dB
+  at 4/9 of the sample rate.
+- **Near Nyquist.** No finite under-read bound holds for short signals.
+  At the worst phase, 100 samples of a unit sinusoid at 0.499 times the
+  sample rate read about -7.4 dBFS. The observed segment can sit entirely
+  near a null of the sampled envelope.
+- **Abrupt signals.** Differences depend on the reference interpolator.
+  Against a longer full-band filter the estimate was 0.08 dB lower for
+  impulse pairs and 1.1 dB lower for 16 alternating full-scale samples.
+  These examples give no general allowance for transients.
+- **Maximum output.** For input samples in [-1, 1], the largest sum of
+  absolute coefficients across the eight composite phases bounds the
+  magnitude by 2.5611, or +8.17 dBFS. A constructed sign sequence
+  reached +8.168648 dBFS. This bound concerns output relative to the
+  input sample limit, independent of any continuous reconstruction.

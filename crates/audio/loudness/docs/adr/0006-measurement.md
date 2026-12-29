@@ -7,7 +7,8 @@ after qualification. No automatic pin change.
 
 ## Decision
 
-Implement L4.2 in three reviewable parts. Accept 44100 and 48000 Hz,
+Measure programme loudness and estimate inter-sample peaks from raw frames.
+Accept 44100 and 48000 Hz,
 one to sixteen ordered rendered speakers. Reject other rates until a
 separate decision after native qualification. Choose conventional roles
 or attest geometry and supply a bounded custom power weight. Counting
@@ -31,7 +32,9 @@ finalization can reorder power history. Live retains up to 24 hours in
 append-only atomic words. Publish coherent ticks without waiting, copy
 on a worker and gate there. Expose the run identity and capacity latch.
 Report estimated 8x inter-sample peaks separately on all source lanes,
-including LFE, with an independent drain. No clipping guarantee.
+including LFE, with an independent drain. Express the estimate in dBFS
+using `PeakValue::estimate_dbfs` and `InterSamplePeakEstimateDbfs`.
+The name reflects the limits of finite interpolation. No clipping guarantee.
 
 ## Alternatives and verification
 

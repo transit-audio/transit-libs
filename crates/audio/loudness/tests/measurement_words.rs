@@ -38,7 +38,7 @@ fn ordered_words() {
             z.maximum_momentary().value().unwrap().level.power.get(),
             z.maximum_short_term().value().unwrap().level.power.get(),
             h.magnitude.get(),
-            h.dbtp.get(),
+            h.estimate_dbfs.get(),
         ]
         .map(f64::to_bits);
         let pin = if rate == 44100 {

@@ -45,7 +45,8 @@ Use `PeakPlan` and `Peak` separately for the H16 **8x inter-sample peak
 estimate**. Abrupt cuts and near-Nyquist signals can exceed it. Feed the
 same raw frames, including any LFE lane. The estimate lags by 17.875
 source frames. Call `finish` off thread to include the final response.
-See the [peak example](tests/peak.rs).
+Read `PeakValue::estimate_dbfs` for the estimate in dBFS. See the
+[peak example](tests/peak.rs) and [measured limits](docs/measurement.md#interpreting-the-estimate).
 
 ### Integrated loudness from K-weighted frames
 
