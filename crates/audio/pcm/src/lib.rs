@@ -1,4 +1,4 @@
-//! Signed little-endian PCM and normalized linear amplitudes.
+//! Sample conversion and per-channel source observations.
 //! Infinities saturate by sign. Both zeros encode as silence.
 //!
 //! ```
@@ -69,3 +69,6 @@ pub fn encode_i32_le(sample: f32) -> [u8; 4] {
     let code = (SCALE_32 * sample) as i32;
     code.to_le_bytes()
 }
+
+mod decode;
+pub use decode::{ByteOrder, ChannelReport, DecodeError, Encoding, decode_interleaved};
