@@ -152,7 +152,7 @@ impl Log<'_> {
 /// ```
 pub struct Live<'a> {
     slot: &'a mut LiveSlot,
-    log: Log<'a>,
+    history: Log<'a>,
     cap: u64,
 }
 impl<'a> Live<'a> {
@@ -173,13 +173,16 @@ impl<'a> Live<'a> {
             return Err(Error::Capacity);
         }
         slot.start(run_id);
-        Ok(Self { slot, log: Log { plan, i: &i[..req.integrated.count], r: &r[..req.range.count] }, cap })
+        Ok(Self { slot, history: Log { plan, i: &i[..req.integrated.count], r: &r[..req.range.count] }, cap })
     }
     pub fn split(&mut self) -> Result<(Writer<'_>, View<'_>)> {
         self.slot.engine.life.open()?;
         let publication = &self.slot.publication;
         let run = publication.run.load(SeqCst);
-        Ok((Writer { engine: &mut self.slot.engine, publication, log: self.log, cap: self.cap }, View { publication, log: self.log, run }))
+        Ok((
+            Writer { engine: &mut self.slot.engine, publication, history: self.history, cap: self.cap },
+            View { publication, history: self.history, run },
+        ))
     }
     pub fn status(&self) -> Status {
         self.slot.engine.life.status
@@ -198,7 +201,7 @@ impl<'a> Live<'a> {
         if self.status() == Status::Empty {
             return Err(Error::Empty);
         }
-        let report = self.log.report(self.diagnostics(), self.slot.engine.cells, true, scratch)?;
+        let report = self.history.report(self.diagnostics(), self.slot.engine.cells, true, scratch)?;
         self.slot.report = Some(report);
         self.slot.engine.life.status = Status::Finished;
         Ok(report)
@@ -209,7 +212,7 @@ impl<'a> Live<'a> {
 pub struct Writer<'a> {
     engine: &'a mut Engine,
     publication: &'a Publication,
-    log: Log<'a>,
+    history: Log<'a>,
     cap: u64,
 }
 impl Writer<'_> {
@@ -227,17 +230,17 @@ impl Writer<'_> {
             }
             return Err(Error::Capacity);
         }
-        let ev = self.engine.push(self.log.plan, self.cap, frame).inspect_err(|_| p.stamp.store(INVALID, SeqCst))?;
+        let ev = self.engine.push(self.history.plan, self.cap, frame).inspect_err(|_| p.stamp.store(INVALID, SeqCst))?;
         if ev.progress.tick_closed {
-            let tick = ev.progress.analysis / u64::from(self.log.plan.analysis_rate() / 100);
+            let tick = ev.progress.analysis / u64::from(self.history.plan.analysis_rate() / 100);
             p.stamp.store(BUSY, SeqCst);
             #[cfg(test)]
             assert_eq!(p.stamp.load(SeqCst), BUSY);
             if let Some(v) = ev.integrated {
-                self.log.i[(tick / 10 - 4) as usize].0.store(v.to_bits(), Relaxed)
+                self.history.i[(tick / 10 - 4) as usize].0.store(v.to_bits(), Relaxed)
             }
             if let Some(v) = ev.range {
-                self.log.r[(tick / 10 - 30) as usize].0.store(v.to_bits(), Relaxed)
+                self.history.r[(tick / 10 - 30) as usize].0.store(v.to_bits(), Relaxed)
             }
             #[cfg(test)]
             {
@@ -245,10 +248,10 @@ impl Writer<'_> {
                 // expose counts for a prefix that has not yet been written.
                 assert_eq!(p.stamp.load(SeqCst), BUSY);
                 if let Some(v) = ev.integrated {
-                    assert_eq!(self.log.i[(tick / 10 - 4) as usize].0.load(Relaxed), v.to_bits());
+                    assert_eq!(self.history.i[(tick / 10 - 4) as usize].0.load(Relaxed), v.to_bits());
                 }
                 if let Some(v) = ev.range {
-                    assert_eq!(self.log.r[(tick / 10 - 30) as usize].0.load(Relaxed), v.to_bits());
+                    assert_eq!(self.history.r[(tick / 10 - 30) as usize].0.load(Relaxed), v.to_bits());
                 }
             }
             p.publish(self.diagnostics(), &self.engine.cells, tick);
@@ -260,14 +263,14 @@ impl Writer<'_> {
 /// Share by reference across readers. Each read needs its own scratch off thread.
 pub struct View<'a> {
     publication: &'a Publication,
-    log: Log<'a>,
+    history: Log<'a>,
     run: u64,
 }
 impl View<'_> {
     /// Capture one complete 10 ms tick. On Changed, retry later.
     pub fn read(&self, scratch: &mut [f64]) -> Result<Report> {
         let (diag, cells) = self.publication.capture(self.run, |_| {})?;
-        self.log.report(diag, cells, false, scratch)
+        self.history.report(diag, cells, false, scratch)
     }
 }
 
