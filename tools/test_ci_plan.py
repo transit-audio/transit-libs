@@ -12,8 +12,8 @@ import ci_plan
 
 class Plan(unittest.TestCase):
     def test_matrix(self):
-        for kind, hosts in (("verify", ["windows-latest", "ubuntu-latest", "macos-15"]),
-                            ("compare", ["windows-latest", "ubuntu-latest", "macos-15",
+        for kind, hosts in (("verify", ["windows-latest", "ubuntu-latest", "macos-latest"]),
+                            ("compare", ["windows-latest", "ubuntu-latest", "macos-latest",
                                          "ubuntu-24.04-arm"])):
             expected = {(host, rust) for host in hosts for rust in ("1.90.0", "stable")}
 
@@ -21,9 +21,13 @@ class Plan(unittest.TestCase):
                 _, rows = ci_plan.plan(kind, event, "", mode)
                 result = {(j["os"], j["rust"]) for j in rows}
                 self.assertEqual(len(rows), len(result))
+                if kind == "compare":
+                    for row in rows:
+                        arm = row["os"] in ("macos-latest", "ubuntu-24.04-arm")
+                        self.assertEqual(row["arch"], "aarch64" if arm else "x86_64")
                 return result
 
-            late = {("macos-15", "1.90.0")}
+            late = {("macos-latest", "1.90.0")}
             self.assertEqual(jobs("pull_request"), expected - late)
             self.assertEqual(jobs("workflow_dispatch", "macos-msrv"), late)
             self.assertEqual(jobs("workflow_dispatch", "full"), expected)
@@ -89,8 +93,10 @@ class Plan(unittest.TestCase):
                    path=".github/workflows/verify.yml")
         step = dict(name=f"Evidence {tree} macos-msrv", conclusion="success")
         jobs = [dict(name="plan", conclusion="success", steps=[step]),
-                dict(name="verify (macos-15, 1.90.0)", conclusion="success")]
+                dict(name="verify (macos-latest, 1.90.0)", conclusion="success")]
         self.assertEqual(ci_gate.coverage(tree, run, jobs), ("verify", "macos-msrv"))
+        with self.assertRaises(ValueError):
+            ci_gate.coverage(tree, run, [jobs[0], dict(jobs[1], name="verify (macos-15, 1.90.0)")])
         # Keep all other evidence valid so each status check stands alone.
         for status in ("failure", "skipped", "cancelled", None):
             with self.subTest(workflow=status), self.assertRaises(ValueError):

@@ -37,6 +37,20 @@ rates require separate live observation. Reopen for missing checks,
 changed workflow names or targets, or if scheduling overhead offsets
 the reduction. See [Contributing](../../CONTRIBUTING.md) for the procedure.
 
+## macOS runner selection
+
+Use `macos-latest` for both compilers in both workflows. This follows
+[GitHub's stable image](https://github.com/actions/runner-images) through
+image retirements. A fixed image would require periodic label migrations.
+The supported target remains native Apple ARM64. Require the Rust host
+check in verification and run the DSP probe with an explicit expected
+architecture on every comparison job. A changed label must never skip it.
+
+Qualify the new tree with both workflows. Prior job labels cannot satisfy
+the gate. Record the actual image from job logs when comparing runs, since
+the alias can change during rollout. Revisit the pin if the image stops
+supporting either compiler or the native target.
+
 ## Rollout evidence
 
 For the 24 hours ending 2026-12-23 20:57:57 UTC, the five PR revisions
