@@ -15,6 +15,15 @@
 //! assert_eq!(meter.finish().unwrap().integrated().reading, Reading::NoSignal);
 //! ```
 mod gate;
+#[cfg(target_has_atomic = "64")]
+mod live;
+#[cfg(target_has_atomic = "64")]
+pub use live::{Live, LiveSlot, View, Word, Writer};
+
+/// Live publication requires native 64-bit loads and stores.
+pub const fn live_support() -> Result<()> {
+    if cfg!(all(target_has_atomic = "64", any(target_arch = "x86_64", target_arch = "aarch64"))) { Ok(()) } else { Err(Error::UnsupportedTarget) }
+}
 mod programme;
 use core::mem::{align_of, size_of};
 pub use programme::{Programme, ProgrammeSlot};

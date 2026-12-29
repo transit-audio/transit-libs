@@ -7,6 +7,14 @@ Specify every speaker in file order. Prepare the plan and size histories
 with `Programme::requirements` before processing. Finish off thread.
 See the [measurement evidence](docs/measurement.md) and [changes](CHANGELOG.md).
 
+For live measurement on x86-64 and AArch64, use `Live::requirements` and
+initialize both histories with `Word::zero()`. Choose a maximum duration
+of up to 24 hours. Give each run a unique ID. Only the writer belongs on
+the audio thread. Read from the shared view with separate scratch per
+worker. Coalesce requests by completed hop, refresh the tick and check
+the run and capacity before displaying results. Release both leases before
+finishing or resetting. See the [two-reader example](tests/live.rs).
+
 For frames that have already passed through K weighting use the original meters.
 
 ~~~rust
