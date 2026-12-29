@@ -2,7 +2,7 @@
 
 Inspect file structure without decoding sound, read interleaved frames into
 caller storage or export a new file to a seekable destination. The library
-uses safe Rust with no allocator or dependencies.
+uses safe Rust without allocation. It shares [source observations](docs/adr/0005-source-report.md) with PCM.
 
 **Under qualification.** See the [interchange results](docs/adr/0001-contract.md#interchange-results)
 for the encodings tested with an independent producer and reader.

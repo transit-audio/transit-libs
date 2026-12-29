@@ -1,4 +1,5 @@
 use super::*;
+pub use transit_audio_pcm::ChannelReport;
 
 /// Raw samples in interleaved channel order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +197,51 @@ impl<'a> Reader<'a> {
     /// samples. Feed the requested range. EOF refers to the end of this window.
     /// A full destination leaves remaining input unconsumed.
     pub fn read(&mut self, offset: u64, bytes: &[u8], eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
+        self.decode::<false>(offset, bytes, eof, out, &mut [])
+    }
+
+    /// Read raw samples and observe the complete delivered prefix per channel.
+    /// Require one report per channel. Shape mismatch or inability to charge
+    /// clearing leaves prior reports and progress untouched. Otherwise reports
+    /// are overwritten, including on error. See [Reader::progress] for delivery.
+    /// Zero examined means unexamined. Positions are absolute. No narrowing.
+    /// Charge one extra work unit per channel to clear and per sample observed.
+    ///
+    /// ```
+    /// use transit_audio_file_aiff::{ChannelReport, Reader, ReadError, Sample};
+    /// fn mono(reader: &mut Reader<'_>, offset: u64, data: &[u8]) -> Result<ChannelReport, ReadError> {
+    ///     let mut reports = [ChannelReport::default()];
+    ///     let mut samples = [Sample::Signed(0); 64];
+    ///     reader.read_with_report(offset, data, false, &mut samples, &mut reports)?;
+    ///     Ok(reports[0])
+    /// }
+    /// ```
+    pub fn read_with_report(
+        &mut self,
+        offset: u64,
+        bytes: &[u8],
+        eof: bool,
+        out: &mut [Sample],
+        reports: &mut [ChannelReport],
+    ) -> core::result::Result<Progress, ReadError> {
+        if reports.len() != usize::from(self.layout.channels) {
+            return Err(ReadError::Input(Error::Shape));
+        }
+        let required = add(self.meter.used.work, reports.len() as u64).map_err(ReadError::Input)?;
+        self.meter.work(required).map_err(ReadError::Input)?;
+        reports.fill(ChannelReport::default());
+        self.decode::<true>(offset, bytes, eof, out, reports)
+    }
+
+    #[inline]
+    fn decode<const REPORT: bool>(
+        &mut self,
+        offset: u64,
+        bytes: &[u8],
+        eof: bool,
+        out: &mut [Sample],
+        reports: &mut [ChannelReport],
+    ) -> core::result::Result<Progress, ReadError> {
         self.consumed = 0;
         self.produced = 0;
         self.meter.window(bytes.len() as u64).map_err(ReadError::Input)?;
@@ -217,6 +263,7 @@ impl<'a> Reader<'a> {
             return Err(ReadError::Input(Error::Shape));
         }
         let remaining = match (self.layout.encoding, self.layout.precision) {
+            _ if REPORT => out,
             (Encoding::SignedBig, 24) => self.contiguous(bytes, out, channels, |src, dst| {
                 for (slot, &[a, b, c]) in dst.iter_mut().zip(src.as_chunks::<3>().0) {
                     *slot = Sample::Signed(i32::from_be_bytes([a, b, c, 0]) >> 8);
@@ -238,6 +285,16 @@ impl<'a> Reader<'a> {
                 break;
             }
             let n = (bytes.len() - self.consumed).min(self.scratch.len() - self.fill);
+            // Before taking the last fragment, ensure we can also classify it.
+            // A strict padding refusal spends the bytes but no classification.
+            let classification = if REPORT && self.fill + n == self.scratch.len() {
+                let mut reserved = self.meter;
+                let required = add(reserved.used.work, n as u64 + channels as u64).map_err(ReadError::Input)?;
+                reserved.work(required).map_err(ReadError::Input)?;
+                Some(required)
+            } else {
+                None
+            };
             self.meter.examine(n as u64).map_err(ReadError::Input)?;
             self.scratch[self.fill..self.fill + n].copy_from_slice(&bytes[self.consumed..self.consumed + n]);
             self.fill += n;
@@ -255,7 +312,10 @@ impl<'a> Reader<'a> {
                     return Err(ReadError::Noncanonical(loc));
                 }
             }
-            for (slot, src) in dest.iter_mut().zip(self.scratch.chunks_exact(width)) {
+            if let Some(charged) = classification {
+                self.meter.used.work = charged;
+            }
+            for (channel, (slot, src)) in dest.iter_mut().zip(self.scratch.chunks_exact(width)).enumerate() {
                 // Visit the most significant byte first in either file order.
                 let push = |word: u64, &byte: &u8| (word << 8) | u64::from(byte);
                 let word = if little { src.iter().rev().fold(0, push) } else { src.iter().fold(0, push) };
@@ -264,6 +324,17 @@ impl<'a> Reader<'a> {
                     Encoding::Float64 => Sample::Float64(word),
                     _ => Sample::Signed(((word as i32) << (32 - width * 8)) >> (32 - self.layout.precision)),
                 };
+                if REPORT {
+                    let source = match *slot {
+                        Sample::Signed(code) => f64::from(code) / f64::from(1_u32 << (self.layout.precision - 1)),
+                        Sample::Float32(bits) => {
+                            let value = f32::from_bits(bits);
+                            if value.is_finite() { f64::from(value) } else { f64::NAN }
+                        }
+                        Sample::Float64(bits) => f64::from_bits(bits),
+                    };
+                    reports[channel].observe_source(self.frame.into(), source);
+                }
             }
             self.fill = 0;
             self.frame += 1;

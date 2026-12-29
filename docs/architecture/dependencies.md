@@ -15,27 +15,28 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-file-aiff"]
-        n3["transit-audio-pcm"]
-        n4["transit-audio-peak"]
-        n5["transit-audio-smoothing"]
-        n6["transit-math-portable"]
-        n7["transit-midi-notes"]
-        n8["transit-time-device-clock"]
-        n9["transit-time-musical"]
-        n10["transit-time-timecode"]
+        n2["transit-audio-pcm"]
+        n3["transit-audio-peak"]
+        n4["transit-audio-smoothing"]
+        n5["transit-math-portable"]
+        n6["transit-midi-notes"]
+        n7["transit-time-device-clock"]
+        n8["transit-time-musical"]
+        n9["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
+        n10["transit-audio-file-aiff"]
         n11["transit-audio-gain"]
         n12["transit-audio-loudness"]
         n13["transit-audio-resample"]
         n14["transit-math-fft"]
     end
-    n0 --> n6
-    n6 --> n11
-    n6 --> n12
-    n6 --> n13
-    n6 --> n14
+    n0 --> n5
+    n2 --> n10
+    n5 --> n11
+    n5 --> n12
+    n5 --> n13
+    n5 --> n14
 ~~~
 
 ## All dependencies
@@ -84,6 +85,7 @@ flowchart LR
     n7 -.->|dev| n17
     n8 --> n6
     n8 --> n23
+    n13 --> n10
     n18 --> n11
     n18 --> n12
     n18 --> n15

@@ -17,3 +17,5 @@ defines the separate [smoothing](../../smoothing/docs/adr/0001-contract.md),
 [PCM conversion](../../pcm/docs/adr/0001-contract.md) covers single signed samples.
 [Finite sample peak](../../peak/docs/adr/0001-contract.md) covers unweighted sample magnitudes.
 [AIFF interchange](../../../../docs/adr/0021-aiff.md) covers file inspection and export.
+
+[Source observations](../../../../docs/adr/0023-source-observations.md) permits AIFF to use the PCM report.

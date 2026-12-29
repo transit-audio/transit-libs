@@ -26,4 +26,6 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0021 · AIFF and AIFF-C interchange](0021-aiff.md)
 - [0022 · Schedule native verification by candidate tree](0022-macos-capacity.md)
 
+- [0023 · Shared source observations](0023-source-observations.md)
+
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
