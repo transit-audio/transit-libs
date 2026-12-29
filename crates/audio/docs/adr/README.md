@@ -15,7 +15,9 @@ defines the separate [smoothing](../../smoothing/docs/adr/0001-contract.md),
 [loudness](../../loudness/docs/adr/0001-contract.md) contracts.
 
 [PCM conversion](../../pcm/docs/adr/0001-contract.md) covers single signed samples.
+[Sample history](../../delay/docs/adr/0001-contract.md) defines integer and fractional delay taps.
 [Finite sample peak](../../peak/docs/adr/0001-contract.md) covers unweighted sample magnitudes.
 [AIFF interchange](../../../../docs/adr/0021-aiff.md) covers file inspection and export.
 
 [Source observations](../../../../docs/adr/0023-source-observations.md) permits AIFF to use the PCM report.
+[WAVE inspection](../../../../docs/adr/0025-wav.md) covers evidence and encoded frames.

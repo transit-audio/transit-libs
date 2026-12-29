@@ -1,0 +1,12 @@
+[package]
+name = "transit-audio-delay"
+version = "0.1.0"
+description = "Caller-backed single-channel sample history with integer and fractional taps"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

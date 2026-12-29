@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
 AIFF = "transit-audio-file-aiff"
 STANDALONE = {
+    "transit-audio-delay",
+    "transit-audio-file-wav",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
     "transit-audio-smoothing", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
@@ -107,8 +109,13 @@ def verify(tmp):
             shutil.copy(dest / "tests/pins.rs", tests)
             if name == "transit-time-musical":
                 shutil.copy(dest / "tests/meter.rs", tests)
-            if name == AIFF:
+            if name == "transit-audio-delay":
+                shutil.copy(dest / "tests/sample_benchmark.rs", tests)
+                shutil.copy(dest / "tests/moving_benchmark.rs", tests)
+                shutil.copy(dest / "tests/block_pins.rs", tests)
+            if name in (AIFF, "transit-audio-file-wav", "transit-audio-delay"):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
+            if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)
             if name == "transit-audio-pcm":
                 shutil.copy(dest / "tests/decode.rs", tests)

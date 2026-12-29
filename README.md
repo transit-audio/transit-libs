@@ -3,7 +3,7 @@
 Independent Rust libraries for [Transit](https://github.com/transit-audio/transit) and other applications.
 Choose the capability you need. No application, project model or UI is required.
 
-[Try a 24-bit audio example](#try-it) · [Browse the packages](#packages) · [See the dependency graph](#production-dependencies)
+[Try a 24-bit audio example](#try-it) Â· [Browse the packages](#packages) Â· [See the dependency graph](#production-dependencies)
 
 ## Packages
 
@@ -14,6 +14,8 @@ Choose the capability you need. No application, project model or UI is required.
 | [Audio](crates/audio/README.md) | [transit-audio-gain](crates/audio/gain/README.md) | Amplitude ratios, decibels and stereo pan laws |
 | [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude |
 | [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file/aiff/README.md) | AIFF inspection, exact samples and fresh export under qualification |
+| [Audio](crates/audio/README.md) | [transit-audio-delay](crates/audio/delay/README.md) | Single-channel integer and fractional delay taps under qualification |
+| [Audio](crates/audio/README.md) | [transit-audio-file-wav](crates/audio/file/wav/README.md) | WAVE inspection and encoded frame access under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples |
 | [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions |
 | [Audio](crates/audio/README.md) | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay |
@@ -77,33 +79,35 @@ flowchart LR
     end
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
-        n2["transit-audio-pcm"]
-        n3["transit-audio-peak"]
-        n4["transit-audio-smoothing"]
-        n5["transit-math-portable"]
-        n6["transit-midi-notes"]
-        n7["transit-time-device-clock"]
-        n8["transit-time-musical"]
-        n9["transit-time-timecode"]
+        n2["transit-audio-delay"]
+        n3["transit-audio-file-wav"]
+        n4["transit-audio-pcm"]
+        n5["transit-audio-peak"]
+        n6["transit-audio-smoothing"]
+        n7["transit-math-portable"]
+        n8["transit-midi-notes"]
+        n9["transit-time-device-clock"]
+        n10["transit-time-musical"]
+        n11["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n10["transit-audio-file-aiff"]
-        n11["transit-audio-gain"]
-        n12["transit-audio-loudness"]
-        n13["transit-audio-resample"]
-        n14["transit-math-fft"]
+        n12["transit-audio-file-aiff"]
+        n13["transit-audio-gain"]
+        n14["transit-audio-loudness"]
+        n15["transit-audio-resample"]
+        n16["transit-math-fft"]
     end
-    n0 --> n5
-    n2 --> n10
-    n5 --> n11
-    n5 --> n12
-    n5 --> n13
-    n5 --> n14
+    n0 --> n7
+    n4 --> n12
+    n7 --> n13
+    n7 --> n14
+    n7 --> n15
+    n7 --> n16
 ~~~
 <!-- dependencies:end -->
 
 [Full graph including build and test dependencies](docs/architecture/dependencies.md)
-· [JSON](docs/architecture/dependencies.json)
+Â· [JSON](docs/architecture/dependencies.json)
 
 ## Compatibility
 

@@ -1,0 +1,12 @@
+[package]
+name = "transit-audio-file-wav"
+version = "0.1.0"
+description = "Bounded WAVE, RF64 and BW64 inspection and encoded frame access"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
