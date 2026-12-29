@@ -1336,3 +1336,26 @@ mod tags27 {
         }
     }
 }
+
+#[test]
+fn rejected_float_block_makes_no_sink_call() {
+    fn render(bad: Option<u32>) -> Destination {
+        let mut w = writer(Destination::default(), Format::AifcFloat32, SizeMode::Strict, limits());
+        w.begin().unwrap();
+        let first = Sample::Float32(f32::MAX.to_bits());
+        w.append(1, 1, &[first], &mut [0; 4]).unwrap();
+        if let Some(bits) = bad {
+            let block = [first, first, Sample::Float32(bits)];
+            assert!(matches!(w.append(1, 3, &block, &mut [0; 12]), Err(WriteError::Nonfinite(Location { frame: 3, channel: 0 }))));
+            assert_eq!(w.accepted(), 1);
+        }
+        w.finish().unwrap();
+        w.into_inner()
+    }
+    let control = render(None);
+    for bits in [0x7f80_0001, 0xffc0_0000, 0x7f80_0000, 0xff80_0000] {
+        let actual = render(Some(bits));
+        assert_eq!(actual.trace, control.trace);
+        assert_eq!(actual.bytes, control.bytes);
+    }
+}

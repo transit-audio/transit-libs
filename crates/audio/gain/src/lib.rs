@@ -27,10 +27,10 @@ fn amplitude(level: f64) -> f64 {
 /// Convert a control level to amplitude, retaining the double-precision approximation.
 /// NaN and levels at or below [`MIN_DB`] produce positive zero.
 /// Above that threshold the level is limited to `cap_db` before exponentiation.
+/// Use [checked_cap] at setup. A NaN cap leaves the level uncapped. Invalid caps can produce infinity.
 /// Qualified caps are +12, +24 and +48 dB.
 #[inline]
 pub fn db_to_gain_f64_unrounded(db: f64, cap_db: f64) -> f64 {
-    debug_assert!(cap_db.is_finite() && cap_db <= f64::from(MAX_DB));
     if db > f64::from(MIN_DB) { amplitude(db.min(cap_db)) } else { 0.0 }
 }
 
@@ -65,6 +65,7 @@ pub fn gain_to_db(gain: f32) -> f32 {
 /// Use 0 dB for linear balance or -3, -4.5 or -6 dB for a shaped pan law.
 /// The shaped law raises the nonnegative cosine (left) and sine (right)
 /// of `(position + 1) * π/4` to `center_db / -3.0103` in double precision.
+/// Use [checked_pan_law] at setup. Other laws evaluate the same formula and may yield nonfinite gains.
 /// Both hard ends are exact. Round each interior gain to `f32` once.
 pub fn pan_gains(pan: f32, center_db: f32) -> (f32, f32) {
     let position = if pan.is_nan() { 0.0 } else { pan };
@@ -83,4 +84,16 @@ pub fn pan_gains(pan: f32, center_db: f32) -> (f32, f32) {
     let exponent = f64::from(center_db) / -3.0103;
     let shape = |component: f64| math::pow(component.max(0.0), exponent) as f32;
     (shape(math::cos(angle)), shape(math::sin(angle)))
+}
+
+/// Validate the numerical cap at setup. This does not qualify additional caps for faithful rounding.
+#[must_use]
+pub fn checked_cap(cap_db: f64) -> Option<f64> {
+    (cap_db.is_finite() && cap_db <= f64::from(MAX_DB)).then_some(cap_db)
+}
+
+/// Validate a documented center level in dB at setup.
+#[must_use]
+pub fn checked_pan_law(center_db: f32) -> Option<f32> {
+    matches!(center_db, 0.0 | -3.0 | -4.5 | -6.0).then_some(center_db)
 }
