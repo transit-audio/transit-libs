@@ -24,3 +24,24 @@ fn finite_extremes_across_phase_exponents() {
         }
     }
 }
+
+// Derive the words by symmetry and powers of two. Halving MAX drops
+// its exponent by one without changing the significand. Halfway from
+// zero to the least subnormal rounds to even zero, with the input sign.
+#[test]
+fn exact_dyadic_landmarks() {
+    let mut storage = [0.; 2];
+    let mut history = History::new(&mut storage).unwrap();
+    let tiny = f32::from_bits(1);
+    for (older, newer, phase, word) in [
+        (-f32::MAX, f32::MAX, 0.5, 0_u32),
+        (0., f32::MAX, 0.5, 0x7eff_ffff),
+        (-f32::MAX, 0., 0.25, 0xfe7f_ffff),
+        (tiny, 0., 0.5, 0),
+        (-tiny, -0., 0.5, 0x8000_0000),
+        (f32::from_bits(3), 0., 0.5, 2),
+    ] {
+        history.append(&[older, newer]);
+        assert_eq!(history.read_linear(1, phase).unwrap().to_bits(), word, "{older} {newer} {phase}");
+    }
+}
