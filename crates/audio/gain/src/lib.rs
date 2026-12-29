@@ -27,7 +27,8 @@ fn amplitude(level: f64) -> f64 {
 /// Convert a control level to amplitude, retaining the double-precision approximation.
 /// NaN and levels at or below [`MIN_DB`] produce positive zero.
 /// Above that threshold the level is limited to `cap_db` before exponentiation.
-/// Use [checked_cap] at setup. A NaN cap leaves the level uncapped. Invalid caps can produce infinity.
+/// Use [checked_cap] at setup. A NaN cap leaves the level uncapped. A finite cap above 200 dB is applied as given.
+/// Invalid caps can produce infinity.
 /// Qualified caps are +12, +24 and +48 dB.
 #[inline]
 pub fn db_to_gain_f64_unrounded(db: f64, cap_db: f64) -> f64 {
@@ -96,4 +97,18 @@ pub fn checked_cap(cap_db: f64) -> Option<f64> {
 #[must_use]
 pub fn checked_pan_law(center_db: f32) -> Option<f32> {
     matches!(center_db, 0.0 | -3.0 | -4.5 | -6.0).then_some(center_db)
+}
+
+/// Accept finite normalized pan positions unchanged, including negative zero.
+/// Raw [pan_gains] can otherwise turn a malformed position into a valid setting.
+#[must_use]
+pub fn checked_pan_position(position: f32) -> Option<f32> {
+    (-1.0..=1.0).contains(&position).then_some(position)
+}
+
+/// Accept a finite control level in dB unchanged. Check the cap separately.
+/// Silent and above-cap levels remain valid. Handle mute sentinels before this call.
+#[must_use]
+pub fn checked_level_db(db: f64) -> Option<f64> {
+    db.is_finite().then_some(db)
 }

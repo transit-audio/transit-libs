@@ -34,3 +34,15 @@ let law = checked_pan_law(-3.0).unwrap();
 assert_eq!(db_to_gain_f64(20.0, cap), 10.0);
 assert_eq!(pan_gains(1.0, law), (0.0, 1.0));
 ~~~
+
+Check settings before raw conversion can map a NaN to center or silence.
+Handle any application mute sentinel first. Finite levels still use the
+usual floor and cap.
+
+~~~rust
+use transit_audio_gain::{checked_level_db, checked_pan_position};
+assert_eq!(checked_pan_position(-1.0), Some(-1.0));
+assert_eq!(checked_pan_position(f32::NAN), None);
+assert_eq!(checked_level_db(-160.0), Some(-160.0));
+assert_eq!(checked_level_db(f64::NAN), None);
+~~~
