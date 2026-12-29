@@ -107,6 +107,8 @@ def verify(tmp):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
             if name == "transit-audio-loudness":
                 shutil.copy(dest / "tests/reset_weights.rs", tests)
+                for suite in ("measurement", "measurement_words", "live", "peak"):
+                    shutil.copy(dest / f"tests/{suite}.rs", tests)
         elif name == "transit-audio-gain":
             # The full gain suite also needs portable for its negative control.
             # Exercise the captured decade pins without adding that dependency.
