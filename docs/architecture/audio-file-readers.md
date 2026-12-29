@@ -1,5 +1,12 @@
 # Review of audio file readers for disk-backed playback
 
+Use a domain folder, an optional family folder and a crate folder, with
+a published name that follows those words and remains independent of the path.
+Under audio, `file/<container>` owns file structure and encoded frame access.
+`codec/<codec>` owns compressed sample conversion and inseparable framing.
+Neither family depends on the other. Consumers compose them. Uncompressed
+sample conversion stays in PCM.
+
 This review leaves the [AIFF contract](../../crates/audio/file/aiff/docs/adr/0001-contract.md)
 unchanged. The format layer can answer which bytes a caller needs and
 which frames they contain. The application owns file handles, scheduling,
