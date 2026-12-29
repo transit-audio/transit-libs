@@ -216,7 +216,23 @@ def fixtures():
     require(not remaining, f"missing reference sets: {sorted(remaining)}")
 
 
+def markdown_encoding(path, text):
+    # A UTF-8 C2 xx sequence decoded as Latin-1 leaves a spurious U+00C2.
+    bad = re.search(r"\u00c2[\u0080-\u00bf]", text)
+    if bad:
+        line = text.count("\n", 0, bad.start()) + 1
+        raise ValueError(f"{path}:{line}: suspected double-encoded UTF-8")
+
+
 def negative_cases():
+    markdown_encoding("valid.md", "\u00c2ge \u00b7 JSON")
+    try:
+        markdown_encoding("nested/bad.md", "graph\n\u00c2\u00b7 JSON")
+    except ValueError:
+        pass
+    else:
+        raise ValueError("accepted a double-encoded Markdown separator")
+
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         for file in credits.PROJECT | {"README.md": None}:
@@ -268,7 +284,9 @@ if __name__ == "__main__":
     for path in Path(".").rglob("*.md"):
         if path.parts[0] in ("target", ".git"):
             continue
-        for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf8")):
+        text = path.read_text(encoding="utf8")
+        markdown_encoding(path, text)
+        for link in re.findall(r"\]\(([^)]+)\)", text):
             if "://" not in link:
                 require((path.parent / link.split("#")[0]).exists(), (path, link))
     print("Repository checks passed")

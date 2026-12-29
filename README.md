@@ -115,7 +115,7 @@ flowchart LR
 <!-- dependencies:end -->
 
 [Full graph including build and test dependencies](docs/architecture/dependencies.md)
-Â· [JSON](docs/architecture/dependencies.json)
+· [JSON](docs/architecture/dependencies.json)
 
 ## Compatibility
 
