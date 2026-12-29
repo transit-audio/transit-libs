@@ -1,6 +1,6 @@
 # 0005 · Observe delivered source samples
 
-Extend [0001](0001-contract.md) under [0023](../../../../../docs/adr/0023-source-observations.md).
+Extend [0001](0001-contract.md) under workspace decision `docs/adr/0023-source-observations.md`.
 Use the PCM report in the frame loop. Re-reading input could lose staged
 frames. Scanning output later would require an extra pass. The ordinary
 reader retains the [contiguous paths](0002-contiguous.md). Reporting uses
