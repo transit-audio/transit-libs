@@ -43,3 +43,17 @@ unit-sum Gaussian-windowed sinc at each output position, cutoff 22 kHz,
 sigma 325 microseconds, radius ceil(F/500) source frames, zero outside
 the programme. Only 44100 and 48000 Hz are public inputs. Passing this
 grid does not qualify a high-rate API or establish a general error bound.
+
+## Peak comparison
+
+The [peak checks](../tests/peak.rs) use complete linear convolution
+independently of the streaming stages. The binary64 words in
+[peak.rs](../src/measurement/peak.rs) define H16. To reproduce the
+design use SciPy 1.18.1 remez with length 4r-1, bands [0,f,0.5-f,0.5],
+gains [1,0], sample rate 1, grid density 64 and 100 iterations. Use
+(r,f) of (16,0.225), (4,0.115), (3,0.06) in order. Double coefficients,
+zero odd indices and set index 2r-1 to one. At each stage insert one
+zero between samples, convolve in full and keep both tails. Compare
+maximum absolute magnitude and 20 log10 of that magnitude. The four
+controls test an impulse, a sign change, an abrupt ending and a longer
+deterministic sequence. They do not bound the error on arbitrary audio.

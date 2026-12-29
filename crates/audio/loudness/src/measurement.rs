@@ -15,6 +15,8 @@
 //! assert_eq!(meter.finish().unwrap().integrated().reading, Reading::NoSignal);
 //! ```
 mod gate;
+mod peak;
+pub use peak::{Peak, PeakDefinition, PeakMethod, PeakPlan, PeakPlanSlot, PeakReport, PeakSlot, PeakValue};
 #[cfg(target_has_atomic = "64")]
 mod live;
 #[cfg(target_has_atomic = "64")]
@@ -354,6 +356,8 @@ macro_rules! unit {
 unit!(Power);
 unit!(Lufs);
 unit!(Lu);
+unit!(Magnitude);
+unit!(Dbtp);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level {
     pub power: Power,
