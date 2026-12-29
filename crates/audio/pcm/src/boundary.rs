@@ -40,20 +40,80 @@ fn validate(limit: f32, channels: usize, reports: &[Counts]) -> Result<u32, Boun
     Ok(magnitude)
 }
 
+// Every nonfinite word exceeds every valid limit and both rail tests.
+// Remove these contributions once per channel after summing.
+#[inline(always)]
+fn classify(sample: &mut f32, threshold: u32) -> [u32; 4] {
+    let word = sample.to_bits();
+    let mag = word & !SIGN;
+    let invalid = mag >= INF;
+    let limited = (word & SIGN) | mag.min(ONE);
+    // All ones for finite words, all zeros for either infinity or any NaN.
+    *sample = f32::from_bits(limited & 0u32.wrapping_sub(u32::from(!invalid)));
+    [invalid as u32, (mag > threshold) as u32, (mag >= ONE) as u32, (mag > ONE) as u32]
+}
+
 impl Counts {
     #[inline]
-    fn observe(&mut self, sample: &mut f32, threshold: u32) {
-        let word = sample.to_bits();
-        let magnitude = word & !SIGN;
-        if magnitude >= INF {
-            self.nonfinite += 1;
-            *sample = 0.;
-        } else {
-            self.over_limit += usize::from(magnitude > threshold);
-            self.at_rail += usize::from(magnitude >= ONE);
-            if magnitude > ONE {
-                self.clipped += 1;
-                *sample = f32::from_bits((word & SIGN) | ONE);
+    fn add(&mut self, [bad, over, rail, clip]: [u32; 4]) {
+        self.nonfinite += bad as usize;
+        self.over_limit += (over - bad) as usize;
+        self.at_rail += (rail - bad) as usize;
+        self.clipped += (clip - bad) as usize;
+    }
+}
+
+#[inline(always)]
+fn scan<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [Counts; N]) {
+    *reports = [Counts::default(); N];
+    // The tile size is divisible by both contiguous strides. Each u32
+    // partial count is bounded by the number of samples in the tile.
+    if samples.len() <= 65_536 {
+        accumulate_group(samples, N, 0, threshold, reports);
+        return;
+    }
+    for block in samples.chunks_mut(65_536) {
+        accumulate_group(block, N, 0, threshold, reports);
+    }
+}
+
+#[inline]
+fn contiguous<const N: usize>(samples: &mut [f32], threshold: u32, reports: &mut [Counts; N]) {
+    // At unity the strict threshold and clipping comparisons coincide.
+    if threshold == ONE { scan(samples, ONE, reports) } else { scan(samples, threshold, reports) }
+}
+
+// Process up to four adjacent channels per pass over a tile. Every sample
+// belongs to exactly one group. Keep the strided working set bounded.
+#[inline(always)]
+fn accumulate_group<const N: usize>(block: &mut [f32], stride: usize, start: usize, threshold: u32, dst: &mut [Counts; N]) {
+    let mut lanes = [[0u32; 4]; N];
+    for frame in block.chunks_exact_mut(stride) {
+        let f = &mut frame[start..start + N];
+        for i in 0..N {
+            let flags = classify(&mut f[i], threshold);
+            for (sum, v) in lanes[i].iter_mut().zip(flags) {
+                *sum += v;
+            }
+        }
+    }
+    for (r, lane) in dst.iter_mut().zip(lanes) {
+        r.add(lane);
+    }
+}
+fn wide(samples: &mut [f32], threshold: u32, reports: &mut [Counts]) {
+    let channels = reports.len();
+    reports.fill(Counts::default());
+    for block in samples.chunks_mut(channels.saturating_mul(256)) {
+        let (groups, tail) = reports.as_chunks_mut::<4>();
+        for (index, dst) in groups.iter_mut().enumerate() {
+            accumulate_group(block, channels, index * 4, threshold, dst);
+        }
+        if !tail.is_empty() {
+            for frame in block.chunks_exact_mut(channels) {
+                for (r, s) in tail.iter_mut().zip(&mut frame[groups.len() * 4..]) {
+                    r.add(classify(s, threshold));
+                }
             }
         }
     }
@@ -65,16 +125,28 @@ impl Counts {
 /// See [BoundaryError] for validation order.
 pub fn sanitize_interleaved(samples: &mut [f32], channels: usize, limit: f32, reports: &mut [Counts]) -> Result<usize, BoundaryError> {
     let threshold = validate(limit, channels, reports)?;
-    if !samples.len().is_multiple_of(channels) {
-        return Err(BoundaryError::Shape);
-    }
-    reports.fill(Counts::default());
-    for frame in samples.chunks_exact_mut(channels) {
-        for (report, sample) in reports.iter_mut().zip(frame) {
-            report.observe(sample, threshold);
+    match reports {
+        [mono] => {
+            contiguous(samples, threshold, core::array::from_mut(mono));
+            Ok(samples.len())
+        }
+        [left, right] => {
+            if !samples.len().is_multiple_of(2) {
+                return Err(BoundaryError::Shape);
+            }
+            let mut pair = [Counts::default(); 2];
+            contiguous(samples, threshold, &mut pair);
+            [*left, *right] = pair;
+            Ok(samples.len() / 2)
+        }
+        _ => {
+            if !samples.len().is_multiple_of(channels) {
+                return Err(BoundaryError::Shape);
+            }
+            wide(samples, threshold, reports);
+            Ok(samples.len() / channels)
         }
     }
-    Ok(samples.len() / channels)
 }
 
 /// Like [sanitize_interleaved], with one equally long plane per channel.
@@ -86,11 +158,7 @@ pub fn sanitize_planar(planes: &mut [&mut [f32]], limit: f32, reports: &mut [Cou
         return Err(BoundaryError::Shape);
     }
     for (report, plane) in reports.iter_mut().zip(planes) {
-        let mut counts = Counts::default();
-        for sample in plane.iter_mut() {
-            counts.observe(sample, threshold);
-        }
-        *report = counts;
+        contiguous(plane, threshold, core::array::from_mut(report));
     }
     Ok(frames)
 }

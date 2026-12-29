@@ -93,3 +93,39 @@ fn validate_before_any_write() {
     assert_eq!(sanitize_planar(&mut [&mut [], &mut []], 1., &mut reports), Ok(0));
     assert_eq!(reports, [Counts::default(); 2]);
 }
+
+#[test]
+fn tiles_and_channel_tails() {
+    let mut state = 0x5a17_d12bu32;
+    for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17] {
+        for frames in [0, 1, 3, 63, 64, 65, 255, 256, 257, 65_536 / n - 1, 65_536 / n, 65_536 / n + 1, 65_537] {
+            let mut samples: Vec<_> = (0..frames * n)
+                .map(|i| {
+                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    match i % 7 {
+                        0 => f32::from_bits(0x7f80_0001),
+                        1 => -1.,
+                        2 => f32::MAX,
+                        _ => f32::from_bits(state),
+                    }
+                })
+                .collect();
+            let limit = if frames % 2 == 0 { 1. } else { 0.75 };
+            let mut expected = vec![Counts::default(); n];
+            let bits: Vec<_> = samples.iter().enumerate().map(|(i, &s)| oracle(s, limit, &mut expected[i % n])).collect();
+            let mut actual = vec![Counts { clipped: usize::MAX, ..Counts::default() }; n];
+            assert_eq!(sanitize_interleaved(&mut samples, n, limit, &mut actual), Ok(frames));
+            assert_eq!(actual, expected);
+            assert!(samples.iter().map(|x| x.to_bits()).eq(bits));
+        }
+    }
+}
+
+#[test]
+fn long_contiguous_counts_do_not_wrap() {
+    let mut data = vec![f32::INFINITY; 131_073];
+    let mut counts = [Counts::default()];
+    assert_eq!(sanitize_planar(&mut [&mut data], f32::MAX, &mut counts), Ok(131_073));
+    assert_eq!(counts[0], Counts { nonfinite: data.len(), ..Counts::default() });
+    assert!(data.iter().all(|x| x.to_bits() == 0));
+}
