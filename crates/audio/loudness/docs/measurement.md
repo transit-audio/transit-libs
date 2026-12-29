@@ -78,8 +78,9 @@ that reconstructed audio stays below a clipping threshold.
   Against a longer full-band filter the estimate was 0.08 dB lower for
   impulse pairs and 1.1 dB lower for 16 alternating full-scale samples.
   These examples give no general allowance for transients.
-- **Maximum output.** For input samples in [-1, 1], the largest sum of
-  absolute coefficients across the eight composite phases bounds the
-  magnitude by 2.5611, or +8.17 dBFS. A constructed sign sequence
+- **Maximum output.** For input samples in [-1, 1], the maximum output
+  is bounded by +8.17 dBFS. The largest sum of absolute coefficients
+  across the eight composite phases is approximately 2.561135.
+  A constructed sign sequence
   reached +8.168648 dBFS. This bound concerns output relative to the
   input sample limit, independent of any continuous reconstruction.
