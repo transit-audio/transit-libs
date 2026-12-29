@@ -42,6 +42,10 @@ fn lufs(energy: f64) -> f32 {
 mod exact;
 pub use exact::{CapacityExceeded, ExactIntegrated, required_blocks};
 
+fn invalid_lanes(frame: &[f32]) -> usize {
+    frame.iter().filter(|x| !x.is_finite()).count()
+}
+
 fn step_length(hz: u32) -> Option<u32> {
     (1_000..=1_536_000).contains(&hz).then(|| (hz + 5) / 10)
 }
@@ -189,6 +193,15 @@ impl<const N: usize> Integrated<N> {
         if let Some(energy) = self.windows.push(frame) {
             self.record(energy);
         }
+    }
+
+    /// Push as usual and count nonfinite inputs including zero-weight
+    /// lanes. The count describes the offered frame even after saturation.
+    #[must_use]
+    pub fn push_with_report(&mut self, frame: &[f32; N]) -> usize {
+        let count = invalid_lanes(frame);
+        self.push(frame);
+        count
     }
 
     fn record(&mut self, energy: f64) {
