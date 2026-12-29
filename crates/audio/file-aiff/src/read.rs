@@ -282,6 +282,7 @@ impl<'a> Reader<'a> {
         self.decode::<true>(offset, bytes, eof, out, reports)
     }
 
+    #[inline(always)]
     fn decode<const REPORT: bool>(
         &mut self,
         offset: u64,
@@ -363,7 +364,8 @@ impl<'a> Reader<'a> {
             if let Some(charged) = classification {
                 self.meter.used.work = charged;
             }
-            for (channel, (slot, src)) in dest.iter_mut().zip(self.scratch.chunks_exact(width)).enumerate() {
+            let mut observations = reports.iter_mut();
+            for (slot, src) in dest.iter_mut().zip(self.scratch.chunks_exact(width)) {
                 // Visit the most significant byte first in either file order.
                 let push = |word: u64, &byte: &u8| (word << 8) | u64::from(byte);
                 let word = if little { src.iter().rev().fold(0, push) } else { src.iter().fold(0, push) };
@@ -372,7 +374,7 @@ impl<'a> Reader<'a> {
                     Encoding::Float64 => Sample::Float64(word),
                     _ => Sample::Signed(((word as i32) << (32 - width * 8)) >> (32 - self.layout.precision)),
                 };
-                if REPORT {
+                if REPORT && let Some(report) = observations.next() {
                     let source = match *slot {
                         Sample::Signed(code) => f64::from(code) / f64::from(1_u32 << (self.layout.precision - 1)),
                         Sample::Float32(bits) => {
@@ -381,7 +383,7 @@ impl<'a> Reader<'a> {
                         }
                         Sample::Float64(bits) => f64::from_bits(bits),
                     };
-                    reports[channel].observe_source(self.frame.into(), source);
+                    report.observe_source(self.frame.into(), source);
                 }
             }
             self.fill = 0;
