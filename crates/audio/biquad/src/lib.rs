@@ -58,6 +58,19 @@ fn advance(c: Coefficients, [first, second]: [f32; 2], x: f32) -> (f32, f32, f32
     (output, (b1 * x - a1 * output) + second, b2 * x - a2 * output)
 }
 
+/// Per-block frame counts. Arithmetic and tiny cleanup can coincide.
+#[must_use]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FilterReport {
+    /// Frames with nonfinite input, taking precedence over arithmetic.
+    pub input_nonfinite: usize,
+    /// Finite input with nonfinite output or new memory.
+    pub arithmetic_nonfinite: usize,
+    /// Finite output with one or more nonzero tiny memories flushed.
+    pub tiny_flush: usize,
+}
+
 impl Biquad {
     /// Initialize both memories to positive zero.
     pub fn new(coefficients: Coefficients) -> Self {
@@ -87,6 +100,11 @@ impl Biquad {
     #[inline]
     pub fn process_sample(&mut self, x: f32) -> f32 {
         let (output, next_first, next_second) = advance(self.coefficients, self.memory, x);
+        self.commit(output, next_first, next_second)
+    }
+
+    #[inline]
+    fn commit(&mut self, output: f32, next_first: f32, next_second: f32) -> f32 {
         // Select the pair together so the common paths can retain both
         // memories or clear both without masking each feedback value.
         self.memory = match (keep_memory(next_first), keep_memory(next_second)) {
@@ -117,6 +135,33 @@ impl Biquad {
         for sample in pending {
             *sample = self.process_sample(*sample);
         }
+    }
+
+    /// Process in order and count frames that triggered cleanup, once
+    /// per category. Full resets and exact zeros do not count as tiny flushes.
+    ///
+    /// ```
+    /// use transit_audio_biquad::{Biquad,Coefficients};
+    /// let mut filter=Biquad::new(Coefficients::new([1.,0.,0.],[0.;2]).unwrap());
+    /// let mut samples=[1.,f32::NAN];
+    /// let report=filter.process_block_with_report(&mut samples);
+    /// assert_eq!(report.input_nonfinite,1);
+    /// assert_eq!(samples,[1.,0.]);
+    /// ```
+    pub fn process_block_with_report(&mut self, samples: &mut [f32]) -> FilterReport {
+        let mut report = FilterReport::default();
+        for sample in samples {
+            let (y, a, b) = advance(self.coefficients, self.memory, *sample);
+            if !sample.is_finite() {
+                report.input_nonfinite += 1;
+            } else {
+                report.arithmetic_nonfinite += usize::from(!y.is_finite() || !a.is_finite() || !b.is_finite());
+                let tiny = |v: f32| v != 0. && v.abs() <= 1e-25;
+                report.tiny_flush += usize::from(y.is_finite() && (tiny(a) || tiny(b)));
+            }
+            *sample = self.commit(y, a, b);
+        }
+        report
     }
 
     /// Filter equal-length planar channels in place, one independent filter per channel.

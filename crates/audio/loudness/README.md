@@ -96,3 +96,18 @@ Use round-to-nearest ties-to-even and gradual underflow. Run
 `cargo test -p transit-audio-loudness --locked` in the workspace.
 
 MIT OR Apache-2.0. See the packaged `NOTICE` file.
+
+[Count nonfinite inputs](docs/adr/0006-observe.md) independently of the
+energy calculation. The count includes excluded channels.
+
+~~~rust
+use transit_audio_loudness::{Integrated, ExactIntegrated};
+let mut live = Integrated::new(48_000, [1., 0.]).unwrap();
+let mut log = [0.];
+let mut exact = ExactIntegrated::new(48_000, [1., 0.], &mut log).unwrap();
+let frame = [0.5, f32::NAN];
+assert_eq!(live.push_with_report(&frame), 1);
+let (count, result) = exact.push_with_report(&frame);
+result.unwrap();
+assert_eq!(count, 1);
+~~~

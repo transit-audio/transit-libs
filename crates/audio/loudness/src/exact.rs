@@ -57,6 +57,13 @@ impl<'a, const N: usize> ExactIntegrated<'a, N> {
         Ok(())
     }
 
+    /// Count nonfinite inputs including zero-weight lanes, independently
+    /// of the ordinary push result. The count describes the offered frame
+    /// even when storage is exhausted.
+    pub fn push_with_report(&mut self, frame: &[f32; N]) -> (usize, Result<(), CapacityExceeded>) {
+        (super::invalid_lanes(frame), self.push(frame))
+    }
+
     /// Scan completed blocks off the audio thread. Discard incomplete
     /// windows. Ok(None) indicates that no block passed the absolute gate.
     pub fn finish(self) -> Result<Option<f32>, CapacityExceeded> {

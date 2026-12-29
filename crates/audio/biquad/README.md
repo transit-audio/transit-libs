@@ -44,3 +44,5 @@ Use round-to-nearest ties-to-even and gradual underflow. Run
 `cargo test -p transit-audio-biquad --locked` in the workspace.
 
 MIT OR Apache-2.0. See the packaged `NOTICE` file.
+
+Use process_block_with_report for [per-block cleanup counts](docs/adr/0004-observe.md).
