@@ -49,3 +49,5 @@ range extremes, capacity boundaries, partial frames, layouts and the
 existing bit fixtures. Compare native execution and memory on supported
 targets. Reopen for a measured storage or runtime conflict, different
 window policy, or a consumer able to guarantee deterministic replay.
+
+[0006](0006-measurement.md) adds a separate unweighted input profile.

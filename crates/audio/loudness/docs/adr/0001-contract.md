@@ -48,3 +48,5 @@ with new weights in the existing storage.
 [0004](0004-weighted-prefix.md) permits omitting unobservable trailing sums.
 
 [0005](0005-exact.md) adds separate offline individual-block gating.
+
+[0006](0006-measurement.md) adds a separate unweighted input profile.

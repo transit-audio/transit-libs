@@ -1,6 +1,13 @@
 # transit-audio-loudness
 
-Gated integrated loudness from K-weighted audio frames. Safe, allocation-free `no_std` Rust 1.90.
+Safe, allocation-free `no_std` Rust 1.90.
+
+For raw frames at 44.1 or 48 kHz use [measurement](src/measurement.rs).
+Specify every speaker in file order. Prepare the plan and size histories
+with `Programme::requirements` before processing. Finish off thread.
+See the [measurement evidence](docs/measurement.md) and [changes](CHANGELOG.md).
+
+For frames that have already passed through K weighting use the original meters.
 
 ~~~rust
 use transit_audio_loudness::Integrated;

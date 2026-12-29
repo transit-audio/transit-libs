@@ -1,4 +1,5 @@
-//! Gated integrated loudness for streams of K-weighted audio.
+//! See [`measurement`] for unweighted programme inputs. The original
+//! integrated meters below take streams of K-weighted audio.
 //!
 //! Apply K weighting upstream and choose energy weights for the channel layout.
 //! Start a new measurement when the layout changes.
@@ -19,6 +20,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+
+pub mod measurement;
 
 use transit_math_portable::f64 as portable;
 

@@ -1,0 +1,45 @@
+# Programme measurement evidence
+
+Will Ren (GitHub willren5) reported the fixtures in
+[Transit #996](https://github.com/transit-audio/transit/issues/996) and
+[Transit #998](https://github.com/transit-audio/transit/issues/998).
+The [replay](../tests/willren5.rs) synthesizes binary32 input locally.
+Run the complete release gate from the workspace root with
+
+```sh
+cargo test --release --locked -p transit-audio-loudness --test willren5 -- --include-ignored
+```
+
+The short suite checks the fourth and fifth lanes at widths six and eight
+with explicit roles, including a silent result for excluded-only content.
+A 500 ms 1 kHz sine at -20 dB RMS gives -19.9934453677 LUFS at unit
+weight and -18.5012542412 at 1.41. At both direct rates it also checks
+20 seconds at +33 dB RMS and both orders of 10 seconds each at -33 and
+-20.2 dB RMS. The latter retain 100 of 197 windows.
+
+The [reference table](../tests/willren5.csv) has 649 rows per rate.
+Row zero is the over-range case. Enumerate the other rows in nested order
+
+- 1000, 100, 440 and 1500 Hz
+- loud level -20.20 through -19.80 dB RMS in 0.05 dB steps
+- difference 12.700 through 12.900 dB in 0.025 dB steps
+- quiet first, then loud first
+
+Compute each 100 ms period in binary64 as sqrt(2) times 10^(dB/20)
+times sin(2 pi f n/F), starting at zero. Round once to binary32. CRC32
+covers the two periods in playback order, little endian. Repeat each 100
+times. Preserve filter state across the join.
+
+Expected values came from a separately authored Python/SciPy reference.
+Filter the complete stream with the two K sections at the analysis rate,
+sum squared output over complete 400 ms windows every 100 ms and gate
+the powers. All 197 pass the absolute gate on this grid. Keep powers
+above one tenth of their mean and compute -0.691 + 10 log10 of the
+retained mean. Check counts and absence exactly, levels within 0.00001 LU,
+and spread strictly below 0.1 LU per programme across these six rates only.
+
+The four high rates use a test-only 48 kHz front end. Evaluate a
+unit-sum Gaussian-windowed sinc at each output position, cutoff 22 kHz,
+sigma 325 microseconds, radius ceil(F/500) source frames, zero outside
+the programme. Only 44100 and 48000 Hz are public inputs. Passing this
+grid does not qualify a high-rate API or establish a general error bound.
