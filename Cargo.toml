@@ -24,6 +24,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/transit-audio/transit-libs"
 
 [workspace.dependencies]
+transit-audio-pcm = { path = "crates/audio/pcm", version = "0.1.0" }
 libm = "=0.2.16"
 transit-math-portable = { path = "crates/math/portable", version = "0.1.0" }
 

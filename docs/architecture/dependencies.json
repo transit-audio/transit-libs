@@ -117,7 +117,7 @@
       "workspace": true,
       "features": [],
       "production": true,
-      "tier": 0
+      "tier": 1
     },
     {
       "id": "transit-audio-gain@0.1.0",
@@ -325,6 +325,12 @@
     {
       "source": "strength_reduce@0.2.4",
       "target": "transpose@0.2.3",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-audio-pcm@0.1.0",
+      "target": "transit-audio-file-aiff@0.1.0",
       "kind": "normal",
       "platform": null
     },

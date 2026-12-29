@@ -13,8 +13,8 @@ import credits
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
+AIFF = "transit-audio-file-aiff"
 STANDALONE = {
-    "transit-audio-file-aiff",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
     "transit-audio-smoothing", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
@@ -86,10 +86,12 @@ def verify(tmp):
         graph = json.loads(cargo(app, "metadata", "--format-version", "1", output=True))
         resolved = {p["name"]: p for p in graph["packages"] if p["id"] != graph["resolve"]["root"]}
         expected = {name} if name in STANDALONE else {name, PORTABLE, "libm"}
+        if name == AIFF:
+            expected = {name, "transit-audio-pcm"}
         if set(resolved) != expected or any(
                 not p["source"] or not p["source"].startswith("registry+") for p in resolved.values()):
             raise ValueError(f"unexpected dependencies for {name}")
-        if name not in STANDALONE:
+        if name not in STANDALONE and name != AIFF:
             backend = resolved["libm"]
             node = next(n for n in graph["resolve"]["nodes"] if n["id"] == backend["id"])
             if backend["version"] != "0.2.16" or sorted(node["features"]) != ["arch", "default"]:
@@ -99,12 +101,15 @@ def verify(tmp):
         cargo(app, "run", "--locked", "--release")
         tests = app / "tests"
         tests.mkdir()
-        if name in STANDALONE or name in ("transit-audio-resample", "transit-audio-loudness"):
+        if name in STANDALONE or name in (AIFF, "transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
             if name == "transit-time-musical":
                 shutil.copy(dest / "tests/meter.rs", tests)
-            if name == "transit-audio-file-aiff":
+            if name == AIFF:
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
+                shutil.copy(dest / "tests/report.rs", tests)
+            if name == "transit-audio-pcm":
+                shutil.copy(dest / "tests/decode.rs", tests)
             if name == "transit-audio-loudness":
                 shutil.copy(dest / "tests/reset_weights.rs", tests)
                 for suite in ("measurement", "measurement_words", "live", "peak"):

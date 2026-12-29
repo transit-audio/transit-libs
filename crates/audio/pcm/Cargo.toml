@@ -1,7 +1,7 @@
 [package]
 name = "transit-audio-pcm"
 version = "0.1.0"
-description = "Signed little-endian PCM conversion for normalized f32 samples"
+description = "PCM and IEEE sample conversion with per-channel source observations"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

@@ -25,7 +25,7 @@ PCM = "transit-audio-pcm"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
 AIFF = "transit-audio-file-aiff"
-STANDALONE = {AIFF, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
+STANDALONE = {PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             AIFF: Path("crates/audio/file-aiff"),
             NOTES: Path("crates/midi/notes"),
@@ -86,7 +86,7 @@ def edges(pkg):
     if name in STANDALONE:
         require(not pkg["dependencies"], f"{name} must remain dependency-free")
         return
-    expected = "libm" if name == PORTABLE else PORTABLE
+    expected = "libm" if name == PORTABLE else PCM if name == AIFF else PORTABLE
     deps = pkg["dependencies"]
     dev = {d["name"]: d["req"] for d in deps if d["kind"] == "dev"}
     expected_dev = {"stats_alloc": "^0.1.10"} if name in (FFT, READER) else {}
@@ -105,7 +105,7 @@ def edges(pkg):
             require(d["req"] == "=0.2.16" and
                     d["source"] == "registry+https://github.com/rust-lang/crates.io-index", d)
         else:
-            require(d["req"] == "^0.1.0" and Path(d["path"]) == PACKAGES[PORTABLE].resolve(), d)
+            require(d["req"] == "^0.1.0" and Path(d["path"]) == PACKAGES[expected].resolve(), d)
 
 
 def workspace():
@@ -145,6 +145,8 @@ def workspace():
         actual = {d["name"] for d in nodes[p["id"]]["deps"]
                   if any(k["kind"] != "dev" for k in d["dep_kinds"])}
         expected = set() if name in STANDALONE else {"libm" if name == PORTABLE else "transit_math_portable"}
+        if name == AIFF:
+            expected = {PCM.replace('-', '_')}
         require(actual == expected, actual)
         for folder in (directory, directory.parent):
             for doc in ("AGENTS.md", "README.md", "docs/adr/README.md"):
@@ -238,7 +240,7 @@ def negative_cases():
         raise ValueError(f"accepted {code}")
     dep = dict(name="libm", req="=0.2.16", source="registry+https://github.com/rust-lang/crates.io-index",
                kind=None, uses_default_features=True)
-    for name in STANDALONE:
+    for name in STANDALONE | {AIFF}:
         try:
             edges(dict(name=name, dependencies=[dep]))
         except ValueError:
