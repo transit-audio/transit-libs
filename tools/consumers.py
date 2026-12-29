@@ -43,7 +43,9 @@ def verify(tmp):
         '[source.crates-io]\nreplace-with = "archives"\n[source.archives]\n'
         f'directory = {json.dumps(vendor.as_posix())}\n', encoding="utf8")
     packages = {}
-    for manifest in ROOT.glob("crates/*/*/Cargo.toml"):
+    members = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["workspace"]["members"]
+    for member in members:
+        manifest = ROOT / member / "Cargo.toml"
         pkg = tomllib.loads(manifest.read_text(encoding="utf8"))["package"]
         name, version = pkg["name"], pkg["version"]
         base = f"{name}-{version}"

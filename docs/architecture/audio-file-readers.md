@@ -1,6 +1,6 @@
 # Review of audio file readers for disk-backed playback
 
-This review leaves the [AIFF contract](../../crates/audio/file-aiff/docs/adr/0001-contract.md)
+This review leaves the [AIFF contract](../../crates/audio/file/aiff/docs/adr/0001-contract.md)
 unchanged. The format layer can answer which bytes a caller needs and
 which frames they contain. The application owns file handles, scheduling,
 workers, caches, prefetch, cancellation and playback deadlines. No file
@@ -10,8 +10,8 @@ operation belongs on a realtime thread.
 
 | Playback need | Evidence and limits |
 | --- | --- |
-| Inspect before decoding | With known length and range access, [inspection](../../crates/audio/file-aiff/src/inspect.rs) walks chunk headers and skips audio. It may need a header near the end. Optional identifiers and counts do not provide sampler loop points or instrument settings. |
-| Incremental output | The [reader](../../crates/audio/file-aiff/src/read.rs) takes caller input, one frame of scratch and a whole-frame destination. It reports consumption and completion separately. The next request gives what is missing for a frame. A larger bounded window can supply many frames. |
+| Inspect before decoding | With known length and range access, [inspection](../../crates/audio/file/aiff/src/inspect.rs) walks chunk headers and skips audio. It may need a header near the end. Optional identifiers and counts do not provide sampler loop points or instrument settings. |
+| Incremental output | The [reader](../../crates/audio/file/aiff/src/read.rs) takes caller input, one frame of scratch and a whole-frame destination. It reports consumption and completion separately. The next request gives what is missing for a frame. A larger bounded window can supply many frames. |
 | Frame addressing | For frame i, use the validated audio start plus i times the frame stride. The start excludes the SSND header and offset region. The frame index counts all channels together. |
 | Partial reads and seeks | Seeking discards partial input. Seeking to the frame count denotes the end. Random access requires stable addressable bytes. A forward-only source may need replay after inspection. |
 | Size arithmetic | Frame count is unsigned 32-bit. Length ceilings are 2,147,483,647 or 4,294,967,295 bytes per chunk. The FORM length excludes its first eight bytes. Absolute endpoints need wider arithmetic. Caller limits may be lower. |
@@ -22,7 +22,7 @@ exceed the entire file size. Set the cumulative allowance accordingly.
 A failed seek reports zero consumption and production for that call and
 retains the buffered prefix.
 
-The [acceptance suite](../../crates/audio/file-aiff/tests/pins.rs) checks
+The [acceptance suite](../../crates/audio/file/aiff/tests/pins.rs) checks
 inspection without reading sparse payloads, source and destination splits,
 frame seeks against sequential results, replay and shortened sources.
 The largest synthetic FORM ends at byte offset 4,294,967,302 exclusive.
@@ -33,7 +33,7 @@ cost of converting interleaved words to the caller's sample layout.
 
 ### Resident input measurements
 
-The [playback example](../../crates/audio/file-aiff/examples/playback.rs)
+The [playback example](../../crates/audio/file/aiff/examples/playback.rs)
 uses a repeating 257-frame signal. It inspects only the header of a
 virtual file, one byte per request. Before timing, it checks positions,
 consumption and every output sample, including raw floating-point words.
@@ -77,9 +77,9 @@ buffer lengths, not process memory or allocator counts.
 
 ## Contiguous AIFF reads
 
-The [decoder change](../../crates/audio/file-aiff/docs/adr/0002-contiguous.md)
+The [decoder change](../../crates/audio/file/aiff/docs/adr/0002-contiguous.md)
 preserves the exact interleaved destination. Compare `bc6153c` with the
-new reader using the same [example](../../crates/audio/file-aiff/examples/playback.rs)
+new reader using the same [example](../../crates/audio/file/aiff/examples/playback.rs)
 in both trees. Run `cargo run --release --locked -p transit-audio-file-aiff --example playback -- 3 costs`.
 This measures resident memory. There is no I/O or callback deadline test.
 
