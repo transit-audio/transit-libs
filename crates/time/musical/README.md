@@ -27,6 +27,11 @@ uses alloc for preparation and has no Cargo dependencies.
 
 ## Choose the conversion
 
+For sample-anchored events, keep the original sample and the map
+revision alongside the result of `sample_threshold`. Compare its code
+directly with the rendered tick code. Use `frame_at_code` for whole
+frame projections on that same grid. See [grid thresholds](docs/adr/0007-grid-thresholds.md).
+
 For signed bars and beats, move the prepared tempo map into a
 `meter::Grid` off the audio thread. Tick zero starts bar 1. At tick −1
 in 4/4 the coordinate is bar 0, beat 4, tick 959. Preserve authored ticks

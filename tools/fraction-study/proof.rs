@@ -16,6 +16,52 @@ fn build(hz: u32, v: &[Change]) -> Checked<PreparedMap> {
     PreparedMap::prepare(hz, v, UNLIMITED, Stop::Never).result
 }
 
+fn grid_cost(m: &PreparedMap, origin: i128) {
+    let mut depth = 0;
+    let start = Region::new(ALLOC);
+    for k in 0..=m.rows.len() {
+        let mut probes = 0;
+        let index = m.governing(|r| {
+            probes += 1;
+            k > 0 && r.tick <= m.rows[k - 1].tick
+        });
+        assert_eq!(index, k.saturating_sub(1));
+        depth = depth.max(probes);
+    }
+    assert!(depth <= 17);
+    for row in &m.rows {
+        // Both affine remainders are strictly below their divisor.
+        assert!(row.p.checked_mul(i128::from(row.q)).unwrap() < 1 << 120);
+        let sample = Frame((row.due / G) as i64);
+        let t = m.sample_threshold(sample).unwrap();
+        assert_eq!(m.frame_at_code(t.code).unwrap().at_or_before, sample);
+        assert!(m.frame_at_code(t.code - 1).unwrap().at_or_before < sample);
+    }
+    let stats = start.change();
+    assert_eq!((stats.allocations, stats.reallocations, stats.deallocations), (0, 0, 0));
+    eprintln!("grid rows={} max_probes={depth} fallback_possible=0", m.rows.len());
+    for frames in [64usize, 256, 1024] {
+        for readers in [1usize, 100] {
+            let mut times = [0; 9];
+            let repeats = 1 + 32768 / (frames * readers);
+            for elapsed in &mut times {
+                let now = Instant::now();
+                for _ in 0..repeats {
+                    for i in 0..frames {
+                        let x = origin + (i as i128 * G) / 25;
+                        for _ in 0..readers {
+                            black_box(m.frame_at_code(black_box(x)).unwrap());
+                        }
+                    }
+                }
+                *elapsed = now.elapsed().as_nanos() / repeats as u128;
+            }
+            times.sort();
+            eprintln!("grid frames={frames} independent_projections={readers} block_ns min/median/max={}/{}/{}", times[0], times[4], times[8]);
+        }
+    }
+}
+
 // Independent joint coefficients prepared by the Python oracle.
 fn transfer(pair: &[Segment], f: i128) -> Res<Value> {
     if !(-F..=F).contains(&f) {
@@ -164,6 +210,8 @@ fn capacity() {
     assert_eq!(mem.reallocations, 0);
     assert_eq!(mem.allocations, 1);
     let end = (i128::from(lead) + 96_000) * G;
+    grid_cost(&build(48_000, &small).unwrap(), 0);
+    grid_cost(&witness, i128::from(lead) * G);
     let target = ((1_i128 << 39) + 2_200_000) * G;
     assert_eq!(witness.at(end).unwrap().code(), 2 * target);
     assert_eq!(witness.inverse(target).unwrap().code(), 2 * end);

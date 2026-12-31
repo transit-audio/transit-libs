@@ -1,0 +1,46 @@
+use transit_time_musical::{Change, Error, Frame, Limit::Unlimited, Limits, PreparedMap, Stop, Tempo, Tick};
+const G: i128 = 1 << 70;
+fn map(hz: u32, tempo: Tempo) -> PreparedMap {
+    PreparedMap::prepare(hz, &[Change { tick: Tick(0), tempo }], Limits { bytes: Unlimited, visits: Unlimited }, Stop::Never).result.unwrap()
+}
+
+#[test]
+fn adjacent_codes_survive_view_rounding() {
+    let m = map(48000, Tempo::Micros(500_000));
+    assert_eq!(m.frame_at_code(G + 1).unwrap().at_or_after, Frame(26));
+    assert_eq!(m.frame_at_code(-G + 1).unwrap().at_or_after, Frame(-24));
+    for s in [-10_000_001, -25, -1, 0, 1, 25, 10_000_001] {
+        let c = m.sample_threshold(Frame(s)).unwrap();
+        assert_eq!(c.sample, Frame(s));
+        assert_eq!(c.code, -(-i128::from(s) * G).div_euclid(25));
+        assert_eq!(c.exact, s % 25 == 0);
+        for d in -1..=1 {
+            assert_eq!(m.frame_at_code(c.code + d).unwrap().at_or_before >= c.sample, d >= 0);
+        }
+    }
+    for sign in [-1, 1] {
+        assert_eq!(m.frame_at_code(sign * G / 2).unwrap().nearest, Frame(sign as i64 * 13));
+    }
+}
+
+#[test]
+fn reject_before_projection() {
+    let m = map(8000, Tempo::Binary64(1000.0));
+    for sign in [-1i64, 1] {
+        let end = sign * (1 << 40);
+        let c = m.sample_threshold(Frame(end)).unwrap();
+        assert!(c.exact);
+        assert_eq!(c.code, i128::from(end) * 2 * G);
+        assert_eq!(m.frame_at_code(c.code).unwrap().nearest, Frame(end));
+        assert_eq!(m.frame_at_code(c.code + i128::from(sign)), Err(Error::Range));
+        assert_eq!(m.sample_threshold(Frame(end + sign)), Err(Error::Range));
+        let m = map(16000, Tempo::Hundredths(100_000));
+        assert_eq!(m.frame_at_code(i128::from(end) * G + i128::from(sign)), Err(Error::Range));
+    }
+    for x in [i128::MIN, i128::MAX] {
+        assert_eq!(m.frame_at_code(x), Err(Error::Range))
+    }
+    for x in [i64::MIN, i64::MAX] {
+        assert_eq!(m.sample_threshold(Frame(x)), Err(Error::Range))
+    }
+}
