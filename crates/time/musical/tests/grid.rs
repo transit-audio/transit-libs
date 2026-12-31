@@ -13,6 +13,29 @@ fn exact_join_selects_new_row() {
 }
 
 #[test]
+fn complementary_remainders_restore_exact_boundary() {
+    // At 48 kHz each tick spans us / 20_000 frames. Neither of the
+    // first two durations terminates in binary. Their floors at 96
+    // fractional grid bits sum to one unit below the exact join.
+    // The preparation interval straddles it and must recover equality.
+    let changes = [500_001, 499_999, 250_000].map(Tempo::Micros);
+    let changes: [_; 3] = core::array::from_fn(|i| Change { tick: Tick(i as i64), tempo: changes[i] });
+    let m = PreparedMap::prepare(48_000, &changes, Limits { bytes: Unlimited, visits: Unlimited }, Stop::Never).result.unwrap();
+    for (frame, row) in [(25, 0), (26, 1), (49, 1), (50, 2), (51, 2)] {
+        assert_eq!(m.active_change(Frame(frame)), Ok(row));
+    }
+    let join = m.sample_threshold(Frame(50)).unwrap();
+    assert!(join.exact);
+    assert_eq!(join.code, 2 * G);
+    assert_eq!(m.frame_at_code(G).unwrap().at_or_after, Frame(26));
+    for (delta, lo, hi) in [(-1, 49, 50), (0, 50, 50), (1, 50, 51)] {
+        let value = m.frame_at_code(join.code + delta).unwrap();
+        assert_eq!((value.at_or_before, value.at_or_after), (Frame(lo), Frame(hi)));
+    }
+    assert_eq!(m.frame_at_code(join.code + G / 2).unwrap().nearest, Frame(56));
+}
+
+#[test]
 fn adjacent_codes_survive_view_rounding() {
     let m = map(48000, Tempo::Micros(500_000));
     assert_eq!(m.frame_at_code(G + 1).unwrap().at_or_after, Frame(26));

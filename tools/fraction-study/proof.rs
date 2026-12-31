@@ -40,6 +40,34 @@ fn grid_cost(m: &PreparedMap, origin: i128) {
     let stats = start.change();
     assert_eq!((stats.allocations, stats.reallocations, stats.deallocations), (0, 0, 0));
     eprintln!("grid rows={} max_probes={depth} fallback_possible=0", m.rows.len());
+    // Isolate lookup cost from trajectory generation. Step across adjacent
+    // changes or jump through the map with a fixed, repeatable stride.
+    for (path, stride) in [("cross", 1), ("jump", 7919)] {
+        let inputs: Vec<_> = (0..4096)
+            .map(|i| {
+                let row = &m.rows[(i * stride) % m.rows.len()];
+                (i128::from(row.tick) * G, Frame((row.due / G) as i64))
+            })
+            .collect();
+        for inverse in [false, true] {
+            let mut times = [0; 9];
+            for elapsed in &mut times {
+                let now = Instant::now();
+                if inverse {
+                    for &(_, frame) in &inputs {
+                        black_box(m.sample_threshold(black_box(frame)).unwrap());
+                    }
+                } else {
+                    for &(code, _) in &inputs {
+                        black_box(m.frame_at_code(black_box(code)).unwrap());
+                    }
+                }
+                *elapsed = now.elapsed().as_nanos() / inputs.len() as u128;
+            }
+            times.sort();
+            eprintln!("grid path={path} inverse={inverse} ns/query min/median/max={}/{}/{}", times[0], times[4], times[8]);
+        }
+    }
     for frames in [64usize, 256, 1024] {
         for readers in [1usize, 100] {
             let mut times = [0; 9];

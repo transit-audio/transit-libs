@@ -37,6 +37,7 @@ CASES = {
         ("events", "include_lower: true", "include_lower: false", "fresh_sample_hold_and_cut"),
     ],
     ("time/musical", "grid"): [
+        ("lib", "let code = if uncertain {", "let code = if false {", "complementary_remainders_restore_exact_boundary"),
         ("fractional", "r.due <= x", "r.due < x", "exact_join_selects_new_row"),
         ("lib", "v.base + i128::from(v.rem != 0)", "v.base", "adjacent_codes_survive_view_rounding"),
         ("lib", "let v = self.at(code)?;", "let v = self.at((code as f64) as i128)?;", "adjacent_codes_survive_view_rounding"),
