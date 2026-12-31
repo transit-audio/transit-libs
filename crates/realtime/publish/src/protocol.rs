@@ -14,6 +14,15 @@ mod sealed {
 }
 
 /// A shared reference or Arc. Other smart pointers could change target after claim.
+/// ```compile_fail,E0277
+/// use transit_realtime_publish::Handle;
+/// struct Local;
+/// impl core::ops::Deref for Local {
+///     type Target = Self;
+///     fn deref(&self) -> &Self { self }
+/// }
+/// impl Handle for Local {}
+/// ```
 pub trait Handle: sealed::Stable + Deref {}
 impl<T> Handle for &T {}
 #[cfg(feature = "arc")]
@@ -141,7 +150,22 @@ pub enum OpenError {
     Pending,
 }
 
+/// ```compile_fail,E0599
+/// use transit_realtime_publish::Terminal;
+/// let t = Terminal::<1>::new().unwrap();
+/// let _duplicate = Terminal::owner(&t).unwrap().clone();
+/// ```
+/// ```compile_fail,E0423
+/// use transit_realtime_publish::{Owner, Terminal};
+/// let t = Terminal::<1>::new().unwrap();
+/// let _fabricated = Owner::<1,_>(&t);
+/// ```
 pub struct Owner<const N: usize, H: Handle<Target = Terminal<N>>>(H);
+/// ```compile_fail,E0599
+/// use transit_realtime_publish::Terminal;
+/// let t = Terminal::<1>::new().unwrap();
+/// let _duplicate = Terminal::producer(&t).unwrap().clone();
+/// ```
 pub struct Producer<const N: usize, H: Handle<Target = Terminal<N>>>(H);
 
 #[inline]

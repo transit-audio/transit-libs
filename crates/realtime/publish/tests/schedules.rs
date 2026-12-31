@@ -137,32 +137,77 @@ fn snapshot_interleavings() {
 }
 
 #[test]
-fn terminal_interleavings() {
-    explore(3, |actor| {
-        let t = terminal();
-        match actor {
-            0 => {
-                let Some(mut o) = Terminal::owner(&t) else { return false };
-                let first = o.open(1);
-                let closed = o.close(1);
-                let state = t.read(1);
-                let next = o.open(2);
-                first.is_ok() && next.is_ok() && state == if closed { Outcome::Closed } else { Outcome::Won([11, 12]) }
-            }
-            1 => {
-                let Some(mut p) = Terminal::producer(&t) else { return false };
-                let won = p.claim(1, &[11, 12]);
-                let won2 = p.claim(2, &[21, 22]);
-                let again = p.claim(1, &[11, 12]);
-                let r = t.read(2);
-                !(won && again) && (!won2 || r == Outcome::Won([21, 22]))
-            }
-            _ => match t.read(1) {
-                Outcome::Won(x) => x == [11, 12],
-                _ => true,
-            },
+fn consecutive_payloads() {
+    explore(2, |actor| {
+        let s = snapshot();
+        if actor == 0 {
+            let Some(mut w) = Snapshot::writer(&s) else { return false };
+            let a = w.publish(&[11, 12]);
+            let b = w.publish(&[21, 22]);
+            return (a, b) == (Ok(2), Ok(4));
         }
+        matches!(s.read(1), Ok(Read::Empty(0) | Read::Value([11, 12], 2) | Read::Value([21, 22], 4) | Read::Contended))
     });
+}
+
+#[test]
+fn successive_reads() {
+    explore(2, |actor| {
+        let s = snapshot();
+        if actor == 0 {
+            let Some(mut w) = Snapshot::writer(&s) else { return false };
+            let a = w.publish(&[11, 12]);
+            let b = w.publish_empty();
+            let c = w.publish(&[31, 32]);
+            return (a, b, c) == (Ok(2), Ok(4), Ok(6));
+        }
+        let mut previous = 0;
+        for _ in 0..2 {
+            let sequence = match s.read(1).unwrap() {
+                Read::Contended => continue,
+                Read::Empty(n @ (0 | 4)) | Read::Value([11, 12], n @ 2) | Read::Value([31, 32], n @ 6) => n,
+                _ => return false,
+            };
+            if sequence < previous {
+                return false;
+            }
+            previous = sequence;
+        }
+        true
+    });
+}
+
+#[test]
+fn terminal_interleavings() {
+    for generation in [1, 2] {
+        explore(3, |actor| {
+            let t = terminal();
+            match actor {
+                0 => {
+                    let Some(mut o) = Terminal::owner(&t) else { return false };
+                    let first = o.open(1);
+                    let closed = o.close(1);
+                    let state = t.read(1);
+                    let next = o.open(2);
+                    first.is_ok() && next.is_ok() && state == if closed { Outcome::Closed } else { Outcome::Won([11, 12]) }
+                }
+                1 => {
+                    let Some(mut p) = Terminal::producer(&t) else { return false };
+                    let won = p.claim(1, &[11, 12]);
+                    let won2 = p.claim(2, &[21, 22]);
+                    // When the first call precedes open, a later claim can
+                    // legitimately win. Challenge an actual winner only.
+                    let again = won && p.claim(1, &[91, 92]);
+                    let r = t.read(2);
+                    !(won && again) && (!won2 || r == Outcome::Won([21, 22]))
+                }
+                _ => match t.read(generation) {
+                    Outcome::Won(x) => x == if generation == 1 { [11, 12] } else { [21, 22] },
+                    _ => true,
+                },
+            }
+        });
+    }
 }
 
 #[test]

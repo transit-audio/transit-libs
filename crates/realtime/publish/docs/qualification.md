@@ -13,15 +13,23 @@ the explored one-reader schedules with the same writer. This reduction
 checks per-reader safety, with no assumption of simultaneous freshness.
 
 For two-word payloads the snapshot case visits 5,758 prefixes over
-publish, clear, publish and two attempts. The terminal case visits
-3,360 across opening, close, competing claims and reopen. There are
+publish, clear, publish and two attempts. Two successive single-attempt
+reads visit 6,859 prefixes and require nondecreasing successful versions.
+Two consecutive values without an intervening clear visit 406. The
+terminal case visits 2,139 and 1,922 prefixes for independent observations
+of generations one and two across opening, close, competing claims and
+reopen. A repeat after success uses a different payload. There are
 49 writer claim prefixes and 12 per terminal role. The counter test
 translates a three-bit window to the end of the real counter.
 This is a bounded exploration of sequential consistency. It does not
 establish weak-memory behavior for any weaker ordering.
 
 Run `python tools/verification/publication_mutants.py` at workspace root.
-The original passes. All eight single-fault variants fail. A missing
+The original passes. Each of eight faults fails its named test. Both
+sequence operations wrap in the exhaustion control so the assertion
+detects reuse. Moving a payload store before the odd marker initially
+escaped because both writes followed an empty slot. Keep the adjacent
+values test. A missing
 producer claim originally escaped the test before both the claim and
 release flag values were checked. Keep this mutant.
 
@@ -37,6 +45,12 @@ both x64 targets and CASAL on Apple. Linux ARM64 references
 __aarch64_cas8_acq_rel. The compiler-builtins object for that target
 selects CASAL or an LDAXR/STLXR retry loop. Do not infer wait freedom
 for this exchange. Cross-compilation does not establish native execution.
+**Linux ARM64 baseline is unqualified for callback adoption.** The script
+flags outlined calls and lists backward branches for control flow review.
+The separate Linux ARM64 release probe compiled with +lse emits CASAL in
+both terminal paths. Its one backward branch at 0xb8 targets the common
+return block at 0x88 in snapshot_read. This is not a retry. It requires
+an LSE-capable CPU and does not change the workspace target baseline.
 Check final linked lowering and actual deployment CPUs before adoption.
 
 ## Preliminary cost
