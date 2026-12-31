@@ -3,6 +3,35 @@
 Status: Accepted for implementation. No production
 window or admission tuning selected.
 
+## Amendment · Silent stopped intervals
+
+For the ordered [message source](0029-clock-messages.md), remember a
+Stop even if already stopped. At an effective Continue after that Stop,
+with no intervening Clock, clear the line, raw fit and pending step
+immediately. Withdraw the current reading. The first eligible returning
+Clock seeds a fresh line. Require a new admissible interval before
+reporting a rate. Keep the last admission and its time available through
+`last_admission()` for caller hold and expiry. A held rate is never a
+current reading. Preserve the arrival and serial watermarks, expiry latch,
+recovery state, phase pair and any quarantine. Restart the quarantine
+interval count at zero as for other breaks. Do not report loss.
+
+Consume the remembered Stop on that Continue, Start, any accepted Clock
+(including rollback), unknown loss or reopen. A known watermark increase
+after Stop also proves intervening Clock activity, including at Continue.
+An unknown watermark alone supplies no evidence of activity. Position
+alone, polling and rejected inputs do not cancel the match. Repeated Stop
+starts a new observation span. Standalone pulse estimation is unchanged.
+
+At 20 ms spacing after four pulses, a 200 ms silent interval and one
+normal interval previously admitted 40.888 BPM instead of 125 even with
+step detection. Do not rely on the trigger to remove pauses. Clearing
+on every control would discard valid continuous timing. This rule costs
+one interval when both controls fit between ordinary pulses. It retains
+the fit if even one stopped Clock precedes silence. Revisit if device
+traces establish that mixed behavior. Replay these cases before changing
+consumer pins. No new tuning, allocation or snapshot fields.
+
 ## Decision
 
 Use one estimate for a source. Give control and monitoring the same

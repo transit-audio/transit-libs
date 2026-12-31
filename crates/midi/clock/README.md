@@ -28,6 +28,11 @@ use `Loss::PossibleTransport`. A marked count may have no absolute offset.
 Repeat pulse-loss reports while loss continues. Each covers only pulses
 before its own ordinal.
 
+After Stop and Continue without intervening Clock activity, the source
+waits for a fresh interval before reporting tempo. During that wait,
+`source.cadence().last_admission()` still provides the historical period
+and timestamp. Clock activity while stopped preserves the fit.
+
 To follow a source, pass complete messages in receipt order. An omitted
 Clock still consumes a serial. A Start received before two omissions
 opens at offset two on serial three. The host decides whether to play.

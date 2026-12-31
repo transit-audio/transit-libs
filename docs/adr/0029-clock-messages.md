@@ -41,8 +41,11 @@ Freshness beyond the current generation is a caller obligation.
 Use one combined transition. Validate both inputs first. Process any
 due expiry, reduce the message, then feed each accepted Clock once
 to [0027](0027-clock-cadence.md) with the same generation and serial.
-Unknown loss breaks cadence too. Reopen resets both. No effect on
-cadence from other controls. A rejected stamp still advances the count.
+Unknown loss breaks cadence too. Reopen resets both. Only an effective
+Continue matching a silent Stop breaks the fit as specified in the
+[0027 amendment](0027-clock-cadence.md). This changes no transport
+facts, pending intent placement or expiry order. Other controls do not
+reset the fit. A rejected stamp still advances the count.
 Only pair a serial with the last accepted stamp when it belongs to
 that stamp. After rollback, suppress the phase pair until the next
 accepted arrival, even across a break. Never infer it from a control

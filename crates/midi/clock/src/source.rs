@@ -113,6 +113,7 @@ pub struct Source {
     discontinuity: bool,
     consumed: bool,
     paired: bool,
+    silent_stop: bool,
 }
 impl Source {
     pub fn new(generation: u64, settings: Settings) -> Self {
@@ -129,6 +130,7 @@ impl Source {
             discontinuity: false,
             consumed: false,
             paired: false,
+            silent_stop: false,
         }
     }
     /// End the old generation at its receipt time, then start a fresh timeline.
@@ -226,6 +228,7 @@ impl Source {
         let mut gap = 0;
         let action = match input {
             Input::UnknownLoss(loss) => {
+                self.silent_stop = false;
                 match loss {
                     Loss::PulsesOnly => {
                         if let Some(a) = self.active.as_mut() {
@@ -246,6 +249,7 @@ impl Source {
                 Action::Loss(loss)
             }
             Input::Clock { serial, stamp_ns } => {
+                self.silent_stop = false;
                 let old = self.cadence().serial().unwrap_or(0);
                 gap = serial - old - 1;
                 let action = if let Some(intent) = self.pending.take() {
@@ -281,7 +285,11 @@ impl Source {
             }
             Input::Control { message, watermark } => {
                 if let Some(w) = watermark {
-                    self.watermark = w
+                    // Known omitted Clocks still establish activity while stopped.
+                    if w > self.watermark {
+                        self.silent_stop = false;
+                    }
+                    self.watermark = w;
                 }
                 if self.pending.is_none()
                     && let Some(a) = self.active.as_mut()
@@ -303,6 +311,7 @@ impl Source {
                         Action::Position(fact)
                     }
                     Message::Stop => {
+                        self.silent_stop = true;
                         self.pending_unplaced = false;
                         retired = self.active.take();
                         if self.pending.take().is_some() || retired.is_some() {
@@ -314,6 +323,12 @@ impl Source {
                     }
                     Message::Continue if self.active.is_some() || self.pending.is_some_and(|p| p.kind == Kind::Start) => Action::IgnoredContinue,
                     Message::Start | Message::Continue => {
+                        if self.silent_stop && message == Message::Continue {
+                            // Keep admission, timeout and transport evidence across the cut.
+                            self.clock.clear();
+                            self.clock.sync();
+                        }
+                        self.silent_stop = false;
                         if self.active.is_some() && self.pending.is_none() {
                             self.latest = None
                         }
