@@ -8,7 +8,12 @@ use crate::{
 pub enum Input {
     Clock { serial: u64, stamp_ns: u64 },
     Control { message: Message, watermark: Option<u64> },
-    UnknownLoss,
+    UnknownLoss(Loss),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loss {
+    PulsesOnly,
+    PossibleTransport,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reject {
@@ -73,7 +78,8 @@ pub enum Action {
     AlreadyStopped,
     Stopped,
     Position(PositionFact),
-    Loss,
+    Loss(Loss),
+    Reopened,
     IdlePulse,
     Opened { count: Count, position: Option<PositionFact> },
     Advanced { count: Count, resumed: bool },
@@ -98,6 +104,8 @@ pub struct Source {
     clock: Estimator,
     ordinal: Option<u64>,
     receipt: u64,
+    clock_receipt: Option<u64>,
+    pending_unplaced: bool,
     watermark: u64,
     active: Option<Count>,
     pending: Option<Intent>,
@@ -112,6 +120,8 @@ impl Source {
             clock: Estimator::new(generation, settings),
             ordinal: None,
             receipt: 0,
+            clock_receipt: None,
+            pending_unplaced: false,
             watermark: 0,
             active: None,
             pending: None,
@@ -121,14 +131,19 @@ impl Source {
             paired: false,
         }
     }
-    pub fn reopen(&mut self, generation: u64) -> Result<Option<Count>, Reject> {
+    /// End the old generation at its receipt time, then start a fresh timeline.
+    pub fn reopen(&mut self, generation: u64, now: u64) -> Result<Change, Reject> {
         if self.cadence().generation() == generation {
             return Err(Reject::SameGeneration);
         }
-        let old = self.active;
+        let prior_stall = self.poll(self.cadence().generation(), now)?;
+        let retired = self.retire_unplaced();
         *self = Self::new(generation, self.clock.settings);
         self.discontinuity = true;
-        Ok(old)
+        Ok(Change { prior_stall, retired, action: Action::Reopened, gap: 0 })
+    }
+    fn retire_unplaced(&mut self) -> Option<Count> {
+        self.active.take().map(|count| Count { end_unplaced: true, ..count })
     }
     pub fn cadence(&self) -> Snapshot {
         self.clock.snapshot()
@@ -156,7 +171,9 @@ impl Source {
     }
     fn expire(&mut self, now: u64) -> Option<Stall> {
         let s = self.cadence();
-        if self.consumed || !s.timeout(now) {
+        let receipt = self.clock_receipt?;
+        let deadline = s.last_admission().map_or(12_000_000_000, |(p, _)| (24 * p.p / u128::from(p.q)) as u64);
+        if self.consumed || now - receipt <= deadline {
             return None;
         }
         self.consumed = true;
@@ -165,9 +182,8 @@ impl Source {
             return None;
         }
         a.suspended = true;
-        let deadline = s.last_admission().map_or(12_000_000_000, |(p, _)| (24 * p.p / u128::from(p.q)) as u64);
-        // timeout proved the first expired instant representable.
-        Some(Stall { instant_ns: s.last_arrival()? + deadline + 1, identity: a.identity })
+        // The age test proves the first expired instant fits.
+        Some(Stall { instant_ns: receipt + deadline + 1, identity: a.identity })
     }
     fn check(&self, generation: u64, ordinal: u64, now: u64, input: Input) -> Result<(), Reject> {
         if generation != self.cadence().generation() {
@@ -209,20 +225,36 @@ impl Source {
         let mut retired = None;
         let mut gap = 0;
         let action = match input {
-            Input::UnknownLoss => {
-                retired = self.active.take();
-                self.pending = None;
-                self.latest = None;
+            Input::UnknownLoss(loss) => {
+                match loss {
+                    Loss::PulsesOnly => {
+                        if let Some(a) = self.active.as_mut() {
+                            a.discontinuity = true;
+                            a.base = None;
+                        }
+                        self.pending_unplaced = self.pending.is_some();
+                    }
+                    Loss::PossibleTransport => {
+                        retired = self.retire_unplaced();
+                        self.pending = None;
+                        self.pending_unplaced = false;
+                        self.latest = None;
+                    }
+                }
                 self.discontinuity = true;
                 self.clock.unknown_loss(generation).map_err(|_| Reject::Foreign)?;
-                Action::Loss
+                Action::Loss(loss)
             }
             Input::Clock { serial, stamp_ns } => {
                 let old = self.cadence().serial().unwrap_or(0);
                 gap = serial - old - 1;
                 let action = if let Some(intent) = self.pending.take() {
                     retired = self.active.take();
-                    let base = intent.watermark.or_else(|| (gap == 0).then_some(old)).map(|w| w + 1);
+                    let base = if core::mem::take(&mut self.pending_unplaced) {
+                        None
+                    } else {
+                        intent.watermark.or_else(|| (gap == 0).then_some(old)).map(|w| w + 1)
+                    };
                     let count = Count {
                         generation,
                         identity: ordinal,
@@ -246,9 +278,8 @@ impl Source {
                 // The checks above cover the estimator's entire refusal domain.
                 self.clock.pulse(generation, serial, stamp_ns).map_err(|_| Reject::SerialOrder)?;
                 self.paired = !self.cadence().events().rollback;
-                if self.paired {
-                    self.consumed = false
-                }
+                self.clock_receipt = Some(now);
+                self.consumed = false;
                 action
             }
             Input::Control { message, watermark } => {
@@ -275,6 +306,7 @@ impl Source {
                         Action::Position(fact)
                     }
                     Message::Stop => {
+                        self.pending_unplaced = false;
                         retired = self.active.take();
                         if self.pending.take().is_some() || retired.is_some() {
                             self.latest = None;
@@ -291,6 +323,7 @@ impl Source {
                         let kind = if message == Message::Start { Kind::Start } else { Kind::Continue };
                         let intent = Intent { ordinal, kind, watermark };
                         self.pending = Some(intent);
+                        self.pending_unplaced = false;
                         Action::Pending(intent)
                     }
                 }
@@ -317,6 +350,7 @@ impl Source {
                 | (u64::from(a.base.is_none()) << 7);
         }
         if let Some(p) = self.pending {
+            w[18] |= u64::from(self.pending_unplaced) << 11;
             w[17] = p.ordinal;
             w[18] |= 256 | (u64::from(p.kind == Kind::Continue) << 9);
         }

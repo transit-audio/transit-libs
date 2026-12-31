@@ -16,6 +16,11 @@ assert!(view.lost(500_000_001));
 
 The example demonstrates arithmetic. Select settings against measured arrivals and independent timing truth. See the [contract](docs/adr/0001-contract.md).
 
+For transport silence use monotonic receipt times, including on timestamp
+rollback. Supply the old timeline's final time to `reopen`. Choose
+`Loss::PulsesOnly` only when the transport lane is known intact. Otherwise
+use `Loss::PossibleTransport`. A marked count may have no absolute offset.
+
 To follow a source, pass complete messages in receipt order. An omitted
 Clock still consumes a serial. A Start received before two omissions
 opens at offset two on serial three. The host decides whether to play.

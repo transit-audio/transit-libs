@@ -89,6 +89,14 @@ fn poll_order_and_silence() -> Source {
 }
 #[test]
 fn pending_survives_expiry() {
+    for message in [Message::Start, Message::Continue] {
+        let mut s = source();
+        s.ingest(1, 1, 0, clock(1, 0)).unwrap();
+        s.ingest(1, 2, 1, ctrl(message, 1)).unwrap();
+        assert_eq!(s.poll(1, 12_000_000_001), Ok(None));
+        let change = s.ingest(1, 3, 12_000_000_002, clock(2, 0)).unwrap();
+        assert!(matches!(change.action, Action::Opened { .. }));
+    }
     let mut s = source();
     s.ingest(1, 1, 0, clock(1, 0)).unwrap();
     s.ingest(1, 2, 20_000_000, clock(2, 20_000_000)).unwrap();
@@ -97,6 +105,88 @@ fn pending_survives_expiry() {
     assert!(matches!(c.action, Action::Opened { .. }));
     assert_eq!(c.prior_stall, None);
 }
+#[test]
+fn expiry_uses_clock_receipts_even_when_stamps_regress() {
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+    s.ingest(1, 2, 0, clock(1, 3_600_000_000_000)).unwrap();
+    assert_eq!(s.poll(1, 12_000_000_001), Ok(Some(Stall { identity: 2, instant_ns: 12_000_000_001 })));
+    for i in 2..=101 {
+        let step = s.ingest(1, i + 1, i * 500_000_000 + 12_000_000_000, clock(i, 102 - i)).unwrap();
+        assert_eq!(step.prior_stall, None);
+        assert!(matches!(step.action, Action::Advanced { resumed, .. } if resumed == (i==2)));
+    }
+    assert!(s.poll(1, 74_500_000_001).unwrap().is_some());
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Continue, 0)).unwrap();
+    for i in 1..=10 {
+        let t = i * 20_000_000;
+        let step = s.ingest(1, i + 1, t + 13_000_000_000, clock(i, t)).unwrap();
+        assert_eq!(step.prior_stall, None);
+    }
+    let mut s = source();
+    s.ingest(1, 1, 21_000_000, clock(1, 21_000_000)).unwrap();
+    s.ingest(1, 2, 22_000_000, ctrl(Message::Start, 1)).unwrap();
+    s.ingest(1, 3, 61_000_000, clock(2, 1)).unwrap();
+    let step = s.ingest(1, 4, 12_061_000_001, ctrl(Message::Continue, 2)).unwrap();
+    assert_eq!(step.prior_stall.unwrap().instant_ns, 12_061_000_001);
+}
+#[test]
+fn distinguish_lost_pulses_from_missing_transport() {
+    for kind in [Loss::PulsesOnly, Loss::PossibleTransport] {
+        let mut s = source();
+        s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+        s.ingest(1, 2, 0, clock(1, 0)).unwrap();
+        s.ingest(1, 3, 1, ctrl(Message::Start, 1)).unwrap();
+        let loss = s.ingest(1, 4, 2, Input::UnknownLoss(kind)).unwrap();
+        assert_eq!(s.cadence().points(), 0);
+        let flags = s.words()[18];
+        let next = s.ingest(1, 5, 3, clock(2, 3)).unwrap();
+        match kind {
+            Loss::PossibleTransport => {
+                let end = loss.retired.unwrap();
+                assert!(end.end_unplaced);
+                assert_eq!(end.total(), None);
+                assert_eq!(next.action, Action::IdlePulse);
+                assert_eq!(flags, 7);
+            }
+            Loss::PulsesOnly => {
+                assert!(loss.retired.is_none());
+                assert_eq!(flags, 7 | 8 | 64 | 128 | 256 | 2048);
+                assert_eq!(next.retired.unwrap().offset(), None);
+                let a = s.active().unwrap();
+                assert_eq!((a.intent.ordinal, a.offset(), a.discontinuity), (3, None, true));
+            }
+        }
+    }
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Continue, 0)).unwrap();
+    s.ingest(1, 2, 0, clock(1, 0)).unwrap();
+    let step = s.ingest(1, 3, 12_000_000_001, Input::UnknownLoss(Loss::PulsesOnly)).unwrap();
+    assert!(step.prior_stall.is_some());
+    assert!(s.active().unwrap().suspended);
+    let next = s.ingest(1, 4, 12_000_000_002, clock(2, 2)).unwrap();
+    assert!(
+        matches!(next.action,Action::Advanced { resumed:true, count } if count.identity==2 && count.offset().is_none() && count.intent.kind==Kind::Continue)
+    );
+}
+
+#[test]
+fn reopen_orders_stall_before_unplaced_retirement() {
+    let mut s = source();
+    s.ingest(1, 1, 1, ctrl(Message::Start, 0)).unwrap();
+    s.ingest(1, 2, 1, clock(1, 0)).unwrap();
+    let before = s.words();
+    assert_eq!(s.reopen(2, 0), Err(Reject::ReceiptOrder));
+    assert_eq!(s.words(), before);
+    let c = s.reopen(2, 12_000_000_002).unwrap();
+    assert_eq!(c.prior_stall, Some(Stall { identity: 2, instant_ns: 12_000_000_002 }));
+    let a = c.retired.unwrap();
+    assert!(a.suspended && a.end_unplaced);
+    assert_eq!(a.total(), None);
+    assert_eq!(s.poll(2, 0), Ok(None));
+}
+
 #[test]
 fn ordered_expiry() {
     let mut a = poll_order_and_silence();
@@ -124,10 +214,10 @@ fn unplaced_and_rollback() {
     let before = s.words();
     assert_eq!(s.ingest(1, 4, u64::MAX, clock(4, 5)), Err(Reject::SerialOrder));
     assert_eq!(s.words(), before);
-    s.ingest(1, 4, 5, Input::UnknownLoss).unwrap();
+    s.ingest(1, 4, 5, Input::UnknownLoss(Loss::PossibleTransport)).unwrap();
     assert_eq!(s.phase_point(), None);
     assert!(s.active().is_none());
-    s.reopen(2).unwrap();
+    s.reopen(2, 5).unwrap();
     assert_eq!(s.cadence().generation(), 2);
     assert_eq!(s.phase_point(), None);
 }

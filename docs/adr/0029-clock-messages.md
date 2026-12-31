@@ -49,13 +49,17 @@ accepted arrival, even across a break. Never infer it from a control
 watermark.
 
 Drain through the queried instant before polling. Order the first
-expired instant (last arrival + floor(24p/q) + 1 ns) before all events
+expired instant (last Clock receipt + floor(24p/q) + 1 ns) before all events
 at that instant, preserving input order among events. Compare by age,
 never wrap the sum. Use a monotonic receipt timeline separate from a
 possibly bad stamp. A past deadline discovered on arrival is processed
 before that arrival. Consume once per arrival origin, including idle
 and pending-only cases. Poll timing must not change the sequence.
-Repeated polling has no effect.
+Repeated polling has no effect. Every accepted Clock resets the receipt
+origin and latch even on timestamp rollback. Only the last admitted
+period comes from cadence (500 ms before admission). Reopen supplies
+the outgoing timeline's final receipt instant. Reject a regression
+before any change, deliver due stall then retirement, then reset time.
 
 ## Transition results
 
@@ -76,8 +80,16 @@ there. No stored resume point or application command.
 | Clock with active only | Advance at actual serial. If suspended, report resumed after stall once. |
 | Idle Clock | Cadence only. |
 | Expiry | Suspend an active count once, preserving identity, kind, base and any pending replacement. Return stalled. Idle or pending alone is unchanged. |
-| Unknown loss | Retire even if suspended, cancel pending, clear position evidence and mark discontinuity. |
-| Reopen | Discard all prior state and mark discontinuity. |
+| Unknown pulses, transport intact | Break cadence. Preserve active identity and suspension, mark the count and invalidate its base. Preserve position evidence and pending intent. A pending opening is marked with unknown base. |
+| Possible transport loss | Break cadence, retire even if suspended, cancel pending, clear position evidence and mark discontinuity. |
+| Reopen | Deliver due expiry, retire, discard all prior state and mark discontinuity. |
+
+The caller distinguishes these losses. If unsure, report possible
+transport loss. Retirements on loss or reopen have an unplaced end and
+no total. A fresh intent after a pulse loss can establish a new base.
+The pending-base invalidation belongs only to the intent spanning loss.
+The host owns rejoining position. Treat an aborted F2 as possible
+transport loss. Migrate callers to explicit loss kind and timed reopen.
 
 For a replacement the position interval starts at the first replacement
 intent. Stop begins a new interval only on retirement or pending
@@ -97,7 +109,11 @@ and take handling remain caller choices.
 Publish one coherent observation, 12 cadence words followed by seven
 u64 words for latest input ordinal, active identity ordinal, base,
 active last serial, active intent ordinal, pending intent ordinal
-and flags (presence, kinds, suspended, discontinuity and unplaced).
+and flags. Word 18 bits from least significant are 0 ordinal present,
+1 next opening marked, 2 phase pair valid, 3 active, 4 active Continue,
+5 suspended, 6 active discontinuity, 7 active base unknown, 8 pending,
+9 pending Continue, 10 active end unplaced, 11 pending base invalidated.
+All higher bits zero.
 Generation comes from cadence. Absent fields zero. Return position,
 gap and retirement events directly in order. A snapshot cannot recover
 missed edges. Fixed storage and work, no allocation or I/O.
@@ -112,9 +128,13 @@ missed edges. Fixed storage and work, no allocation or I/O.
 | FB F2 F8 | Position reports pending Continue, opening names later position |
 | running F2 F8 | Position reports current count, Clock advances it |
 | running F2 FC | Same immediate result then retirement, no implicit locate |
+| FA unknown pulses F8 | Open marked Start without offset |
+| FA possible transport loss F8 | No opening, position evidence cleared |
+| Running, expiry, unknown pulses, F8 | Resume same identity with no offset |
+| Running, silence, reopen | Due stall precedes retirement, no total |
 
 Separate author exhausts all words through length seven over Start,
-Continue, Stop, Position, Clock, gapped Clock, unknown loss, expiry
+Continue, Stop, Position, Clock, gapped Clock, both loss kinds, expiry
 and reopen. Vary poll schedules, silent stopped masters, pending
 replacement, rollbacks, first serial gaps and exhaustion. Kill retire
 on expiry, pending cancellation, zeroed opening offset, Continue over
