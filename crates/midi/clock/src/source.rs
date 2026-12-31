@@ -235,13 +235,13 @@ impl Source {
                         self.pending_unplaced = self.pending.is_some();
                     }
                     Loss::PossibleTransport => {
+                        self.discontinuity = true;
                         retired = self.retire_unplaced();
                         self.pending = None;
                         self.pending_unplaced = false;
                         self.latest = None;
                     }
                 }
-                self.discontinuity = true;
                 self.clock.unknown_loss(generation).map_err(|_| Reject::Foreign)?;
                 Action::Loss(loss)
             }
@@ -250,11 +250,8 @@ impl Source {
                 gap = serial - old - 1;
                 let action = if let Some(intent) = self.pending.take() {
                     retired = self.active.take();
-                    let base = if core::mem::take(&mut self.pending_unplaced) {
-                        None
-                    } else {
-                        intent.watermark.or_else(|| (gap == 0).then_some(old)).map(|w| w + 1)
-                    };
+                    let interrupted = core::mem::take(&mut self.pending_unplaced);
+                    let base = if interrupted { None } else { intent.watermark.or_else(|| (gap == 0).then_some(old)).map(|w| w + 1) };
                     let count = Count {
                         generation,
                         identity: ordinal,
@@ -262,7 +259,7 @@ impl Source {
                         base,
                         last: serial,
                         end_unplaced: false,
-                        discontinuity: core::mem::take(&mut self.discontinuity),
+                        discontinuity: core::mem::take(&mut self.discontinuity) || interrupted,
                         suspended: false,
                     };
                     self.active = Some(count);
@@ -336,7 +333,7 @@ impl Source {
         let mut w = [0; 19];
         w[..12].copy_from_slice(&self.cadence().words());
         w[12] = self.ordinal.unwrap_or_default();
-        w[18] = u64::from(self.ordinal.is_some()) | (u64::from(self.discontinuity) << 1) | (u64::from(self.paired) << 2);
+        w[18] = u64::from(self.ordinal.is_some()) | (u64::from(self.discontinuity || self.pending_unplaced) << 1) | (u64::from(self.paired) << 2);
         if let Some(a) = self.active {
             w[13] = a.identity;
             w[18] |= u64::from(a.end_unplaced) << 10;

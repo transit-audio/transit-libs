@@ -172,6 +172,23 @@ fn distinguish_lost_pulses_from_missing_transport() {
 }
 
 #[test]
+fn pulse_mark_does_not_leak_to_a_later_intent() {
+    for kind in [Loss::PulsesOnly, Loss::PossibleTransport] {
+        let mut s = source();
+        s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+        s.ingest(1, 2, 1, clock(1, 1)).unwrap();
+        s.ingest(1, 3, 2, Input::UnknownLoss(kind)).unwrap();
+        s.ingest(1, 4, 3, ctrl(Message::Stop, 1)).unwrap();
+        s.ingest(1, 5, 4, ctrl(Message::Start, 1)).unwrap();
+        assert_eq!(s.words()[18] & 2 != 0, kind == Loss::PossibleTransport);
+        s.ingest(1, 6, 5, clock(2, 5)).unwrap();
+        let a = s.active().unwrap();
+        assert_eq!(a.offset(), Some(0));
+        assert_eq!(a.discontinuity, kind == Loss::PossibleTransport);
+    }
+}
+
+#[test]
 fn reopen_orders_stall_before_unplaced_retirement() {
     let mut s = source();
     s.ingest(1, 1, 1, ctrl(Message::Start, 0)).unwrap();

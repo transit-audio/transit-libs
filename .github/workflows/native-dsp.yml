@@ -79,6 +79,8 @@ jobs:
         run: |
           rustc --edition=2024 -D warnings -O tools/verification/publication_tail.rs -o target/publication-tail.exe
           ./target/publication-tail.exe
+      - if: matrix.os == 'ubuntu-24.04-arm'
+        run: cargo test --locked -p transit-midi-clock
       - run: cargo test --locked --release -p transit-midi-clock
       - run: cargo build --locked --release -p transit-midi-clock --example replay
       - run: python tools/verification/cadence_compare.py target/release/examples/replay

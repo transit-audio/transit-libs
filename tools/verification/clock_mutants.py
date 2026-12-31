@@ -23,6 +23,7 @@ CASES = {
         ("lib", "self.data.clean < 24", "self.data.clean < 23", "quarantine_needs_one_unbroken_beat"),
     ],
     ("midi/clock", "messages"): [
+        ("source", "self.pending_unplaced = self.pending.is_some();", "self.pending_unplaced = self.pending.is_some(); self.discontinuity=true;", "pulse_mark_does_not_leak_to_a_later_intent"),
         ("source", "let receipt = self.clock_receipt?;", "let receipt = self.cadence().last_arrival()?.min(now);", "expiry_uses_clock_receipts_even_when_stamps_regress"),
         ("source", "self.consumed = true;", "self.consumed=true; self.pending=None;", "pending_survives_expiry"),
         ("source", "let a = self.active.as_mut()?;", "self.active = None; let a = self.active.as_mut()?;", "ordered_expiry"),

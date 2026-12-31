@@ -16,10 +16,17 @@ assert!(view.lost(500_000_001));
 
 The example demonstrates arithmetic. Select settings against measured arrivals and independent timing truth. See the [contract](docs/adr/0001-contract.md).
 
+Pin the same crate revision at both ends of a snapshot transfer.
+The twelve cadence words have no version tag, including when embedded
+in a source observation. Older readers can reject a new status bit
+only when that event first occurs.
+
 For transport silence use monotonic receipt times, including on timestamp
 rollback. Supply the old timeline's final time to `reopen`. Choose
 `Loss::PulsesOnly` only when the transport lane is known intact. Otherwise
 use `Loss::PossibleTransport`. A marked count may have no absolute offset.
+Repeat pulse-loss reports while loss continues. Each covers only pulses
+before its own ordinal.
 
 To follow a source, pass complete messages in receipt order. An omitted
 Clock still consumes a serial. A Start received before two omissions

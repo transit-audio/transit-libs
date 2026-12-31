@@ -23,7 +23,7 @@ coincident messages.
 
 Framing stays upstream. Deliver an interleaved realtime byte before
 the message it interrupts. Never complete a cut message in a later
-callback. Report a cut or aborted F2 as unknown loss. FE, FF, F1, F3
+callback. Report a cut or aborted F2 as possible transport loss. FE, FF, F1, F3
 and F6 are unrelated and alone cannot signal loss.
 
 One generation and one ordinal space per source. Reopen supplies a
@@ -67,7 +67,7 @@ Return the event's action or explicit unchanged reason and any prior
 expiry action. For each retirement return generation, identity, opening
 intent ordinal, kind, base serial, final offset and total pulses
 (offset + 1), or explicitly unplaced facts. Mark a discontinuity on
-unknown loss or reopen, expose it at the next opening and consume it
+possible transport loss or reopen, expose it at the next opening and consume it
 there. No stored resume point or application command.
 
 | Input | Action |
@@ -80,7 +80,7 @@ there. No stored resume point or application command.
 | Clock with active only | Advance at actual serial. If suspended, report resumed after stall once. |
 | Idle Clock | Cadence only. |
 | Expiry | Suspend an active count once, preserving identity, kind, base and any pending replacement. Return stalled. Idle or pending alone is unchanged. |
-| Unknown pulses, transport intact | Break cadence. Preserve active identity and suspension, mark the count and invalidate its base. Preserve position evidence and pending intent. A pending opening is marked with unknown base. |
+| Unknown pulses, transport intact | Break cadence. Preserve active identity, kind and suspension, mark the count and invalidate its base. Preserve position evidence and pending intent. A pending opening is marked with unknown base. |
 | Possible transport loss | Break cadence, retire even if suspended, cancel pending, clear position evidence and mark discontinuity. |
 | Reopen | Deliver due expiry, retire, discard all prior state and mark discontinuity. |
 
@@ -88,8 +88,12 @@ The caller distinguishes these losses. If unsure, report possible
 transport loss. Retirements on loss or reopen have an unplaced end and
 no total. A fresh intent after a pulse loss can establish a new base.
 The pending-base invalidation belongs only to the intent spanning loss.
-The host owns rejoining position. Treat an aborted F2 as possible
-transport loss. Migrate callers to explicit loss kind and timed reopen.
+Pulse loss marks only the affected count and any intent spanning the
+loss. A later fully placed intent opens clean unless a separate transport
+loss or reopen still requires a mark. Each report covers only pulses
+before its ordinal. Repeat reports while the loss continues.
+The host owns rejoining position. Migrate callers to explicit loss
+kind and timed reopen.
 
 For a replacement the position interval starts at the first replacement
 intent. Stop begins a new interval only on retirement or pending
