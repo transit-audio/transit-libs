@@ -95,6 +95,11 @@ jobs:
       - run: python tools/tempo-study/run.py --production
       - run: rustfmt --edition 2024 --check tools/fraction-study/proof.rs
       - run: python tools/fraction-study/run.py
+      - run: cargo build -p transit-time-musical --example grid_check --locked --release
+      - run: python tools/verification/grid_reference.py target/release/examples/grid_check
+      - run: cargo test --locked --release -p transit-time-rate-map
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: cargo run --release --locked -p transit-time-rate-map --example rate_cost
       - if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable'
         run: python tools/fraction-study/capacity.py
       - run: python tools/verification/measure.py

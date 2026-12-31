@@ -66,3 +66,5 @@ authored Rust and synthetic fixtures. The [source record](crates/audio/file/aiff
 describes the specification inputs, separate author sessions and audit limits.
 
 [MIDI Clock](crates/midi/clock/README.md) uses an independently authored ordinal fit and an all-pairs test reference.
+
+[Rendered crossings](crates/time/rate-map/README.md) are independently implemented from a frame ownership contract.

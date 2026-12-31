@@ -32,6 +32,7 @@ in progress. **Development** means available for evaluation. We reserve
 | [MIDI](crates/midi/README.md) | [transit-midi-clock](crates/midi/clock/README.md) | Clock arrival cadence and loss | Under qualification |
 | [MIDI](crates/midi/README.md) | [transit-midi-notes](crates/midi/notes/README.md) | Note names and parsing with explicit middle C | Development |
 | [Realtime](crates/realtime/README.md) | [transit-realtime-publish](crates/realtime/publish/README.md) | Bounded snapshots and terminal results | Under qualification |
+| [Time](crates/time/README.md) | [transit-time-rate-map](crates/time/rate-map/README.md) | Rendered spans and event crossings | Under qualification |
 | [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics | Development |
 | [Time](crates/time/README.md) | [transit-time-musical](crates/time/musical/README.md) | Exact signed tick and frame projections over prepared tempo changes | Development |
 | [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion | Development |
@@ -100,21 +101,22 @@ flowchart LR
         n10["transit-realtime-publish"]
         n11["transit-time-device-clock"]
         n12["transit-time-musical"]
-        n13["transit-time-timecode"]
+        n13["transit-time-rate-map"]
+        n14["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n14["transit-audio-file-aiff"]
-        n15["transit-audio-gain"]
-        n16["transit-audio-loudness"]
-        n17["transit-audio-resample"]
-        n18["transit-math-fft"]
+        n15["transit-audio-file-aiff"]
+        n16["transit-audio-gain"]
+        n17["transit-audio-loudness"]
+        n18["transit-audio-resample"]
+        n19["transit-math-fft"]
     end
     n0 --> n7
-    n4 --> n14
-    n7 --> n15
+    n4 --> n15
     n7 --> n16
     n7 --> n17
     n7 --> n18
+    n7 --> n19
 ~~~
 <!-- dependencies:end -->
 

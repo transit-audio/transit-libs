@@ -6,3 +6,4 @@
 - [0004 · Explicit off-thread operations](0004-policy.md)
 - [0005 · Signed meter and change frames](0005-meter.md)
 - [0006 · Tempo reduction](0006-reduction.md)
+- [0007 · Exact grid thresholds](0007-grid-thresholds.md)

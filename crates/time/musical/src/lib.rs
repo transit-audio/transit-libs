@@ -52,6 +52,44 @@ pub struct Tick(pub i64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Frame(pub i64);
 
+/// First grid code reaching the original sample on this map revision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SampleThreshold {
+    pub sample: Frame,
+    /// Signed units of 2^-70 tick.
+    pub code: i128,
+    /// True exactly when the sample falls on the grid.
+    pub exact: bool,
+}
+
+impl PreparedMap {
+    /// Preserve the sample and map revision when preparing an event index.
+    pub fn sample_threshold(&self, sample: Frame) -> Res<SampleThreshold> {
+        if sample.0.unsigned_abs() > LIMIT as u64 {
+            return Err(Error::Range);
+        }
+        let v = self.inverse(i128::from(sample.0) * G)?;
+        Ok(SampleThreshold { sample, code: v.base + i128::from(v.rem != 0), exact: v.rem == 0 })
+    }
+
+    /// Project an exact code in units of 2^-70 tick to whole frames.
+    ///
+    /// ```
+    /// use transit_time_musical::{Change, Frame, Limit::AtMost, Limits, PreparedMap, Stop, Tempo, Tick};
+    /// let limits = Limits { bytes: AtMost(4096), visits: AtMost(100) };
+    /// let events = [Change { tick: Tick(0), tempo: Tempo::Hundredths(12000) }];
+    /// let map = PreparedMap::prepare(48000, &events, limits, Stop::Never).result.unwrap();
+    /// let threshold = map.sample_threshold(Frame(1)).unwrap();
+    /// assert!(!threshold.exact);
+    /// assert_eq!(map.frame_at_code(threshold.code - 1).unwrap().at_or_before, Frame(0));
+    /// assert_eq!(map.frame_at_code(threshold.code).unwrap().at_or_before, Frame(1));
+    /// ```
+    pub fn frame_at_code(&self, code: i128) -> Res<Projection<Frame>> {
+        let v = self.at(code)?;
+        fractional::integer(v.code(), 2 * G, LIMIT, Frame)
+    }
+}
+
 /// Input representation is significant, even when formatted tempos match.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Tempo {

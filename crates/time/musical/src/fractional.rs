@@ -205,11 +205,25 @@ impl LiveFrame {
 }
 
 impl PreparedMap {
+    // Eliminate the tested row on both branches. Each decision leaves
+    // at most floor(previous length / 2) candidates (ADR 0007).
+    fn governing(&self, mut eligible: impl FnMut(&super::Row) -> bool) -> usize {
+        let (mut lo, mut hi) = (0, self.rows.len());
+        while lo < hi {
+            let mid = lo.midpoint(hi);
+            if eligible(&self.rows[mid]) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.saturating_sub(1)
+    }
     pub(super) fn frame_index(&self, x: i128) -> usize {
-        self.rows.partition_point(|r| r.due <= x).saturating_sub(1)
+        self.governing(|r| r.due <= x)
     }
     pub(super) fn tick_index(&self, x: i128) -> usize {
-        self.rows.partition_point(|r| i128::from(r.tick) * G <= x).saturating_sub(1)
+        self.governing(|r| i128::from(r.tick) * G <= x)
     }
     fn frames(&self, x: i128) -> Res<Position<Frame>> {
         let value = self.at(x)?;

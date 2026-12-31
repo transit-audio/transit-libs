@@ -1,0 +1,12 @@
+[package]
+name = "transit-time-rate-map"
+version = "0.1.0"
+description = "Grid-exact musical positions, event crossings and played history"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

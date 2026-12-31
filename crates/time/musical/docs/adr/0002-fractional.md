@@ -86,3 +86,5 @@ live estimates. Successful exact placements preserve non-decreasing
 order. A bulk context needs neither map after preparation.
 
 [Caller budgets](0003-resources.md) supersede the count, work and scratch limits.
+
+[0007](0007-grid-thresholds.md) adds exact grid threshold queries.
