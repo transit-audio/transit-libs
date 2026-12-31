@@ -30,6 +30,7 @@ in progress. **Development** means available for evaluation. We reserve
 | [Audio](crates/audio/README.md) | [transit-audio-biquad](crates/audio/biquad/README.md) | Stateful f32 biquad processing with normalized coefficients | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-loudness](crates/audio/loudness/README.md) | Gated integrated loudness from K-weighted audio frames | In use |
 | [MIDI](crates/midi/README.md) | [transit-midi-notes](crates/midi/notes/README.md) | Note names and parsing with explicit middle C | Development |
+| [Time](crates/time/README.md) | [transit-time-rate-map](crates/time/rate-map/README.md) | Rendered spans and event crossings | Under qualification |
 | [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics | Development |
 | [Time](crates/time/README.md) | [transit-time-musical](crates/time/musical/README.md) | Exact signed tick and frame projections over prepared tempo changes | Development |
 | [Time](crates/time/README.md) | [transit-time-timecode](crates/time/timecode/README.md) | Signed sample, frame and drop-frame label conversion | Development |
@@ -96,21 +97,22 @@ flowchart LR
         n8["transit-midi-notes"]
         n9["transit-time-device-clock"]
         n10["transit-time-musical"]
-        n11["transit-time-timecode"]
+        n11["transit-time-rate-map"]
+        n12["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n12["transit-audio-file-aiff"]
-        n13["transit-audio-gain"]
-        n14["transit-audio-loudness"]
-        n15["transit-audio-resample"]
-        n16["transit-math-fft"]
+        n13["transit-audio-file-aiff"]
+        n14["transit-audio-gain"]
+        n15["transit-audio-loudness"]
+        n16["transit-audio-resample"]
+        n17["transit-math-fft"]
     end
     n0 --> n7
-    n4 --> n12
-    n7 --> n13
+    n4 --> n13
     n7 --> n14
     n7 --> n15
     n7 --> n16
+    n7 --> n17
 ~~~
 <!-- dependencies:end -->
 

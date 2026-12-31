@@ -10,3 +10,4 @@ belong to callers. See the [domain decisions](docs/adr/README.md).
 
 [Device clock measurement](device-clock/README.md) maps ordinals on
 one device stream to monotonic host timestamps and back.
+[Rendered spans](rate-map/README.md) track the positions actually played.

@@ -15,6 +15,7 @@ members = [
     "crates/audio/loudness",
     "crates/midi/notes",
     "crates/time/timecode",
+    "crates/time/rate-map",
     "crates/time/musical",
     "crates/time/device-clock",
 ]

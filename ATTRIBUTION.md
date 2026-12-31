@@ -62,3 +62,4 @@ and qualification.
 [AIFF interchange](crates/audio/file/aiff/README.md) uses independently
 authored Rust and synthetic fixtures. The [source record](crates/audio/file/aiff/docs/adr/0001-contract.md)
 describes the specification inputs, separate author sessions and audit limits.
+[Rendered crossings](crates/time/rate-map/README.md) are independently implemented from a frame ownership contract.

@@ -158,6 +158,10 @@ name = "transit-time-musical"
 version = "0.1.0"
 
 [[package]]
+name = "transit-time-rate-map"
+version = "0.1.0"
+
+[[package]]
 name = "transit-time-timecode"
 version = "0.1.0"
 

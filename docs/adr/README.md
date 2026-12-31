@@ -30,3 +30,5 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0025 · WAVE inspection and encoded frame access](0025-wav.md)
 
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
+- [0026 · Rendered crossings](0026-rendered-crossings.md)
+- [0030 · Played history](0030-played-history.md)
