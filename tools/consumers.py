@@ -19,7 +19,7 @@ STANDALONE = {
     "transit-audio-file-wav",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
-    "transit-audio-smoothing", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
+    "transit-audio-smoothing", "transit-midi-clock", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
 }
 
 

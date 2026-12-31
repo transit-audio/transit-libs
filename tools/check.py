@@ -22,16 +22,18 @@ SMOOTHING = "transit-audio-smoothing"
 BIQUAD = "transit-audio-biquad"
 LOUDNESS = "transit-audio-loudness"
 PCM = "transit-audio-pcm"
+CLOCK = "transit-midi-clock"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
 AIFF = "transit-audio-file-aiff"
 WAV = "transit-audio-file-wav"
 DELAY = "transit-audio-delay"
-STANDALONE = {WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
+STANDALONE = {CLOCK, WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             AIFF: Path("crates/audio/file/aiff"),
             DELAY: Path("crates/audio/delay"),
             WAV: Path("crates/audio/file/wav"),
+            CLOCK: Path("crates/midi/clock"),
             NOTES: Path("crates/midi/notes"),
             MUSICAL: Path("crates/time/musical"),
             DEVICE_CLOCK: Path("crates/time/device-clock"),

@@ -1,0 +1,12 @@
+[package]
+name = "transit-midi-clock"
+version = "0.1.0"
+description = "Bounded MIDI Clock arrival cadence with exact expiration and render advance"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
