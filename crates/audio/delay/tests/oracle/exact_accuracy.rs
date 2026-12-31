@@ -50,8 +50,8 @@ impl Natural {
     }
 
     fn add(&mut self, other: &Self) {
-        for index in 0..LIMBS {
-            self.add_word(index, other.0[index]);
+        for (index, &word) in other.0.iter().enumerate() {
+            self.add_word(index, word);
         }
     }
 }

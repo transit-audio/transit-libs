@@ -918,8 +918,8 @@ fn check_large_cell(capacity: usize, frames: usize, prefix: usize, delay: usize,
             assert_eq!(binding::read(&block, newest, &mut outputs[tap][..frames]), Err(Error::InvalidAge),);
         }
 
-        for index in 0..frames {
-            assert_eq!(outputs[tap][index].to_bits(), before[index].to_bits(),);
+        for (actual, expected) in outputs[tap][..frames].iter().zip(&before[..frames]) {
+            assert_eq!(actual.to_bits(), expected.to_bits());
         }
     }
 
