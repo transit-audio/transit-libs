@@ -21,7 +21,7 @@ Consume the remembered Stop on that Continue, Start, any accepted Clock
 after Stop also proves intervening Clock activity, including at Continue.
 An unknown watermark alone supplies no evidence of activity. Position
 alone, polling and rejected inputs do not cancel the match. Repeated Stop
-starts a new observation span. Standalone pulse estimation is unchanged.
+starts a new observation span.
 
 At 20 ms spacing after four pulses, a 200 ms silent interval and one
 normal interval previously admitted 40.888 BPM instead of 125 even with
@@ -144,8 +144,10 @@ from any row clears all data and flags, restoring startup and no origin.
   floor in 1..2,500,000 integer ns inclusive, configured at setup.
   A 1,250,000 ns comparison point is provisional. An interval between
   F and 2.5 ms enters the window. The slope still has the hard
-  2.5 ms minimum. For a span eviction or
-  unknown-size break there is no retained interval across the cut.
+  2.5 ms minimum. For h ≤ 255 compare against the last accepted
+  arrival even with an empty fit after a silent pause, unknown loss
+  or expiry. Delivery can bunch across a cut even though no interval
+  across it enters the fit. Above 255 the existing span limit applies.
   Never fit across a failed interval. Use the newer point only as
   a new seed. A subsequent hole or short interval restarts quarantine.
   A timer expiry or unknown break during quarantine retains the guard.

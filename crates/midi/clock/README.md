@@ -32,6 +32,9 @@ After Stop and Continue without intervening Clock activity, the source
 waits for a fresh interval before reporting tempo. During that wait,
 `source.cadence().last_admission()` still provides the historical period
 and timestamp. Clock activity while stopped preserves the fit.
+After a silent pause or unknown loss, the first returning Clock still
+faces the interval floor against the previous arrival. A tied or short
+return within the 255-interval span requires 24 clean intervals.
 
 To follow a source, pass complete messages in receipt order. An omitted
 Clock still consumes a serial. A Start received before two omissions

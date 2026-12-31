@@ -71,6 +71,20 @@ fn gap_rollback_and_reset() {
 }
 
 #[test]
+fn delivery_floor_uses_serial_distance_even_on_expiry() {
+    for (span, elapsed, short) in [(255, 318_749_999, true), (255, 318_750_000, false), (256, 318_750_000, false)] {
+        let mut c = start();
+        c.pulse(1, 1, 0).unwrap();
+        c.pulse(1, 2, 2_500_000).unwrap();
+        c.pulse(1, 2 + span, 2_500_000 + elapsed).unwrap();
+        let v = c.snapshot();
+        assert!(v.events().prior_expiry && v.events().known_gap);
+        assert_eq!(v.events().short, short);
+        assert_eq!(v.quarantine_count(), short.then_some(0));
+    }
+}
+
+#[test]
 fn slow_master_recovers_on_pair() {
     let mut c = start();
     for (i, t) in [0, 2_500_000, 502_500_000].into_iter().enumerate() {

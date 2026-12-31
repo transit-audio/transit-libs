@@ -44,6 +44,41 @@ impl Replay {
 const PAUSES: [u64; 5] = [40 * MS, 100 * MS, 200 * MS, 480 * MS, 480 * MS + 1];
 
 #[test]
+fn delivery_floor_survives_a_fit_break() {
+    for loss in [None, Some(Loss::PulsesOnly), Some(Loss::PossibleTransport)] {
+        for delta in [0, MS, 1_249_999, 1_250_000] {
+            let mut r = Replay::new(false);
+            r.control(0, Message::Start);
+            for i in 0..8 {
+                r.clock(i * 20 * MS);
+            }
+            let last = 140 * MS;
+            let held = r.source.cadence().last_admission();
+            if let Some(kind) = loss {
+                r.send(last, Input::UnknownLoss(kind));
+            } else {
+                r.control(last, Message::Stop);
+                r.control(last, Message::Continue);
+            }
+            let first = last + delta;
+            r.clock(first);
+            let view = r.source.cadence();
+            let short = delta < 1_250_000;
+            assert_eq!(view.events().tied, delta == 0);
+            assert_eq!(view.events().short, short);
+            assert_eq!(view.quarantine_count(), short.then_some(0));
+            assert_eq!(view.last_admission(), held);
+            assert_eq!(view.period(first), None);
+            for i in 1..=24 {
+                let now = first + i * 20 * MS;
+                r.clock(now);
+                assert_eq!(r.source.cadence().bpm(now), (!short || i == 24).then_some(125.0));
+            }
+        }
+    }
+}
+
+#[test]
 fn silent_return_preserves_history_expiry_and_opening() {
     for gap in PAUSES.into_iter().chain([20 * MS]) {
         for active in [false, true] {

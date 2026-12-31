@@ -216,7 +216,8 @@ impl Estimator {
             if hole {
                 self.pending = None
             }
-            if self.len > 0 && h <= 255 && u128::from(dt) < u128::from(self.settings.minimum_ns) * u128::from(h) {
+            // A fit break preserves the delivery watermark, including across unknown loss.
+            if h <= 255 && u128::from(dt) < u128::from(self.settings.minimum_ns) * u128::from(h) {
                 self.data.events.short = true;
                 self.guard(point);
                 return;
