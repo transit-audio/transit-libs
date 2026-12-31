@@ -58,6 +58,7 @@ impl Snapshot {
                 unknown_loss: flag(8),
                 prior_expiry: flag(9),
                 span_eviction: flag(12),
+                span_cancelled: flag(25),
                 truncated: flag(14),
                 out_of_range: flag(16),
                 short: flag(17),
@@ -208,7 +209,8 @@ impl Snapshot {
             | (u64::from(self.retained_intervals()) << 5)
             | (u64::from(self.span) << 10)
             | (u64::from(self.points) << 18)
-            | (u64::from(self.clean) << 43);
+            | (u64::from(self.clean) << 43)
+            | (u64::from(f.span_cancelled) << 48);
         for (i, b) in flags.into_iter().enumerate() {
             out[11] |= u64::from(b) << (23 + i)
         }

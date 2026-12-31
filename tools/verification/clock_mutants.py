@@ -8,6 +8,11 @@ ROOT = Path(__file__).resolve().parents[2] / "crates"
 # Each change has exactly one anchor and must fail the designated assertion.
 CASES = {
     ("midi/clock", "pins"): [
+        ("lib", "self.data.events.span_cancelled = self.pending.is_some()", "self.data.events.span_cancelled = false", "span_gate_precedes_count_eviction"),
+        ("lib", "((u128::from(t.growth) * threshold) >> 32)", "0", "strict_growth_inclusive_consistency"),
+        ("lib", "65536 * u128::from(a.abs_diff(b))", "0", "strict_growth_inclusive_consistency"),
+        ("lib", "self.data.events.rollback = true;", "self.last = Some(Point { i, ns }); self.data.events.rollback = true;", "rollback_watermark_and_failed_interval"),
+        ("lib", "self.data.events.short = true;\n                self.guard(point);", "self.data.events.short = true;", "rollback_watermark_and_failed_interval"),
         ("lib", "i128::from(p.ns - origin.ns)", "(p.ns as f64 - origin.ns as f64) as i128", "admission_and_exact_deadline"),
         ("view", " > 24 * period.p", " >= 24 * period.p", "admission_and_exact_deadline"),
         ("view", "24 * period.p", "24 * (period.p/u128::from(period.q))*u128::from(period.q)", "fractional_timeout_and_ordinal_fit"),

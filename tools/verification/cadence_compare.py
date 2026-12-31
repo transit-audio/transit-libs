@@ -9,6 +9,11 @@ from cadence_reference import Model, MAX, Q
 
 
 def cases():
+    for first in (249, 250):
+        hit = first + 6
+        yield 6, (3_000_000, 16384, 16384, 16384), [
+            (1, i, 10_000_000 * (i + min(i, hit-1)))
+            for i in [0, *range(first, hit+3)]]
     rng = random.Random(2731)
     for w in [2, 3, 4, 12, 18, 24]:
         for trigger in [None, (3_000_000, 16384, 16384, 16384)]:
@@ -44,9 +49,9 @@ def check(driver):
             for cmd, now in [(op,t), (3,deadline), (3,min(MAX, deadline+1))]:
                 duration = [20_833_333_333, 1 << 40, 1][i%3]
                 messages.append((cmd,i,t,now,duration))
-                expected.append((start,len(messages)-1,model.result(now,duration)))
+                expected.append((start,len(messages)-1,(int(model.span_cancelled), *model.result(now,duration))))
     payload = ''.join(' '.join(map(str,m))+'\n' for m in messages)
-    rows = subprocess.check_output([driver], text=True, input=payload).splitlines()
+    rows = subprocess.check_output([driver, "--events"], text=True, input=payload).splitlines()
     for (start, pos, want), row in zip(expected, rows, strict=True):
         got = tuple(map(int,row.split()))
         if got != want:

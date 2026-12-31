@@ -99,6 +99,74 @@ fn quarantine_needs_one_unbroken_beat() {
 }
 
 #[test]
+fn span_gate_precedes_count_eviction() {
+    for first in [249, 250] {
+        let trigger = Trigger { residual_ns: 3_000_000, fraction: 16384, growth: 16384, consistency: 16384 };
+        let mut c = Estimator::new(1, Settings::new(6, 1_250_000, Some(trigger)).unwrap());
+        let hit = first + 6;
+        for i in core::iter::once(0).chain(first..hit) {
+            c.pulse(1, i, i * 20_000_000).unwrap();
+        }
+        for i in hit..=hit + 2 {
+            c.pulse(1, i, (hit - 1 + i) * 10_000_000).unwrap();
+            let s = c.snapshot();
+            assert_eq!(s.pending_step(), i == 255 || i == 257);
+            assert!(!s.events().span_eviction);
+            assert_eq!(s.events().span_cancelled, first == 249 && i == 256);
+            assert_eq!(s.words()[11] >> 48, u64::from(first == 249 && i == 256));
+            assert_eq!(Snapshot::from_words(s.words()), Some(s));
+            if first == 249 && i == 256 {
+                let fit = s.diagnostic_fit().unwrap();
+                assert_eq!((s.points(), fit.p, fit.q), (7, 4_340_000_000, 244));
+            }
+            if i == 258 {
+                assert!(s.events().truncated);
+                assert_eq!(s.points(), 3);
+            }
+        }
+    }
+}
+
+fn step_pair(growth: u32, consistency: u32, a: u64, b: u64) -> Snapshot {
+    let trigger = Trigger { residual_ns: 3_000_000, fraction: 0, growth, consistency };
+    let mut c = Estimator::new(1, Settings::new(12, 1_250_000, Some(trigger)).unwrap());
+    for i in 0..4 {
+        c.pulse(1, i, i * 20_000_000).unwrap();
+    }
+    c.pulse(1, 4, 60_000_000 + a).unwrap();
+    assert!(c.snapshot().pending_step());
+    c.pulse(1, 5, 60_000_000 + a + b).unwrap();
+    c.snapshot()
+}
+
+#[test]
+fn strict_growth_inclusive_consistency() {
+    for delta in [-1_i64, 0, 1] {
+        let s = step_pair(32_768, 65_536, 24_000_000, (21_500_000 + delta) as u64);
+        assert_eq!(s.events().truncated, delta > 0);
+        let s = step_pair(0, 16_384, 40_000_000, (50_000_000 + delta) as u64);
+        assert_eq!(s.events().truncated, delta <= 0);
+        assert_eq!(s.events().inconsistent, delta > 0);
+        assert_eq!(s.quarantine_count(), (delta > 0).then_some(0));
+    }
+}
+
+#[test]
+fn rollback_watermark_and_failed_interval() {
+    let mut c = start();
+    for (i, ns) in [0, 20_000_000, 10_000_000, 15_000_000].into_iter().enumerate() {
+        c.pulse(1, i as u64, ns).unwrap();
+    }
+    assert_eq!(c.snapshot().rollback_count(), 2);
+    assert_eq!(c.snapshot().last_arrival(), Some(20_000_000));
+    c.pulse(1, 4, 21_000_000).unwrap();
+    assert!(c.snapshot().events().short);
+    assert_eq!(c.snapshot().points(), 1);
+    assert_eq!(c.snapshot().diagnostic_fit(), None);
+    assert_eq!(c.snapshot().period(21_000_000), None);
+}
+
+#[test]
 fn step_or_single_outlier() {
     for (t, truncated) in [(80_000_000, true), (100_000_000, false)] {
         let mut c = start();

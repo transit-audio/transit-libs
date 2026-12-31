@@ -3,6 +3,7 @@ use std::io::{self, BufRead};
 use transit_midi_clock::{Estimator, Settings, Trigger};
 
 fn main() {
+    let events = std::env::args().nth(1).as_deref() == Some("--events");
     let mut clock = None;
     for row in io::stdin().lock().lines().map_while(Result::ok) {
         let values: Vec<u64> = row.split_whitespace().map(|s| s.parse().unwrap()).collect();
@@ -24,6 +25,9 @@ fn main() {
         let s = meter.snapshot();
         assert_eq!(transit_midi_clock::Snapshot::from_words(s.words()), Some(s));
         let (p, q, stamp) = s.last_admission().map_or((0, 0, 0), |(v, t)| (v.p, v.q, t));
+        if events {
+            print!("{} ", u8::from(s.events().span_cancelled));
+        }
         println!(
             "{} {p} {q} {stamp} {} {} {} {} {} {} {}",
             s.points(),

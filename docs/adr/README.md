@@ -29,7 +29,7 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0024 · Single-channel audio history](0024-delay.md)
 - [0025 · WAVE inspection and encoded frame access](0025-wav.md)
 - [0026 · Rendered crossings](0026-rendered-crossings.md)
-- [0027 · MIDI Clock cadence](0027-midi-cadence.md)
+- [0027 · MIDI Clock cadence](0027-clock-cadence.md)
 - [0028 · Bounded publication of fixed words](0028-bounded-publication.md)
 - [0029 · Clock messages](0029-clock-messages.md)
 - [0030 · Played history](0030-played-history.md)

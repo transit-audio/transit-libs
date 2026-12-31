@@ -1,7 +1,7 @@
 # 0029 · Clock messages and source counts
 
 Accepted. Two independent modules of transit-midi-clock. No new dependency.
-[0027](0027-midi-cadence.md) alone estimates time. Counting a received
+[0027](0027-clock-cadence.md) alone estimates time. Counting a received
 pulse does not require a usable timestamp or a fitted rate.
 
 ## Wire boundary
@@ -40,7 +40,7 @@ Freshness beyond the current generation is a caller obligation.
 
 Use one combined transition. Validate both inputs first. Process any
 due expiry, reduce the message, then feed each accepted Clock once
-to [0027](0027-midi-cadence.md) with the same generation and serial.
+to [0027](0027-clock-cadence.md) with the same generation and serial.
 Unknown loss breaks cadence too. Reopen resets both. No effect on
 cadence from other controls. A rejected stamp still advances the count.
 Only pair a serial with the last accepted stamp when it belongs to

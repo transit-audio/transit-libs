@@ -145,11 +145,11 @@ Use the **unreduced** period p/q ns per pulse where
 Both are nonnegative by ordering, q strictly positive. Keep p as u128
 and q as u64. For x ≤ 255, each term of the numerator subtraction is
 below 2^82 and each denominator term below 2^26. No time-origin cast.
-At the next consecutive pulse x ≤ 256, the signed residual in ns is
+At the next eligible consecutive pulse x ≤ 255, the signed residual in ns is
 
     [q(n y − Y) − p(n x − X)] / (n q).
 
-Use the same origin even for a confirming pulse (x ≤ 257). Each
+Use the same origin even for a confirming pulse (x ≤ 255). Each
 product is below 2^96. The signed difference and comparisons below
 fit i128 including scaling by 65,536. The predicted timestamp need
 never be stored as an absolute floating value.
@@ -161,6 +161,13 @@ at least one nonzero. A hit requires absolute residual **strictly**
 above max(R, K p/(65,536 q)). Cross multiply by n q and 65,536.
 No rounding. Do not test a hole, nonconsecutive serial, tied arrival,
 recovery or span eviction. Cancel pending evidence on those transitions.
+For both hit and confirmation, subtract the oldest retained serial from
+the incoming one **before** count eviction. Above 255 skip the test.
+If a candidate remains armed at this check, discard it, report
+`span_cancelled` and append only the incoming point. This is distinct
+from span eviction, which is evaluated after count eviction. Retaining
+one origin avoids predicting a different fit at confirmation. The cost
+can be one extra pulse before recognizing a step after a large hole.
 
 Also configure growth margin G and consistency tolerance C, each
 an integer in 0..65,536 inclusive. They have no defaults.
@@ -174,7 +181,7 @@ an integer in 0..65,536 inclusive. They have no defaults.
 - Confirm only two same-sign hits with |r2|−|r1| **strictly greater**
   than G/65,536 times the frozen threshold. Compare integer residual
   numerators scaled by 2^32 against G n max(65,536 q R, K p).
-  For consecutive step candidates x ≤ 257 the loose bounds above
+  For consecutive step candidates x ≤ 255 the loose bounds above
   can be tightened using n ≤ 25, X ≤ 6,375, q ≤ 25² × 255²,
   p ≤ 25² × 255 × (2^64−1). To avoid a wide left shift compare the
   positive numerator difference to the integer floor of the right
@@ -210,7 +217,9 @@ fits one word: 5 bits each for configured and retained interval counts,
 serial present, arrival present, raw present, admission ever, current
 admission, tied stamps, known gap, rollback, unknown loss, prior expiry, latched loss,
 recovering, span eviction, armed, truncated, exhausted, out of range, short, inconsistent,
-quarantined and five bits for clean-interval count. While armed the
+quarantined, five bits for clean-interval count and span cancellation
+at bit 48 (zero-based). Update both ends of a same-version transfer
+together. No other fields move. While armed the
 prior window defines the retained counts. Candidate stamp and serial
 are the latest arrival. Current admission is clear.
 Unused bits and absent fields are zero. Event flags describe the latest

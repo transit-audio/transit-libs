@@ -227,11 +227,13 @@ impl Estimator {
         } else if !hole
             && self.len >= 4
             && (self.data.current || self.pending.is_some())
-            && point.i - self.points[0].i <= 255
             && let Some(trigger) = self.settings.trigger
-            && self.detect(point, trigger)
         {
-            return;
+            if point.i - self.points[0].i > 255 {
+                self.data.events.span_cancelled = self.pending.is_some();
+            } else if self.detect(point, trigger) {
+                return;
+            }
         }
         self.pending = None;
         self.push(point);
@@ -298,6 +300,8 @@ pub struct Events {
     pub unknown_loss: bool,
     pub prior_expiry: bool,
     pub span_eviction: bool,
+    /// A pending step exceeded the prediction span before count eviction.
+    pub span_cancelled: bool,
     pub truncated: bool,
     pub out_of_range: bool,
     pub short: bool,

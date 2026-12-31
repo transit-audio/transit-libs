@@ -24,11 +24,13 @@ class Model:
         self.basis = Q(500_000_000)
         self.admitted = self.stamp = self.rollbacks = 0
         self.current = self.recovering = self.latched = False
+        self.span_cancelled = False
 
     def lost(self, now):
         return self.latched or (self.last is not None and now-self.last[1] > 24*self.basis)
 
     def cut(self):
+        self.span_cancelled = False
         self.points.clear()
         self.current = False
         self.recovering = True
@@ -41,6 +43,7 @@ class Model:
             return
         gap = self.serial is not None and i != self.serial+1
         self.serial = i
+        self.span_cancelled = False
         if self.last and t < self.last[1]:
             self.rollbacks += 1
             self.candidate = None
@@ -67,6 +70,7 @@ class Model:
                 self.guard = 0
             else:
                 self.guard += 1
+        self.span_cancelled = self.candidate is not None and i-self.points[0][0] > 255
         if (self.trigger and not hole and self.guard is None and
                 (active or self.candidate) and len(self.points) >= 4 and
                 i-self.points[0][0] <= 255):
