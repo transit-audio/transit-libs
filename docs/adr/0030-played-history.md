@@ -28,15 +28,19 @@ Store mapping values by copy, never borrowed buffer addresses. Keep
 a sample entry's anchor as provenance at its frame.
 
 Refuse a gap, overlap, foreign epoch, uncommitted suffix or invalid
-endpoint before mutation. Explicit stopped spans fill known silence.
+endpoint before mutation. Pass the exclusive committed end (minimum
+across readers and output) to every played append. A segment extending
+beyond it is refused intact. Supply clipped prefix segments to retry.
+Explicit stopped spans fill known silence.
 A missing history interval of unknown extent requires a fresh epoch.
 First extend the last entry to the new u64 end if consecutive and
 both stopped, or if consecutive and both playing with identical epoch,
 run, map revision, coordinate system, cycle revision, lap, shift, part
 and actual advance, and the exact first phase equals the prior affine
 evaluation at its exclusive end. Compare integer codes. Ignore configured
-rate, bound and cut label ranges. A fresh sample entry must start its
-own run so provenance cannot vanish. Otherwise insert. Only insertion
+rate, bound and cut label ranges. Compare the complete address at the
+join including sample presence, sample number and grid exactness. A
+different anchor forces insertion even within one run. Only insertion
 on full evicts exactly the oldest, advancing the retained lower bound.
 Return the complete extended or inserted entry and any evicted extent.
 No splitting after append. For a boundary

@@ -9,6 +9,154 @@ fn request(x: i128, d: i128, n: u32) -> Request<'static> {
 }
 
 #[test]
+fn malformed_headers_and_group_charges() {
+    let cut = |frame, rate| Cut { frame, rate, ..Cut::default() };
+    let mut buf = [Segment::default(); 4];
+    let duplicate = [cut(1, Some(1)), cut(1, Some(2)), cut(1, None)];
+    let outside = [cut(3, Some(1))];
+    let back = [cut(1, None), cut(0, None)];
+    for (cuts, limit, failure, frames, paid) in [
+        (&outside[..], 0, Error::Cut, 1, 0),
+        (&outside[..], 1, Error::Cut, 1, 0),
+        (&back[..], 1, Error::Cut, 2, 1),
+        (&duplicate[..], 2, Error::Cuts, 2, 2),
+        (&duplicate[..], 3, Error::Cut, 2, 3),
+    ] {
+        let m = map(Request { cuts, ..request(0, 1, 3) }, Cost { cuts: limit, ..MAX }, &mut buf).unwrap();
+        assert_eq!((m.failure, m.cost.frames, m.cost.cuts), (Some(failure), frames, paid));
+        assert_eq!(m.cursor().frame(), u64::from(frames - 1));
+    }
+}
+
+#[test]
+fn charge_pieces_and_retry_every_prefix() {
+    let mut buf = [Segment::default(); 10];
+    let mut out = [Occurrence::default(); 32];
+    let keys = [a(0), a(1), a(3), a(6), a(7)];
+    let req = request(0, 2, 4);
+    let idx = Index::prepare(Context { run: 9, ..req.context }, None, &keys).unwrap();
+    let m = map(req, MAX, &mut buf).unwrap();
+    let all = enumerate(&m, 4, &idx, ALL, &mut out).unwrap();
+    let c = all.charges;
+    assert_eq!((c.visits, c.searches, c.probes, c.outputs), (1, 2, 12, 4));
+    assert_eq!(all.items.iter().map(|o| o.frame).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    let req = Request { cycle: Some(Cycle { start: a(0), end: a(8) }), ..request(7, 2, 10) };
+    let keys = [a(0), a(1), a(7), a(8)];
+    let idx = Index::prepare(req.context, req.cycle, &keys).unwrap();
+    let m = map(req, MAX, &mut buf).unwrap();
+    let c = enumerate(&m, 2, &idx, ALL, &mut out).unwrap().charges;
+    assert_eq!((c.visits, c.searches, c.probes, c.outputs), (2, 3, 10, 3));
+    assert!(!m.segments()[1].intervals()[0].unwrap().include_upper);
+    let all = enumerate(&m, 10, &idx, ALL, &mut out).unwrap();
+    for end in 0..=10 {
+        let mut left = [Occurrence::default(); 32];
+        let mut right = [Occurrence::default(); 32];
+        let mut more = [Segment::default(); 10];
+        let prefix = enumerate(&m, end, &idx, ALL, &mut left).unwrap();
+        let retry =
+            map(Request { first: end, frames: 10 - end as u32, entry: Entry::Continue(m.prefix(end).unwrap()), ..req }, MAX, &mut more).unwrap();
+        let tail = enumerate(&retry, 10, &idx, ALL, &mut right).unwrap();
+        assert_eq!([prefix.items, tail.items].concat(), all.items);
+        assert_eq!(retry.cursor(), m.cursor());
+    }
+}
+
+#[test]
+fn approach_bound_and_cycle_revision() {
+    let mut buf = [Segment::default(); 8];
+    let req = Request { cycle: Some(Cycle { start: a(2), end: a(5) }), ..request(0, 1, 7) };
+    let keys = [a(1), a(2)];
+    let idx = Index::prepare(req.context, req.cycle, &keys).unwrap();
+    let m = map(req, MAX, &mut buf).unwrap();
+    let mut out = [Occurrence::default(); 8];
+    assert_eq!(enumerate(&m, 3, &idx, ALL, &mut out).unwrap().items.len(), 2);
+    assert_eq!(m.cursor().last_rendered().unwrap().lap, 1);
+    let changed = Request {
+        first: 7,
+        frames: 1,
+        entry: Entry::ChangeCycle(m.cursor()),
+        context: Context { cycle_revision: 1, ..req.context },
+        cycle: None,
+        cuts: &[],
+    };
+    let m = map(changed, MAX, &mut buf).unwrap();
+    assert_eq!(m.cursor().last_rendered().unwrap().lap, 0);
+    assert!(matches!(enumerate(&m, 8, &idx, ALL, &mut out), Err(Error::Identity)));
+    let cuts = [Cut { frame: 1, rate: Some(4), ..Cut::default() }];
+    let bounded = Request { cuts: &cuts, entry: Entry::Fresh { anchor: a(0), rate: 1, bound: Some(2) }, ..request(0, 1, 5) };
+    let m = map(bounded, MAX, &mut buf).unwrap();
+    assert_eq!(m.cursor().next_due().phase, 2);
+}
+
+#[test]
+fn history_requires_committed_end() {
+    let mut buf = [Segment::default(); 1];
+    let m = map(request(0, 1, 8), MAX, &mut buf).unwrap();
+    let keys: Vec<_> = (0..8).map(a).collect();
+    let idx = Index::prepare(Context::default(), None, &keys).unwrap();
+    let mut out = [Occurrence::default(); 3];
+    let end = enumerate(&m, 8, &idx, ALL, &mut out).unwrap().end;
+    assert_eq!(end, 3);
+    let mut slots = [Stretch::default(); 2];
+    let mut h = History::new(&mut slots, 1, 0, 0).unwrap();
+    assert!(matches!(h.played(1, m.segments()[0], None, end), Err(Error::Range)));
+    assert_eq!(h.lookup(1, 5), Ok(Lookup::NotYet));
+    let seg = m.prefix_segments(end).unwrap().next().unwrap();
+    assert!(matches!(h.played(0, seg, None, end), Err(Error::Identity)));
+    h.played(1, seg, None, end).unwrap();
+    let retry = map(Request { first: end, entry: Entry::Continue(m.prefix(end).unwrap()), ..request(0, 1, 5) }, MAX, &mut buf).unwrap();
+    assert_eq!(h.played(1, retry.segments()[0], None, 8).unwrap().entry.first, 0);
+}
+
+#[test]
+fn rotated_search_respects_stopped_intervals() {
+    let mut slots = [Stretch::default(); 3];
+    let mut h = History::new(&mut slots, 0, 0, 0).unwrap();
+    let mut buf = [Segment::default(); 1];
+    for first in [0, 2] {
+        let req = Request { first, ..request(0, 1, 1) };
+        let m = map(req, MAX, &mut buf).unwrap();
+        h.played(0, m.segments()[0], None, first + 1).unwrap();
+        h.stopped(0, 0, first + 1, first + 2).unwrap();
+    }
+    assert_eq!(h.lookup(0, 2).map(|v| matches!(v, Lookup::Played { first: 2, .. })), Ok(true));
+}
+
+#[test]
+fn each_history_boundary_survives_ring_rotation() {
+    let mut slots = [Stretch::default(); 5];
+    let mut h = History::new(&mut slots, 1, 0, 0).unwrap();
+    let mut buf = [Segment::default(); 1];
+    let mut r = request(0, 1, 1);
+    let mut phase = 0;
+    let mut rate = 1;
+    for f in 0..30_u64 {
+        r.first = f;
+        match f % 5 {
+            1 => r.context.run += 1,
+            2 => r.context.revision += 1,
+            3 => rate += 1,
+            _ => {}
+        }
+        let anchor = if f % 5 == 4 { Anchor::sample(77, phase, false).unwrap() } else { a(phase) };
+        r.entry = Entry::Fresh { anchor, rate, bound: None };
+        let m = map(r, MAX, &mut buf).unwrap();
+        let commit = h.played(1, m.segments()[0], Some(f / 5), f + 1).unwrap();
+        assert_eq!(commit.entry.first, f);
+        assert_eq!(commit.evicted.map(|x| x.first), f.checked_sub(5));
+        if f % 5 == 4 {
+            let Lookup::Played { value, .. } = h.lookup(1, f).unwrap() else { panic!() };
+            assert_eq!(value.position.address, anchor);
+        }
+        for i in 0..=f {
+            let got = h.lookup(1, i).unwrap();
+            if i + 5 <= f { assert_eq!(got, Lookup::Gone) } else { assert!(matches!(got,Lookup::Played{first,..} if first==i)) }
+        }
+        phase += rate;
+    }
+}
+
+#[test]
 fn ingress() {
     assert_eq!(exact(0.25, Unit::Pulses), Ok(10 * G));
     assert_eq!(exact(f64::from_bits(1), Unit::Ticks), Err(Error::OffGrid));
@@ -88,11 +236,11 @@ fn a_single_code_discontinuity_does_not_coalesce() {
     let mut buf = [Segment::default(); 1];
     let mut r = request(G, 1, 1);
     let first = map(r, MAX, &mut buf).unwrap();
-    h.played(3, first.segments()[0], None).unwrap();
+    h.played(3, first.segments()[0], None, 1).unwrap();
     r.first = 1;
     r.entry = Entry::Fresh { anchor: a(G + 2), rate: 1, bound: None };
     let second = map(r, MAX, &mut buf).unwrap();
-    let commit = h.played(3, second.segments()[0], None).unwrap();
+    let commit = h.played(3, second.segments()[0], None, 2).unwrap();
     assert!(commit.evicted.is_some());
     assert_eq!(h.lookup(3, 0), Ok(Lookup::Gone));
 }
@@ -106,7 +254,7 @@ fn full_ring_keeps_lap_and_part_boundaries() {
     r.cycle = Some(Cycle { start: a(0), end: a(4) });
     for f in 0..12 {
         let m = map(r, MAX, &mut buf).unwrap();
-        let commit = h.played(3, m.segments()[0], Some(f / 2)).unwrap();
+        let commit = h.played(3, m.segments()[0], Some(f / 2), f + 1).unwrap();
         assert_eq!(commit.entry.first, f - f % 2);
         assert_eq!(commit.evicted.is_some(), f >= 4 && f % 2 == 0);
         let found = h.lookup(3, f).unwrap();
@@ -133,7 +281,7 @@ fn partition_and_history() {
             let m = map(r, MAX, &mut buf).unwrap();
             assert_eq!(m.failure, None);
             for &s in m.segments() {
-                assert!(h.played(1, s, None).unwrap().evicted.is_none())
+                assert!(h.played(1, s, None, m.cursor().frame()).unwrap().evicted.is_none())
             }
             r.first += u64::from(size);
             r.entry = Entry::Continue(m.cursor());
@@ -172,6 +320,8 @@ fn off_grid_just_below_end_holds_without_wrapping() {
     let mut out = [Occurrence::default(); 3];
     let all = enumerate(&m, 3, &idx, ALL, &mut out).unwrap();
     assert_eq!(all.items, &[Occurrence { frame: 0, lap: 0, index: 0 }]);
+    let r = Request { entry: Entry::Fresh { anchor: sample, rate: 8, bound: None }, ..r };
+    assert_eq!(map(r, MAX, &mut buf).unwrap().failure, Some(Error::Cycle));
 }
 
 #[test]

@@ -21,3 +21,5 @@ assert_eq!(result.cursor().last_rendered().unwrap().phase, 63 * G / 32);
 Enumerate the same map separately for each event index. Use the minimum
 unserved frame across readers. Keep only earlier occurrences, commit
 the corresponding cursor and append only the clipped prefix to history.
+Pass that exclusive end as the final argument to `History::played`.
+Reuse an index across runs with unchanged revisions, system and cycle.

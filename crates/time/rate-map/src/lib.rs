@@ -351,16 +351,18 @@ pub fn map<'a>(req: Request<'_>, limits: Cost, out: &'a mut [Segment]) -> Result
             let mut before = cur;
             let f = cur.frame;
             let a = cost.cuts;
-            let mut rate = false;
-            let mut bound = false;
             while let Some(cut) = req.cuts.get(cost.cuts as usize) {
-                if cut.frame > f && cut.frame < end {
+                if cut.frame < f || cut.frame >= end {
+                    return Err(Error::Cut);
+                }
+                if cut.frame > f {
                     break;
                 }
                 pay(&mut cost.cuts, limits.cuts, Error::Cuts)?;
-                if cut.frame != f {
-                    return Err(Error::Cut);
-                }
+            }
+            let mut rate = false;
+            let mut bound = false;
+            for cut in &req.cuts[a as usize..cost.cuts as usize] {
                 if let Some(v) = cut.rate {
                     if rate {
                         return Err(Error::Cut);

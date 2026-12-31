@@ -235,7 +235,15 @@ pending transition, or let the caller end there.
 
 Require u32 ceilings and actual storage lengths. Setup rejects bad
 identity, input bounds, revision, shape or endpoint before committing.
-Map charges one frame, then one per cut consumed at it, then checks
+Prepared indexes bind map revision, coordinate system, cycle revision
+and exact cycle, independent of playback run. A locate reuses the
+index. A full-cycle advance from an off-grid sample whose ceiling
+equals the cycle end is refused if the wrapped grid point is still
+at the exclusive end. Never manufacture a second lap.
+
+Map charges one frame. Reject a header before that frame or at or
+beyond the request end without charging that cut. Charge every cut
+at this frame before checking duplicate updates. Then check
 cut validity, arithmetic and cycle in order, then one output slot
 per new segment. Inspect at most one additional cut header per frame
 for grouping, included in its frame charge. No speculative scan into

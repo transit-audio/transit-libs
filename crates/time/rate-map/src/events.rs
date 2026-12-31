@@ -35,7 +35,9 @@ impl Segment {
 }
 
 pub struct Index<'a> {
-    context: Context,
+    revision: u64,
+    system: u64,
+    cycle_revision: u64,
     cycle: Option<Cycle>,
     keys: &'a [Anchor],
     eligible: &'a [Anchor],
@@ -56,7 +58,15 @@ impl<'a> Index<'a> {
         } else {
             (0, keys.len())
         };
-        Ok(Self { context, cycle, keys, eligible: &keys[start..end], start })
+        Ok(Self {
+            revision: context.revision,
+            system: context.system,
+            cycle_revision: context.cycle_revision,
+            cycle,
+            keys,
+            eligible: &keys[start..end],
+            start,
+        })
     }
 }
 
@@ -89,7 +99,12 @@ impl Matches<'_> {
 }
 
 pub fn enumerate<'a>(mapped: &Mapped<'_>, end: u64, index: &Index<'_>, budget: Budget, out: &'a mut [Occurrence]) -> Result<Matches<'a>, Error> {
-    if mapped.start.context != index.context || mapped.start.cycle != index.cycle {
+    let context = mapped.start.context;
+    if context.revision != index.revision
+        || context.system != index.system
+        || context.cycle_revision != index.cycle_revision
+        || mapped.start.cycle != index.cycle
+    {
         return Err(Error::Identity);
     }
     let segments = mapped.prefix_segments(end)?;

@@ -37,11 +37,24 @@ impl Stretch {
                     && a.advance == b.advance
                     && a.position.lap == b.position.lap
                     && a.shift() == b.shift()
+                    && a.position.address.provenance() == b.position.address.provenance()
+                    && a.position.address.exact() == b.position.address.exact()
                     && a.position.phase == b.position.phase
             }
             _ => false,
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn lap_is_independent_of_affine_continuity() {
+    let p = Playing { context: Context::default(), position: Position::default(), advance: 0, part: None };
+    let left = Stretch { first: 0, end: 1, playing: Some(p), activation: None };
+    let mut right = Stretch { first: 1, end: 2, ..left };
+    assert!(left.extends(right));
+    right.playing.as_mut().unwrap().position.lap = 1;
+    assert!(!left.extends(right));
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lookup {
@@ -90,7 +103,10 @@ impl<'a> History<'a> {
         self.append(epoch, system, Stretch { first, end, playing: None, activation: None })
     }
     /// Append only an entry of the committed prefix.
-    pub fn played(&mut self, epoch: u64, s: Segment, part: Option<u64>) -> Result<Commit, Error> {
+    pub fn played(&mut self, epoch: u64, s: Segment, part: Option<u64>, committed_end: u64) -> Result<Commit, Error> {
+        if s.end > committed_end {
+            return Err(Error::Range);
+        }
         let context = s.context();
         let playing = Some(Playing { context, position: s.initial.due, advance: s.step, part });
         self.append(epoch, context.system, Stretch { first: s.first, end: s.end, playing, activation: s.initial.due.active.then_some(s.first) })

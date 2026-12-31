@@ -65,7 +65,7 @@ fn main() {
     };
     let append = measure(4096, || {
         let m = map(req, cost, &mut buf).unwrap();
-        black_box(history.played(0, m.segments()[0], Some(f)).unwrap());
+        black_box(history.played(0, m.segments()[0], Some(f), f + 1).unwrap());
         req.entry = Entry::Continue(m.cursor());
         f += 1;
         req.first = f;
@@ -76,4 +76,45 @@ fn main() {
         black_box(history.lookup(0, f - 4096 + pos).unwrap());
     });
     println!("full ring ns min/median/max map_one_append={append:?} lookup={lookup:?}");
+    for hz in [48_000, 44_100] {
+        // 120 BPM, 960 ticks per quarter. Nearest grid code.
+        let rate = (1920 * G + hz / 2) / hz;
+        let context = Context::default();
+        let lists: Vec<Vec<_>> = (0..100).map(|r| (0..1024).map(|i| a(i * rate - r)).collect()).collect();
+        let preparation = measure(100, || {
+            black_box(Index::prepare(context, None, black_box(&lists[0])).unwrap());
+        });
+        let indexes: Vec<_> = lists.iter().map(|list| Index::prepare(context, None, list).unwrap()).collect();
+        println!("hz={hz} prepare_1024 ns min/median/max={preparation:?}");
+        for frames in [64, 256, 1024] {
+            for readers in [1, 100] {
+                let mut frame = 0;
+                let mut history = History::new(&mut slots, 0, 0, 0).unwrap();
+                let fill = measure(1 + 1000 / readers, || {
+                    // Repeat a fresh selection with a new run. History stays live.
+                    let req = Request {
+                        context: Context { run: frame, ..context },
+                        cycle: None,
+                        first: frame,
+                        frames,
+                        entry: Entry::Fresh { anchor: a(0), rate, bound: None },
+                        cuts: &[],
+                    };
+                    let m = map(black_box(req), cost, &mut buf).unwrap();
+                    assert!(m.failure.is_none());
+                    let end = frame + u64::from(frames);
+                    for idx in &indexes[..readers] {
+                        let result = enumerate(&m, end, black_box(idx), budget, &mut out).unwrap();
+                        assert_eq!(result.end, end);
+                        black_box(result.items);
+                    }
+                    for &s in m.segments() {
+                        black_box(history.played(0, s, None, end).unwrap());
+                    }
+                    frame = end;
+                });
+                println!("hz={hz} frames={frames} distinct={readers} map_enumerate_commit ns min/median/max={fill:?}");
+            }
+        }
+    }
 }
