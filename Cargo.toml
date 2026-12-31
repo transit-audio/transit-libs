@@ -13,6 +13,7 @@ members = [
     "crates/audio/smoothing",
     "crates/audio/biquad",
     "crates/audio/loudness",
+    "crates/midi/clock",
     "crates/midi/notes",
     "crates/realtime/publish",
     "crates/time/timecode",

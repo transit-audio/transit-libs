@@ -29,6 +29,7 @@ in progress. **Development** means available for evaluation. We reserve
 | [Audio](crates/audio/README.md) | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-biquad](crates/audio/biquad/README.md) | Stateful f32 biquad processing with normalized coefficients | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-loudness](crates/audio/loudness/README.md) | Gated integrated loudness from K-weighted audio frames | In use |
+| [MIDI](crates/midi/README.md) | [transit-midi-clock](crates/midi/clock/README.md) | Clock arrival cadence and loss | Under qualification |
 | [MIDI](crates/midi/README.md) | [transit-midi-notes](crates/midi/notes/README.md) | Note names and parsing with explicit middle C | Development |
 | [Realtime](crates/realtime/README.md) | [transit-realtime-publish](crates/realtime/publish/README.md) | Bounded snapshots and terminal results | Under qualification |
 | [Time](crates/time/README.md) | [transit-time-device-clock](crates/time/device-clock/README.md) | Device frame and host timestamp conversion with fit diagnostics | Development |
@@ -94,25 +95,26 @@ flowchart LR
         n5["transit-audio-peak"]
         n6["transit-audio-smoothing"]
         n7["transit-math-portable"]
-        n8["transit-midi-notes"]
-        n9["transit-realtime-publish"]
-        n10["transit-time-device-clock"]
-        n11["transit-time-musical"]
-        n12["transit-time-timecode"]
+        n8["transit-midi-clock"]
+        n9["transit-midi-notes"]
+        n10["transit-realtime-publish"]
+        n11["transit-time-device-clock"]
+        n12["transit-time-musical"]
+        n13["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n13["transit-audio-file-aiff"]
-        n14["transit-audio-gain"]
-        n15["transit-audio-loudness"]
-        n16["transit-audio-resample"]
-        n17["transit-math-fft"]
+        n14["transit-audio-file-aiff"]
+        n15["transit-audio-gain"]
+        n16["transit-audio-loudness"]
+        n17["transit-audio-resample"]
+        n18["transit-math-fft"]
     end
     n0 --> n7
-    n4 --> n13
-    n7 --> n14
+    n4 --> n14
     n7 --> n15
     n7 --> n16
     n7 --> n17
+    n7 --> n18
 ~~~
 <!-- dependencies:end -->
 

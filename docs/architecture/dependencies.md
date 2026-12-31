@@ -21,25 +21,26 @@ flowchart LR
         n5["transit-audio-peak"]
         n6["transit-audio-smoothing"]
         n7["transit-math-portable"]
-        n8["transit-midi-notes"]
-        n9["transit-realtime-publish"]
-        n10["transit-time-device-clock"]
-        n11["transit-time-musical"]
-        n12["transit-time-timecode"]
+        n8["transit-midi-clock"]
+        n9["transit-midi-notes"]
+        n10["transit-realtime-publish"]
+        n11["transit-time-device-clock"]
+        n12["transit-time-musical"]
+        n13["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n13["transit-audio-file-aiff"]
-        n14["transit-audio-gain"]
-        n15["transit-audio-loudness"]
-        n16["transit-audio-resample"]
-        n17["transit-math-fft"]
+        n14["transit-audio-file-aiff"]
+        n15["transit-audio-gain"]
+        n16["transit-audio-loudness"]
+        n17["transit-audio-resample"]
+        n18["transit-math-fft"]
     end
     n0 --> n7
-    n4 --> n13
-    n7 --> n14
+    n4 --> n14
     n7 --> n15
     n7 --> n16
     n7 --> n17
+    n7 --> n18
 ~~~
 
 ## All dependencies
@@ -70,18 +71,19 @@ flowchart LR
     n18["transit-audio-smoothing 0.1.0"]
     n19["transit-math-fft 0.1.0"]
     n20["transit-math-portable 0.1.0"]
-    n21["transit-midi-notes 0.1.0"]
-    n22["transit-realtime-publish 0.1.0"]
-    n23["transit-time-device-clock 0.1.0"]
-    n24["transit-time-musical 0.1.0"]
-    n25["transit-time-timecode 0.1.0"]
-    n26(["transpose 0.2.3"])
+    n21["transit-midi-clock 0.1.0"]
+    n22["transit-midi-notes 0.1.0"]
+    n23["transit-realtime-publish 0.1.0"]
+    n24["transit-time-device-clock 0.1.0"]
+    n25["transit-time-musical 0.1.0"]
+    n26["transit-time-timecode 0.1.0"]
+    n27(["transpose 0.2.3"])
     n0 -->|build| n4
     n1 --> n20
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n26
+    n3 --> n27
     n4 --> n2
     n4 --> n3
     n4 --> n6
@@ -90,13 +92,13 @@ flowchart LR
     n7 -.->|dev| n17
     n7 -.->|dev| n19
     n8 --> n6
-    n8 --> n26
+    n8 --> n27
     n15 --> n11
     n20 --> n13
     n20 --> n14
     n20 --> n17
     n20 --> n19
-    n26 --> n6
+    n27 --> n6
 ~~~
 
 ## Reuse the graph

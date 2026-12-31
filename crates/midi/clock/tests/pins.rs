@@ -1,0 +1,100 @@
+use transit_midi_clock::{Estimator, Refusal, Settings, Snapshot, Trigger};
+
+fn start() -> Estimator {
+    Estimator::new(
+        1,
+        Settings::new(12, 1_250_000, Some(Trigger { residual_ns: 3_000_000, fraction: 16384, growth: 16384, consistency: 16384 })).unwrap(),
+    )
+}
+
+#[test]
+fn admission_and_exact_deadline() {
+    let mut c = start();
+    assert_eq!(c.snapshot().age(0), None);
+    let t = u64::MAX - 520_000_001;
+    c.pulse(1, 0, t).unwrap();
+    c.pulse(1, 1, t + 20_000_000).unwrap();
+    let v = c.snapshot();
+    assert_eq!(v.age(0), Some((0, true)));
+    assert_eq!(v.bpm(t + 500_000_000), Some(125.0));
+    assert_eq!(v.advance(t, 1, 20_000_000_000), Some(((1u128 << 70) + 12) / 25));
+    assert!(v.lost(t + 500_000_001));
+    assert_eq!(v.advance(t, 2, 1), None);
+    assert_eq!(v.advance(t, 0, 1), None);
+    assert_eq!(v.advance(t, 1, (1 << 40) + 1), None);
+    assert_eq!(Snapshot::from_words(v.words()), Some(v));
+    for (i, x) in [(11, u64::MAX), (5, 0), (8, 0), (7, u64::MAX), (6, 0)] {
+        let mut bad = v.words();
+        bad[i] = x;
+        assert_eq!(Snapshot::from_words(bad), None);
+    }
+}
+
+#[test]
+fn gap_rollback_and_reset() {
+    let mut c = start();
+    c.pulse(1, 0, 0).unwrap();
+    c.pulse(1, 1, 20_000_000).unwrap();
+    c.pulse(1, 2, 19_999_999).unwrap();
+    assert!(c.snapshot().events().rollback);
+    assert_eq!(c.snapshot().rollback_count(), 1);
+    c.pulse(1, 3, 60_000_000).unwrap();
+    assert_eq!(c.snapshot().bpm(60_000_000), Some(125.0));
+    assert_eq!(c.snapshot().serial_span(), 3);
+    c.pulse(1, 259, 61_000_000).unwrap();
+    assert!(c.snapshot().events().span_eviction);
+    assert!(c.snapshot().events().known_gap);
+    assert_eq!(c.snapshot().points(), 1);
+    c.pulse(1, u64::MAX, 70_000_000).unwrap();
+    let end = c.snapshot();
+    assert_eq!(c.pulse(1, 0, 0), Err(Refusal::Exhausted));
+    assert_eq!(c.pulse(2, 0, 0), Err(Refusal::ForeignGeneration));
+    assert_eq!(c.reset(1), Err(Refusal::SameGeneration));
+    assert_eq!(c.snapshot(), end);
+    c.reset(2).unwrap();
+    assert_eq!(c.snapshot().last_admission(), None);
+    assert_eq!(c.snapshot().serial(), None);
+}
+
+#[test]
+fn slow_master_recovers_on_pair() {
+    let mut c = start();
+    for (i, t) in [0, 2_500_000, 502_500_000].into_iter().enumerate() {
+        c.pulse(1, i as u64, t).unwrap()
+    }
+    assert!(c.snapshot().lost(502_500_000));
+    c.pulse(1, 3, 1_002_500_000).unwrap();
+    assert!(c.snapshot().events().prior_expiry);
+    assert_eq!(c.snapshot().bpm(1_002_500_000), Some(5.0));
+    c.unknown_loss(1).unwrap();
+    assert_eq!(c.snapshot().points(), 0);
+    assert!(c.snapshot().lost(13_002_500_001));
+}
+
+#[test]
+fn quarantine_needs_one_unbroken_beat() {
+    let mut c = start();
+    for i in 0..25 {
+        c.pulse(1, i, 0).unwrap()
+    }
+    assert!(c.snapshot().events().tied);
+    for i in 1..=48 {
+        c.pulse(1, 24 + i + u64::from(i >= 24), i * 20_000_000).unwrap();
+        assert_eq!(c.snapshot().period(i * 20_000_000).is_some(), i == 48);
+    }
+}
+
+#[test]
+fn step_or_single_outlier() {
+    for (t, truncated) in [(80_000_000, true), (100_000_000, false)] {
+        let mut c = start();
+        for (i, ns) in [0, 20_000_000, 40_000_000, 60_000_000, 70_000_000].into_iter().enumerate() {
+            c.pulse(1, i as u64, ns).unwrap();
+        }
+        assert!(c.snapshot().pending_step());
+        assert_eq!(c.snapshot().period(70_000_000), None);
+        c.pulse(1, 5, t).unwrap();
+        assert_eq!(c.snapshot().events().truncated, truncated);
+        assert_eq!(c.snapshot().points(), if truncated { 3 } else { 6 });
+    }
+}

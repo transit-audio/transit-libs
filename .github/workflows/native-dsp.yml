@@ -75,6 +75,9 @@ jobs:
       - run: cargo test --locked --release -p transit-realtime-publish --features arc
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: cargo run --locked --release -p transit-realtime-publish --example cost
+      - run: cargo test --locked --release -p transit-midi-clock
+      - run: cargo build --locked --release -p transit-midi-clock --example replay
+      - run: python tools/verification/cadence_compare.py target/release/examples/replay
       - run: cargo test --locked --release -p transit-audio-delay
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: python tools/verification/delay_cost.py

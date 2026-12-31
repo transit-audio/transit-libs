@@ -64,3 +64,5 @@ and qualification.
 [AIFF interchange](crates/audio/file/aiff/README.md) uses independently
 authored Rust and synthetic fixtures. The [source record](crates/audio/file/aiff/docs/adr/0001-contract.md)
 describes the specification inputs, separate author sessions and audit limits.
+
+[MIDI Clock](crates/midi/clock/README.md) uses an independently authored ordinal fit and an all-pairs test reference.
