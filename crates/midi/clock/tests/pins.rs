@@ -8,6 +8,20 @@ fn start() -> Estimator {
 }
 
 #[test]
+fn fractional_timeout_and_ordinal_fit() {
+    let mut c = Estimator::new(1, Settings::new(12, 1, None).unwrap());
+    for (i, t) in [0, 20_000_000, 41_000_001, 60_000_000].into_iter().enumerate() {
+        c.pulse(1, i as u64, t).unwrap();
+    }
+    let s = c.snapshot();
+    // All-pairs p/q = 20,100,000.1. Last two endpoints alone give 20 ms.
+    assert_eq!(s.diagnostic_fit().unwrap().p, 402_000_002);
+    assert_eq!(s.retained_intervals(), 3);
+    assert!(!s.lost(60_000_000 + 482_400_002));
+    assert!(s.lost(60_000_000 + 482_400_003));
+}
+
+#[test]
 fn admission_and_exact_deadline() {
     let mut c = start();
     assert_eq!(c.snapshot().age(0), None);

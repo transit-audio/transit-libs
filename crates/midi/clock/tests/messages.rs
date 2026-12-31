@@ -88,6 +88,16 @@ fn poll_order_and_silence() -> Source {
     s
 }
 #[test]
+fn pending_survives_expiry() {
+    let mut s = source();
+    s.ingest(1, 1, 0, clock(1, 0)).unwrap();
+    s.ingest(1, 2, 20_000_000, clock(2, 20_000_000)).unwrap();
+    s.ingest(1, 3, 21_000_000, ctrl(Message::Start, 2)).unwrap();
+    let c = s.ingest(1, 4, 600_000_000, clock(3, 600_000_000)).unwrap();
+    assert!(matches!(c.action, Action::Opened { .. }));
+    assert_eq!(c.prior_stall, None);
+}
+#[test]
 fn ordered_expiry() {
     let mut a = poll_order_and_silence();
     let mut b = poll_order_and_silence();

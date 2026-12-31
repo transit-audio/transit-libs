@@ -82,6 +82,46 @@ fn fresh_sample_hold_and_cut() {
 }
 
 #[test]
+fn a_single_code_discontinuity_does_not_coalesce() {
+    let mut slots = [Stretch::default(); 1];
+    let mut h = History::new(&mut slots, 3, 0, 0).unwrap();
+    let mut buf = [Segment::default(); 1];
+    let mut r = request(G, 1, 1);
+    let first = map(r, MAX, &mut buf).unwrap();
+    h.played(3, first.segments()[0], None).unwrap();
+    r.first = 1;
+    r.entry = Entry::Fresh { anchor: a(G + 2), rate: 1, bound: None };
+    let second = map(r, MAX, &mut buf).unwrap();
+    let commit = h.played(3, second.segments()[0], None).unwrap();
+    assert!(commit.evicted.is_some());
+    assert_eq!(h.lookup(3, 0), Ok(Lookup::Gone));
+}
+
+#[test]
+fn full_ring_keeps_lap_and_part_boundaries() {
+    let mut slots = [Stretch::default(); 2];
+    let mut h = History::new(&mut slots, 3, 0, 0).unwrap();
+    let mut buf = [Segment::default(); 1];
+    let mut r = request(0, 1, 1);
+    r.cycle = Some(Cycle { start: a(0), end: a(4) });
+    for f in 0..12 {
+        let m = map(r, MAX, &mut buf).unwrap();
+        let commit = h.played(3, m.segments()[0], Some(f / 2)).unwrap();
+        assert_eq!(commit.entry.first, f - f % 2);
+        assert_eq!(commit.evicted.is_some(), f >= 4 && f % 2 == 0);
+        let found = h.lookup(3, f).unwrap();
+        assert!(matches!(found, Lookup::Played { .. }));
+        let Lookup::Played { value, .. } = found else { unreachable!() };
+        assert_eq!(value.position.lap, f / 4);
+        assert_eq!(value.position.address.code(), i128::from(f % 4));
+        assert_eq!(h.lookup(3, f + 1), Ok(Lookup::NotYet));
+        r.first += 1;
+        r.entry = Entry::Continue(m.cursor());
+    }
+    assert_eq!(h.lookup(3, 7), Ok(Lookup::Gone));
+}
+
+#[test]
 fn partition_and_history() {
     for size in [16, 1024] {
         let mut slots = [Stretch::default(); 2];

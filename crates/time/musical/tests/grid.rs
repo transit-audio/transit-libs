@@ -5,6 +5,14 @@ fn map(hz: u32, tempo: Tempo) -> PreparedMap {
 }
 
 #[test]
+fn exact_join_selects_new_row() {
+    let changes = [Change { tick: Tick(0), tempo: Tempo::Micros(500_000) }, Change { tick: Tick(1), tempo: Tempo::Micros(250_000) }];
+    let m = PreparedMap::prepare(48_000, &changes, Limits { bytes: Unlimited, visits: Unlimited }, Stop::Never).result.unwrap();
+    assert_eq!(m.active_change(Frame(25)), Ok(1));
+    assert_eq!(m.sample_threshold(Frame(25)).unwrap().code, G);
+}
+
+#[test]
 fn adjacent_codes_survive_view_rounding() {
     let m = map(48000, Tempo::Micros(500_000));
     assert_eq!(m.frame_at_code(G + 1).unwrap().at_or_after, Frame(26));
