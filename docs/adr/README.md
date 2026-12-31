@@ -32,3 +32,4 @@ are tracked separately in the [import checklist](../math-import.md).
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
 
 - [0027 · MIDI Clock cadence](0027-midi-cadence.md)
+- [0029 · Clock messages](0029-clock-messages.md)

@@ -1,0 +1,325 @@
+//! Ordered source observations. The caller owns transport and stored position.
+use crate::{
+    Estimator, Settings, Snapshot,
+    wire::{Message, SongPosition},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Clock { serial: u64, stamp_ns: u64 },
+    Control { message: Message, watermark: Option<u64> },
+    UnknownLoss,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reject {
+    Foreign,
+    SameGeneration,
+    InputOrder,
+    ReceiptOrder,
+    SerialOrder,
+    Watermark,
+    Exhausted,
+    MissingPulse,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Start,
+    Continue,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Intent {
+    pub ordinal: u64,
+    pub kind: Kind,
+    pub watermark: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Count {
+    pub generation: u64,
+    pub identity: u64,
+    pub intent: Intent,
+    pub base: Option<u64>,
+    /// Latest known serial. When the terminal boundary has no watermark,
+    /// this is only the last observation and cannot establish a total.
+    pub last: u64,
+    pub end_unplaced: bool,
+    pub discontinuity: bool,
+    pub suspended: bool,
+}
+impl Count {
+    pub fn offset(self) -> Option<u64> {
+        if self.end_unplaced {
+            return None;
+        }
+        self.last.checked_sub(self.base?)
+    }
+    pub fn total(self) -> Option<u64> {
+        self.offset()?.checked_add(1)
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PositionFact {
+    pub position: SongPosition,
+    pub ordinal: u64,
+    pub watermark: Option<u64>,
+    pub pending: Option<Kind>,
+    pub active: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Pending(Intent),
+    IgnoredContinue,
+    AlreadyStopped,
+    Stopped,
+    Position(PositionFact),
+    Loss,
+    IdlePulse,
+    Opened { count: Count, position: Option<PositionFact> },
+    Advanced { count: Count, resumed: bool },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stall {
+    pub instant_ns: u64,
+    pub identity: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub prior_stall: Option<Stall>,
+    pub retired: Option<Count>,
+    pub action: Action,
+    /// Omitted pulses since the previous observed Clock.
+    pub gap: u64,
+}
+
+/// One generation of numbered Clock receipts. Ordinals and serials are
+/// different domains. Serial one is the first Clock before any omissions.
+pub struct Source {
+    clock: Estimator,
+    ordinal: Option<u64>,
+    receipt: u64,
+    watermark: u64,
+    active: Option<Count>,
+    pending: Option<Intent>,
+    latest: Option<PositionFact>,
+    discontinuity: bool,
+    consumed: bool,
+    paired: bool,
+}
+impl Source {
+    pub fn new(generation: u64, settings: Settings) -> Self {
+        Self {
+            clock: Estimator::new(generation, settings),
+            ordinal: None,
+            receipt: 0,
+            watermark: 0,
+            active: None,
+            pending: None,
+            latest: None,
+            discontinuity: false,
+            consumed: false,
+            paired: false,
+        }
+    }
+    pub fn reopen(&mut self, generation: u64) -> Result<Option<Count>, Reject> {
+        if self.cadence().generation() == generation {
+            return Err(Reject::SameGeneration);
+        }
+        let old = self.active;
+        *self = Self::new(generation, self.clock.settings);
+        self.discontinuity = true;
+        Ok(old)
+    }
+    pub fn cadence(&self) -> Snapshot {
+        self.clock.snapshot()
+    }
+    pub fn active(&self) -> Option<Count> {
+        self.active
+    }
+    pub fn pending(&self) -> Option<Intent> {
+        self.pending
+    }
+    pub fn phase_point(&self) -> Option<(u64, u64)> {
+        let s = self.cadence();
+        if self.paired { Some((s.serial()?, s.last_arrival()?)) } else { None }
+    }
+    /// Poll only after draining through this receipt instant.
+    pub fn poll(&mut self, generation: u64, now: u64) -> Result<Option<Stall>, Reject> {
+        if generation != self.cadence().generation() {
+            return Err(Reject::Foreign);
+        }
+        if now < self.receipt {
+            return Err(Reject::ReceiptOrder);
+        }
+        self.receipt = now;
+        Ok(self.expire(now))
+    }
+    fn expire(&mut self, now: u64) -> Option<Stall> {
+        let s = self.cadence();
+        if self.consumed || !s.timeout(now) {
+            return None;
+        }
+        self.consumed = true;
+        let a = self.active.as_mut()?;
+        if a.suspended {
+            return None;
+        }
+        a.suspended = true;
+        let deadline = s.last_admission().map_or(12_000_000_000, |(p, _)| (24 * p.p / u128::from(p.q)) as u64);
+        // timeout proved the first expired instant representable.
+        Some(Stall { instant_ns: s.last_arrival()? + deadline + 1, identity: a.identity })
+    }
+    fn check(&self, generation: u64, ordinal: u64, now: u64, input: Input) -> Result<(), Reject> {
+        if generation != self.cadence().generation() {
+            return Err(Reject::Foreign);
+        }
+        if self.ordinal == Some(u64::MAX) {
+            return Err(Reject::Exhausted);
+        }
+        if self.ordinal.is_some_and(|x| ordinal <= x) {
+            return Err(Reject::InputOrder);
+        }
+        if now < self.receipt {
+            return Err(Reject::ReceiptOrder);
+        }
+        match input {
+            Input::Clock { serial, .. } => {
+                if self.watermark == u64::MAX {
+                    return Err(Reject::Exhausted);
+                }
+                if serial <= self.cadence().serial().unwrap_or(0) {
+                    return Err(Reject::SerialOrder);
+                }
+                if serial <= self.watermark {
+                    return Err(Reject::Watermark);
+                }
+            }
+            Input::Control { message: Message::Clock, .. } => return Err(Reject::MissingPulse),
+            Input::Control { watermark: Some(w), .. } if w < self.watermark => return Err(Reject::Watermark),
+            _ => {}
+        }
+        Ok(())
+    }
+    /// One ordered receipt. Rejections cannot consume a due expiry.
+    pub fn ingest(&mut self, generation: u64, ordinal: u64, now: u64, input: Input) -> Result<Change, Reject> {
+        self.check(generation, ordinal, now, input)?;
+        let prior_stall = self.expire(now);
+        self.receipt = now;
+        self.ordinal = Some(ordinal);
+        let mut retired = None;
+        let mut gap = 0;
+        let action = match input {
+            Input::UnknownLoss => {
+                retired = self.active.take();
+                self.pending = None;
+                self.latest = None;
+                self.discontinuity = true;
+                self.clock.unknown_loss(generation).map_err(|_| Reject::Foreign)?;
+                Action::Loss
+            }
+            Input::Clock { serial, stamp_ns } => {
+                let old = self.cadence().serial().unwrap_or(0);
+                gap = serial - old - 1;
+                let action = if let Some(intent) = self.pending.take() {
+                    retired = self.active.take();
+                    let base = intent.watermark.or_else(|| (gap == 0).then_some(old)).map(|w| w + 1);
+                    let count = Count {
+                        generation,
+                        identity: ordinal,
+                        intent,
+                        base,
+                        last: serial,
+                        end_unplaced: false,
+                        discontinuity: core::mem::take(&mut self.discontinuity),
+                        suspended: false,
+                    };
+                    self.active = Some(count);
+                    Action::Opened { count, position: self.latest.take() }
+                } else if let Some(a) = self.active.as_mut() {
+                    let resumed = core::mem::take(&mut a.suspended);
+                    a.last = serial;
+                    Action::Advanced { count: *a, resumed }
+                } else {
+                    Action::IdlePulse
+                };
+                self.watermark = serial;
+                // The checks above cover the estimator's entire refusal domain.
+                self.clock.pulse(generation, serial, stamp_ns).map_err(|_| Reject::SerialOrder)?;
+                self.paired = !self.cadence().events().rollback;
+                if self.paired {
+                    self.consumed = false
+                }
+                action
+            }
+            Input::Control { message, watermark } => {
+                if let Some(w) = watermark {
+                    self.watermark = w
+                }
+                if self.pending.is_none()
+                    && let Some(a) = self.active.as_mut()
+                {
+                    a.last = self.watermark;
+                    a.end_unplaced = watermark.is_none() && matches!(message, Message::Start | Message::Stop);
+                }
+                match message {
+                    Message::Clock => return Err(Reject::MissingPulse),
+                    Message::Position(position) => {
+                        let fact = PositionFact {
+                            position,
+                            ordinal,
+                            watermark,
+                            pending: self.pending.map(|p| p.kind),
+                            active: self.active.map(|a| a.identity),
+                        };
+                        self.latest = Some(fact);
+                        Action::Position(fact)
+                    }
+                    Message::Stop => {
+                        retired = self.active.take();
+                        if self.pending.take().is_some() || retired.is_some() {
+                            self.latest = None;
+                            Action::Stopped
+                        } else {
+                            Action::AlreadyStopped
+                        }
+                    }
+                    Message::Continue if self.active.is_some() || self.pending.is_some_and(|p| p.kind == Kind::Start) => Action::IgnoredContinue,
+                    Message::Start | Message::Continue => {
+                        if self.active.is_some() && self.pending.is_none() {
+                            self.latest = None
+                        }
+                        let kind = if message == Message::Start { Kind::Start } else { Kind::Continue };
+                        let intent = Intent { ordinal, kind, watermark };
+                        self.pending = Some(intent);
+                        Action::Pending(intent)
+                    }
+                }
+            }
+        };
+        Ok(Change { prior_stall, retired, action, gap })
+    }
+    /// Fixed 12+7 observation. Action delivery is separate and ordered.
+    pub fn words(&self) -> [u64; 19] {
+        let mut w = [0; 19];
+        w[..12].copy_from_slice(&self.cadence().words());
+        w[12] = self.ordinal.unwrap_or_default();
+        w[18] = u64::from(self.ordinal.is_some()) | (u64::from(self.discontinuity) << 1) | (u64::from(self.paired) << 2);
+        if let Some(a) = self.active {
+            w[13] = a.identity;
+            w[18] |= u64::from(a.end_unplaced) << 10;
+            w[14] = a.base.unwrap_or_default();
+            w[15] = a.last;
+            w[16] = a.intent.ordinal;
+            w[18] |= 8
+                | (u64::from(a.intent.kind == Kind::Continue) << 4)
+                | (u64::from(a.suspended) << 5)
+                | (u64::from(a.discontinuity) << 6)
+                | (u64::from(a.base.is_none()) << 7);
+        }
+        if let Some(p) = self.pending {
+            w[17] = p.ordinal;
+            w[18] |= 256 | (u64::from(p.kind == Kind::Continue) << 9);
+        }
+        w
+    }
+}

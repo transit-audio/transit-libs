@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+pub mod source;
 mod view;
+pub mod wire;
 pub use view::{Period, Snapshot};
 
 /// Optional step trigger. Fractions are in units of 1/65536.

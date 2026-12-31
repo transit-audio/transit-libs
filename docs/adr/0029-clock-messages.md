@@ -1,0 +1,125 @@
+# 0029 · Clock messages and source counts
+
+Accepted. Two independent modules of transit-midi-clock. No new dependency.
+[0027](0027-midi-cadence.md) alone estimates time. Counting a received
+pulse does not require a usable timestamp or a fitted rate.
+
+## Wire boundary
+
+Decode one complete MIDI 1 message. F8 Clock, FA Start, FB Continue and
+FC Stop occupy one byte each. F2 low high carries two seven-bit bytes,
+low first. Require exactly those lengths and validate both data bytes.
+Distinguish empty, wrong length, invalid data with offset and unrelated
+status. Reject a data byte as status. Encode into a three-byte value with
+explicit used length. No padding on the wire. A stream parser upstream
+separates interleaved realtime messages. No running status or SysEx here.
+
+Song position p is in 0..=16383. Its exact addresses are 6p pulses and
+240p ticks at 960 ticks per quarter. The inverse requires divisibility
+and range. No floor, saturation or wrapping. The scheduling caller orders
+coincident messages.
+
+## Ordering and source facts
+
+Framing stays upstream. Deliver an interleaved realtime byte before
+the message it interrupts. Never complete a cut message in a later
+callback. Report a cut or aborted F2 as unknown loss. FE, FF, F1, F3
+and F6 are unrelated and alone cannot signal loss.
+
+One generation and one ordinal space per source. Reopen supplies a
+fresh generation and no ordinal. Every external message or explicit
+unknown loss has a strictly increasing u64 input ordinal. Expiry is a
+derived edge without an ordinal. Clock serials start at one, include
+known omissions and increase even on timestamp rollback. Every control
+carries the latest serial including omissions at receipt (zero before
+any pulse), or explicitly unknown. A known watermark cannot decrease,
+and the next observed Clock must exceed it. Return foreign generation,
+same generation on reopen, input order, serial order, watermark conflict
+or exhausted unchanged. Accept the last representable value once.
+Freshness beyond the current generation is a caller obligation.
+
+Use one combined transition. Validate both inputs first. Process any
+due expiry, reduce the message, then feed each accepted Clock once
+to [0027](0027-midi-cadence.md) with the same generation and serial.
+Unknown loss breaks cadence too. Reopen resets both. No effect on
+cadence from other controls. A rejected stamp still advances the count.
+Only pair a serial with the last accepted stamp when it belongs to
+that stamp. After rollback, suppress the phase pair until the next
+accepted arrival, even across a break. Never infer it from a control
+watermark.
+
+Drain through the queried instant before polling. Order the first
+expired instant (last arrival + floor(24p/q) + 1 ns) before all events
+at that instant, preserving input order among events. Compare by age,
+never wrap the sum. Use a monotonic receipt timeline separate from a
+possibly bad stamp. A past deadline discovered on arrival is processed
+before that arrival. Consume once per arrival origin, including idle
+and pending-only cases. Poll timing must not change the sequence.
+Repeated polling has no effect.
+
+## Transition results
+
+Return the event's action or explicit unchanged reason and any prior
+expiry action. For each retirement return generation, identity, opening
+intent ordinal, kind, base serial, final offset and total pulses
+(offset + 1), or explicitly unplaced facts. Mark a discontinuity on
+unknown loss or reopen, expose it at the next opening and consume it
+there. No stored resume point or application command.
+
+| Input | Action |
+| --- | --- |
+| Start | Set or replace pending Start. Freeze the active count through the first replacement intent's watermark. Preserve its terminal offset across newer intents. |
+| Continue | Set when idle or replace a pending Continue. Ignore when Start is pending or a count is active. |
+| Stop | Retire active through its applicable watermark, cancel pending. Stopped Stop reports already stopped. |
+| Position | Report ordinal, watermark, target, pending kind and active identity if present, otherwise idle. Retain the latest position fact since retirement. Never apply it. |
+| Clock with pending | Retire frozen count first. Open using the pending intent's ordinal and kind and the latest position since the old count ended. Report first observed serial and mark. Consume pending. |
+| Clock with active only | Advance at actual serial. If suspended, report resumed after stall once. |
+| Idle Clock | Cadence only. |
+| Expiry | Suspend an active count once, preserving identity, kind, base and any pending replacement. Return stalled. Idle or pending alone is unchanged. |
+| Unknown loss | Retire even if suspended, cancel pending, clear position evidence and mark discontinuity. |
+| Reopen | Discard all prior state and mark discontinuity. |
+
+For a replacement the position interval starts at the first replacement
+intent. Stop begins a new interval only on retirement or pending
+cancellation. Never carry a running position over a Stop as a new
+stopped fact. The immediate position result was already delivered.
+The DAW applies positions once and monitoring displays that result.
+
+Identity is generation plus first observed input ordinal. Set base to
+intent watermark + 1 on opening. For every placed Clock, offset =
+serial minus base. FA at watermark 0 then serial 3 opens at offset 2.
+Known gaps are reported even when placed. An unknown watermark can
+be inferred only across a gap-free boundary. Otherwise report gap
+unplaced and keep absolute offset unknown for the count. Never invent
+a base or terminal total. Stop, rejoin, local locate, phase, permission
+and take handling remain caller choices.
+
+Publish one coherent observation, 12 cadence words followed by seven
+u64 words for latest input ordinal, active identity ordinal, base,
+active last serial, active intent ordinal, pending intent ordinal
+and flags (presence, kinds, suspended, discontinuity and unplaced).
+Generation comes from cadence. Absent fields zero. Return position,
+gap and retirement events directly in order. A snapshot cannot recover
+missed edges. Fixed storage and work, no allocation or I/O.
+
+## Acceptance
+
+| Message order | Required observation |
+| --- | --- |
+| FC F2 FB F8 | Continue names stopped position and FB ordinal |
+| F2 FA F8 | Start names earlier position, never converts Start to Continue |
+| FA F2 F8 | Position reports pending Start, opening names later position |
+| FB F2 F8 | Position reports pending Continue, opening names later position |
+| running F2 F8 | Position reports current count, Clock advances it |
+| running F2 FC | Same immediate result then retirement, no implicit locate |
+
+Separate author exhausts all words through length seven over Start,
+Continue, Stop, Position, Clock, gapped Clock, unknown loss, expiry
+and reopen. Vary poll schedules, silent stopped masters, pending
+replacement, rollbacks, first serial gaps and exhaustion. Kill retire
+on expiry, pending cancellation, zeroed opening offset, Continue over
+Start, timestamp pairing on rollback and dropped position ordinals.
+Exhaust wire and inverse boundaries. Replay consumer tests with each
+deliberate difference listed (suspension, omission placement, intent
+precedence, application-owned positions and expiry order). Require
+recorded controls before migration. Reopen for new framing obligations.
