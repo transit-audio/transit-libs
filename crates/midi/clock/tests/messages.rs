@@ -172,6 +172,20 @@ fn distinguish_lost_pulses_from_missing_transport() {
 }
 
 #[test]
+fn stop_clears_interrupted_pending_intent() {
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+    s.ingest(1, 2, 1, Input::UnknownLoss(Loss::PulsesOnly)).unwrap();
+    assert_ne!(s.words()[18] & (1 << 11), 0);
+    s.ingest(1, 3, 2, ctrl(Message::Stop, 0)).unwrap();
+    assert_eq!(s.words()[18], 1);
+    s.ingest(1, 4, 3, ctrl(Message::Start, 0)).unwrap();
+    s.ingest(1, 5, 4, clock(1, 4)).unwrap();
+    let count = s.active().unwrap();
+    assert_eq!((count.intent.ordinal, count.offset(), count.discontinuity), (4, Some(0), false));
+}
+
+#[test]
 fn pulse_mark_does_not_leak_to_a_later_intent() {
     for kind in [Loss::PulsesOnly, Loss::PossibleTransport] {
         let mut s = source();

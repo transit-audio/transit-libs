@@ -33,6 +33,8 @@ CASES = {
         ("source", "position,\n                            ordinal,", "position,ordinal:0,", "intent_boundary_orders"),
     ],
     ("time/rate-map", "pins"): [
+        ("events", "i.filtered = old.active;", "i.filtered = p.active;", "activation_frame_owns_the_approach"),
+        ("history", "&& a.position.address.provenance() == b.position.address.provenance()", "", "exact_sample_at_grid_join_retains_its_number"),
         ("lib", "if cut.frame < f || cut.frame >= end", "if cut.frame < f", "malformed_headers_and_group_charges"),
         ("lib", "p.lap = 0;", "p.lap = 1;", "approach_bound_and_cycle_revision"),
         ("lib", "before.rate = v;", "before.rate = v; before.bound = None;", "approach_bound_and_cycle_revision"),

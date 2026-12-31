@@ -40,7 +40,8 @@ and actual advance, and the exact first phase equals the prior affine
 evaluation at its exclusive end. Compare integer codes. Ignore configured
 rate, bound and cut label ranges. Compare the complete address at the
 join including sample presence, sample number and grid exactness. A
-different anchor forces insertion even within one run. Only insertion
+different anchor prevents extension even within one run. Extend only
+when every condition holds. Otherwise insert. Only insertion
 on full evicts exactly the oldest, advancing the retained lower bound.
 Return the complete extended or inserted entry and any evicted extent.
 No splitting after append. For a boundary

@@ -62,6 +62,34 @@ fn charge_pieces_and_retry_every_prefix() {
 }
 
 #[test]
+fn activation_frame_owns_the_approach() {
+    let req = Request { cycle: Some(Cycle { start: a(2), end: a(5) }), ..request(0, 3, 2) };
+    let keys = [a(1), a(2)];
+    let idx = Index::prepare(req.context, req.cycle, &keys).unwrap();
+    let mut buf = [Segment::default(); 2];
+    let m = map(req, MAX, &mut buf).unwrap();
+    assert_eq!(m.failure, None);
+    let mut out = [Occurrence::default(); 2];
+    let matches = enumerate(&m, 2, &idx, ALL, &mut out).unwrap();
+    assert_eq!(matches.items, [Occurrence { frame: 1, lap: 0, index: 0 }, Occurrence { frame: 1, lap: 0, index: 1 }]);
+}
+
+#[test]
+fn exact_sample_at_grid_join_retains_its_number() {
+    let mut slots = [Stretch::default(); 2];
+    let mut h = History::new(&mut slots, 0, 0, 0).unwrap();
+    let mut buf = [Segment::default(); 1];
+    let first = map(request(0, 1, 8), MAX, &mut buf).unwrap();
+    h.played(0, first.segments()[0], None, 8).unwrap();
+    let anchor = Anchor::sample(77, 8, true).unwrap();
+    let req = Request { first: 8, entry: Entry::Fresh { anchor, rate: 1, bound: None }, ..request(0, 1, 1) };
+    let next = map(req, MAX, &mut buf).unwrap();
+    h.played(0, next.segments()[0], None, 9).unwrap();
+    let Lookup::Played { value, .. } = h.lookup(0, 8).unwrap() else { panic!() };
+    assert_eq!(value.position.address, anchor);
+}
+
+#[test]
 fn approach_bound_and_cycle_revision() {
     let mut buf = [Segment::default(); 8];
     let req = Request { cycle: Some(Cycle { start: a(2), end: a(5) }), ..request(0, 1, 7) };
