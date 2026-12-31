@@ -72,6 +72,9 @@ jobs:
           cargo test --locked -p transit-audio-file-wav
           cargo test --locked --release -p transit-audio-file-wav
       - run: cargo test --locked -p transit-audio-delay
+      - run: cargo test --locked --release -p transit-realtime-publish --features arc
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: cargo run --locked --release -p transit-realtime-publish --example cost
       - run: cargo test --locked --release -p transit-audio-delay
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: python tools/verification/delay_cost.py

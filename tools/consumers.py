@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
 AIFF = "transit-audio-file-aiff"
 STANDALONE = {
+    "transit-realtime-publish",
     "transit-audio-delay",
     "transit-audio-file-wav",
     "transit-time-device-clock",

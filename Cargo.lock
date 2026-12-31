@@ -150,6 +150,10 @@ name = "transit-midi-notes"
 version = "0.1.0"
 
 [[package]]
+name = "transit-realtime-publish"
+version = "0.1.0"
+
+[[package]]
 name = "transit-time-device-clock"
 version = "0.1.0"
 

@@ -85,6 +85,9 @@ jobs:
       - run: cargo test -p transit-audio-smoothing -p transit-audio-biquad -p transit-audio-loudness --locked
       - run: cargo test -p transit-audio-pcm --locked
       - run: cargo test -p transit-midi-notes --locked
+      - run: cargo test -p transit-realtime-publish --features arc --locked
+      - if: runner.os == 'Linux'
+        run: python tools/verification/publication_mutants.py
       - run: cargo test -p transit-audio-peak --locked
       - run: python tools/consumers.py
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'

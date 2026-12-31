@@ -1,0 +1,15 @@
+[package]
+name = "transit-realtime-publish"
+version = "0.1.0"
+description = "Bounded snapshots and generation-keyed terminal results"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[features]
+arc = []
+
+[lints]
+workspace = true

@@ -27,10 +27,12 @@ PEAK = "transit-audio-peak"
 AIFF = "transit-audio-file-aiff"
 WAV = "transit-audio-file-wav"
 DELAY = "transit-audio-delay"
-STANDALONE = {WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
+PUBLISH = "transit-realtime-publish"
+STANDALONE = {PUBLISH, WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             AIFF: Path("crates/audio/file/aiff"),
             DELAY: Path("crates/audio/delay"),
+            PUBLISH: Path("crates/realtime/publish"),
             WAV: Path("crates/audio/file/wav"),
             NOTES: Path("crates/midi/notes"),
             MUSICAL: Path("crates/time/musical"),
@@ -62,6 +64,8 @@ def rust(code, package, filename):
     code = re.sub(r"\s*(::|\.)\s*", r"\1", code)
     if package == MUSICAL and filename == "lib.rs":
         code = code.replace("extern crate alloc;", "", 1).replace("use alloc::vec::Vec;", "", 1)
+    if package == PUBLISH and filename == "protocol.rs":
+        code = code.replace("extern crate alloc;", "", 1).replace("use alloc::sync::Arc;", "", 1)
     if package == PORTABLE and filename in ("f32.rs", "f64.rs"):
         width = filename.removesuffix(".rs")
         suffix = "f" if width == "f32" else ""
@@ -142,7 +146,7 @@ def workspace():
         require(Path(p["manifest_path"]) == (directory / "Cargo.toml").resolve(), name)
         require(p["edition"] == "2024" and p["rust_version"] == "1.90"
                 and p["version"] == "0.1.0" and p["license"] == "MIT OR Apache-2.0"
-                and not p["features"], name)
+                and p["features"] == ({"arc": []} if name == PUBLISH else {}), name)
         require(not (directory / "build.rs").exists() and all(
             t["kind"][0] in ("lib", "test", "bench", "example") for t in p["targets"]), name)
         edges(p)

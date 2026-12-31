@@ -219,6 +219,17 @@
       "tier": 0
     },
     {
+      "id": "transit-realtime-publish@0.1.0",
+      "name": "transit-realtime-publish",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [
+        "arc"
+      ],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-time-device-clock@0.1.0",
       "name": "transit-time-device-clock",
       "version": "0.1.0",

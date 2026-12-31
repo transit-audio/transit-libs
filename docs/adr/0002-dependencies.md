@@ -25,3 +25,4 @@ MIDI note text and sample peak packages with no dependencies.
 [0016](0016-musical-time.md) adds musical time with off-thread storage via alloc and no Cargo dependencies.
 [0020](0020-device-clock.md) permits device clock measurement with no dependencies.
 [0021](0021-aiff.md) permits AIFF interchange with no dependencies.
+[0028](0028-bounded-publication.md) permits realtime publication with no dependencies.
