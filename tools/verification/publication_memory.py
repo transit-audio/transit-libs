@@ -100,6 +100,12 @@ def campaign(fault=None):
 
 
 if __name__ == "__main__":
+    # One copy per distinct complete three-publication history. The
+    # synchronized handoff and overlapping prefixes repeat these cases.
+    unique = [explore(writer(values, None, None), None)
+              for values in product([0, 1], repeat=3)]
+    assert all(len(counts) == 2 for counts in unique)
+    print("complete histories accepted/refused", *map(sum, zip(*unique)))
     campaign()
     for mutation in ("present", "a", "b", "omit validation", "no handoff", "wrap"):
         campaign(mutation)

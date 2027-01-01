@@ -17,6 +17,15 @@ that window can matter without implying proportional changes in contention.
 
 ## Argument requiring independent review
 
+Preconditions for the candidate are explicit. One writer with a
+synchronized handoff, no wrap and no stores on exhaustion. The odd
+marker precedes presence and **every** payload store, each at least
+Release. All precede the at-least-Release even store. The first
+sequence load and every copied load must be at least Acquire. Both
+Value and Empty require validation after all copied loads. Preserve
+SeqCst on both sequence stores and both sequence loads for ordering
+across slots. Keep claim and drop SeqCst too.
+
 Use [Rust atomic orderings](https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html),
 [release/acquire synchronization](https://eel.is/c++draft/atomics.order)
 and [per-object coherence](https://eel.is/c++draft/intro.races).
@@ -51,7 +60,21 @@ common SeqCst order of publication markers. With two preclaimed slots,
 each thread publishes then reads the other. Both reading initial absence
 is forbidden by the cycle in the shared SeqCst order of the middle arm.
 Release stores alone no longer supply that exclusion. This is a reason
-to keep that arm as a cost reference even if faster.
+to reject that arm even if faster. The same problem occurs when a
+publisher next loads an independent SeqCst flag while a reader sets
+the flag before reading the slot. Both can miss the other operation.
+Keep all-Release only as a measured control.
+
+For the candidate, a successful read lies between an even store and
+the next odd store in sequence order. For API-visible results, place
+the internal stores just after odd and the internal loads just before
+validation. Successful reads still copy that version. Failed attempts
+discard the copy and report only sequence facts. Independent enumeration
+found the same outcome sets as all-SeqCst for three bounded shapes:
+three publications of two words with one handoff, two publications
+with two successive reads, and two one-word slots. This is bounded
+evidence. Relaxing validation alone or the odd store alone can survive
+single-slot checks. Neither weakening is proposed.
 
 ## Gates
 
@@ -66,12 +89,25 @@ on the existing exclusive role proof. A missing handoff first permits
 a stale writer load in the model. Reader projection and counter
 translation rely on the same arguments as 0028.
 
-For two words, three successful publications and one exhausted request,
-with no handoff or one at either boundary, 832 prefixes including repeats
-yield 1,792 accepted and 19,192 refused candidates. None accepts mixed
-data. Dropping either payload edge, the presence edge, validation,
-handoff or exhaustion each violates a check. This bounded enumeration
-does not replace the production SC schedule and mutant checks.
+The eight distinct complete three-publication histories of two words
+give 32 accepted and 652 refused candidates. The original 832 prefixes
+(including repeated histories, one refused fourth request and handoffs)
+give 1,792 accepted and 19,192 refused. They add no distinct copy cases.
+No accepted candidate mixes data. Dropping either payload edge, the
+presence edge, validation, the assumed handoff edge or exhaustion violates
+a check. The model assumes the handoff edge and fixed writer order.
+It does not model the role flag or weaken claim and drop individually.
+Independent bounded checks of the flag found sequence reuse possible
+when either side loses synchronization. Do not credit the Python
+enumeration with proving handoff or repeated reads.
+
+The existing schedules assert SeqCst on every access, so they reject
+this candidate. Retain them as a control. A future adoption requires
+operation-specific ordering assertions on the candidate and a separate
+schedule exploration of the actual protocol through its Word seam.
+Require exhaustive weak-memory checks within declared bounds, including
+real role transfer and cross-slot controls. Neither an SC-only schedule
+nor a checker that weakens SeqCst loads can discharge the latter gate.
 
 Run `python tools/verification/publication_order.py` with rustup
 llvm-tools-preview. Generate three temporary libraries from the same
@@ -84,7 +120,10 @@ paced write. Count refusals over all attempts grouped into calls with
 budgets 1, 2 and 16. Validate every successful payload and sequence.
 
 The paced writer targets 120 updates per second (300 BPM at 24 clocks
-per quarter) for 2.5 seconds and skips missed deadlines. A separate
+per quarter) for 2.5 seconds and skips missed deadlines. Poll the
+deadline on the writer thread for this test only. Host sleep skipped
+145 to 185 deadlines per Apple trial in run 53080747796. Exclude
+missed schedules from claims about sustained 300 BPM. A separate
 0.75-second saturation run never sleeps. Both have a continuously
 polling reader. Report actual publication counts. Neither models a
 particular callback scheduler. Use dedicated hardware before claiming

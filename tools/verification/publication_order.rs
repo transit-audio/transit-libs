@@ -60,9 +60,10 @@ fn concurrent(paced: bool) {
                     // 24 MIDI pulses per quarter at 300 BPM. Skip missed
                     // deadlines rather than emitting a catch-up burst.
                     let due = start + Duration::from_nanos((next - 1 + late) * 1_000_000_000 / 120);
-                    let now = Instant::now();
-                    if now < due {
-                        std::thread::sleep(due - now);
+                    // Host timer coalescing can exceed the pulse interval.
+                    // Reserve a polling thread solely for this experiment.
+                    while Instant::now() < due {
+                        spin_loop();
                     }
                     if stop.load(Ordering::Relaxed) {
                         break;

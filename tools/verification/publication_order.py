@@ -58,7 +58,7 @@ def build(folder, arm, dump, host):
     # Apple also emits the unscaled-immediate store-release form.
     elif host.startswith("aarch64") and len(re.findall(r"\b(?:stlr|stlur)\s+x\d+,", body)) != 15:
         raise ValueError("inspect AArch64 stores")
-    return exe
+    return exe, re.sub(r"<[^>]*>", "", body)
 
 
 if __name__ == "__main__":
@@ -70,7 +70,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         arms = ["sc", "markers", "release"]
         trials = {arm: build(Path(temp) / arm, arm, dump, host) for arm in arms}
+        if host.startswith("aarch64") and len({body for _, body in trials.values()}) != 1:
+            raise ValueError("AArch64 publication instructions differ across arms")
         for rotation in range(3):
             for arm in arms[rotation:] + arms[:rotation]:
                 print("order trial", rotation, arm, flush=True)
-                subprocess.run([trials[arm]], check=True)
+                subprocess.run([trials[arm][0]], check=True)
