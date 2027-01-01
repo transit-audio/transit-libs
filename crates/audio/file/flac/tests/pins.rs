@@ -916,3 +916,6 @@ fn per_subframe_facts_follow_the_encoded_channels() {
         d.finish().unwrap();
     }
 }
+
+#[path = "pins/edges.rs"]
+mod edges;

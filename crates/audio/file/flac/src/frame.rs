@@ -334,10 +334,10 @@ impl Decoder {
         self.offset += n;
         if self.offset != self.extent {
             if h.block < self.info.min_block() {
-                return Err(h.block_at.err("F.BlockMin"));
+                return Err(Fault { observed: Some(self.offset), ..h.block_at.err("F.BlockMin") });
             }
             if self.fixed() && h.block != self.nominal {
-                return Err(h.block_at.err("F.FixedSize"));
+                return Err(Fault { observed: Some(self.offset), ..h.block_at.err("F.FixedSize") });
             }
         } else if self.blocking == Blocking::Pending {
             self.blocking = Blocking::Fixed;

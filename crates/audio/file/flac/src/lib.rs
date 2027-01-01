@@ -42,10 +42,21 @@ pub struct Fault {
     pub channel: Option<u8>,
     /// STREAMINFO value on a property mismatch or total tag bytes on tag refusal.
     pub declared: Option<u64>,
-    /// Frame value on a property mismatch.
+    /// Frame value on a property mismatch or the exclusive absolute byte
+    /// offset returned by [Fault::short_frame_end] for a refused short block.
     pub observed: Option<u64>,
 }
 impl Fault {
+    /// Exclusive absolute end of a CRC-checked short frame refused because
+    /// bytes follow it. Inspect the suffix before explicitly retrying with
+    /// a shorter native extent. Oversized frames have no such end.
+    pub fn short_frame_end(&self) -> Option<u64> {
+        match self.rule {
+            "F.BlockMin" | "F.FixedSize" => self.observed,
+            _ => None,
+        }
+    }
+
     fn values(mut self, a: u64, b: u64) -> Self {
         self.declared = Some(a);
         self.observed = Some(b);

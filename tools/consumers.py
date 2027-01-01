@@ -128,6 +128,8 @@ def verify(tmp):
                 shutil.copy(dest / "tests/block_pins.rs", tests)
             if name in (AIFF, "transit-midi-file", "transit-audio-file-wav", "transit-audio-delay"):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
+            if name == "transit-audio-file-flac":
+                shutil.copytree(dest / "tests/pins", tests / "pins")
             if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)
             if name == "transit-audio-pcm":

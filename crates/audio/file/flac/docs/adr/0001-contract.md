@@ -72,3 +72,15 @@ A conservative declaration is common in independently encoded files.
 Report the actual extrema and whether the declarations are conservative
 after completion. Requiring equality would reject intact audio, including
 older variable-block files. Unknown fields do not imply a discrepancy.
+
+## Short frames with trailing bytes
+
+If a short frame passes its CRC but cannot be final under the supplied
+extent, preserve the block diagnostic and expose the exclusive frame end.
+The caller can examine at most three bytes there to recognize a terminal
+128-byte TAG. Never search for a tag inside unvalidated audio or shrink
+the extent automatically. The caller must decide whether to supply a
+native subrange and repeat all required checks. The frame end alone
+proves neither a complete stream nor a tag. Existing callers retain
+their previous refusal and position. Test short tails with tags and junk.
+Reopen if a caller needs automatic wrapper handling.

@@ -82,4 +82,69 @@ publish an entire import atomically, retain output until its required
 checks pass. No reader operation establishes that an interrupted writer
 finished.
 
-Licensed under MIT OR Apache-2.0. See [NOTICE](NOTICE).
+## Diagnose a refusal
+
+Bytes are zero-based from the supplied native extent's start. Bit zero is
+the most significant bit. Positions below refer to the start of a field
+unless specified. A failed decode leaves the decoder and output unchanged.
+Its offset, frame count and sample count identify the refused frame's
+start, the preceding whole frames and the first sample of this frame.
+Scratch contents are unspecified.
+
+Optional fields are empty unless noted. Inside a subframe, including
+resource and input faults, `channel` gives the zero-based **coded** channel.
+For a property mismatch, `declared` gives the STREAMINFO value and
+`observed` the frame value. A recognized tag reports its byte length in
+`declared`. Fault names are compared exactly.
+
+| Rule | Meaning and position |
+| --- | --- |
+| `NeedMore` | First unavailable byte of the supplied window. Retry from the same frame start with more bytes. |
+| `X.Truncated` | End of the physical extent or supplied prefix before a required field completes. |
+| `B.Budget` | Metadata header (byte 4 for the first), frame byte or bit at the limit. |
+| `B.Storage` | Insufficient scratch or output, immediately after the frame header. |
+| `N.Container`, `N.Foreign`, `N.Magic` | Ogg, bare frame sync or other non-native signature at byte 0. |
+| `N.LeadingTag`, `N.TrailingTag` | Recognized ID3 at byte 0 or final 128-byte TAG at a frame boundary. |
+| `M.First`, `M.Type127` | STREAMINFO missing first or forbidden type 127, metadata header bit 1. |
+| `M.InfoLength` | STREAMINFO length differs from 34 at byte 5. |
+| `M.BlockRange`, `M.FrameRange` | Minimum block too small at byte 8, inverted block bounds at 10 or inverted frame bounds at 15. |
+| `M.Depth` | Unsupported depth at byte 20 bit 7. |
+| `M.DuplicateInfo`, `M.DuplicateTags`, `T.DuplicateTable` | Repeated STREAMINFO, comment or seek table, duplicate header bit 1. |
+| `M.Application` | Payload shorter than its identifier, length field. |
+| `M.Extent` | Unrepresentable length or extent, length field or payload base. |
+| `M.Padding` | First nonzero padding bit. |
+| `M.Tags` | Invalid string or key at the invalid UTF-8 sequence or key byte, missing equals at field start, incomplete field at its start or first surplus byte. |
+| `M.Picture`, `M.Icon` | Incomplete picture field or first surplus byte, or repeated icon type at picture payload start. |
+| `F.Sync` | First differing bit in the first frame sync. |
+| `F.Trailing` | No sync at a subsequent boundary, or finish called with bytes left. Points at that boundary. Damaged sync may look like junk even with samples outstanding. |
+| `F.Strategy` | Changed blocking strategy at frame byte 1 bit 7. |
+| `F.Number`, `F.NumberCode` | Unexpected ordinal or position at frame byte 4, or invalid coded number at its lead or offending continuation. |
+| `U.BlockCode`, `F.Block65536` | Reserved block code at code field or unrepresentable block length at explicit length. |
+| `F.BlockMax`, `F.BlockMin`, `F.FixedSize` | Above maximum, below minimum before end or wrong fixed length. Block code or explicit length. Short nonfinal blocks set `observed` to the exclusive frame end. |
+| `F.RateCode`, `U.NonAudio`, `U.Rate` | Invalid rate code, zero rate or changed rate at rate code or explicit value. Frame rate mismatches include both values. Zero in STREAMINFO points to byte 18. |
+| `U.Assignment`, `F.Stereo`, `U.Channels` | Reserved assignment or conflicting stereo or independent channel count at assignment. Count mismatches include both values. |
+| `U.DepthCode`, `U.Depth` | Reserved depth or depth mismatch at depth code. Mismatch includes both values. |
+| `F.ReservedBit` | Set reserved header bit at that bit. |
+| `F.HeaderCRC`, `F.FrameCRC` | Checksum mismatch at the stored checksum. |
+| `F.SubZero`, `U.SubType`, `F.Order` | Set leading bit at subframe start, reserved type or excessive predictor order at type field. |
+| `F.Wasted` | No useful bits left, at the flag or first excessive unary zero. |
+| `F.Precision`, `F.Shift` | Reserved LPC precision or negative shift at the respective field. |
+| `U.Residual`, `F.Partition` | Reserved residual method or invalid partition order at the respective field. |
+| `F.Rice`, `F.ResidualRange` | Excess quotient at the first excessive zero or forbidden residual at remainder start. |
+| `F.SampleRange`, `F.ChannelRange` | Reconstruction exceeds width, at the residual start or the second subframe's start after stereo reconstruction. The latter names no individual sample or channel. |
+| `F.Pad` | First set alignment bit. |
+| `F.FrameBytes` | Encoded length outside declared limits at frame start. |
+| `F.Total` | Excess samples at frame start or unequal total at finish at byte 21 bit 4. |
+
+### Recognize a tail after a short block
+
+A CRC-checked short block with bytes following retains its block fault.
+If `fault.short_frame_end()` returns an offset, check the remaining
+length and inspect up to three bytes there. Exactly 128 remaining bytes
+beginning with `TAG` indicate a possible trailing tag. Other data without
+a sync can be junk. A following frame can instead indicate an invalid
+short block. Never discard data automatically. Supply an explicitly
+chosen native extent and repeat the checks. A CRC alone cannot establish
+a complete recording.
+
+Licensed under MIT OR Apache-2.0. See the package NOTICE file.
