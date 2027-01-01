@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+mod follow;
 mod kernel;
 #[allow(unsafe_code)]
 mod lanes;
@@ -196,6 +197,7 @@ fn main() {
     run_all!(EXP, LOG, DB, PITCH, POW, FIX, QUARTER, SQUARE, ROOT, THREE_HALVES, CUBE);
     reuse::run(&arg);
     pair::run(&arg);
+    follow::run(&arg);
     if arg == "sweep" {
         sweep::<FAST>();
         sweep::<WIDE>();

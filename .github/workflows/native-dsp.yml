@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal
-      - run: python tools/verification/power/probe.py --pair
+      - run: python tools/verification/power/probe.py --follow
   plan:
     if: github.event_name != 'workflow_dispatch' || github.ref_name != 'study/fast-power-0101'
     runs-on: ubuntu-latest
