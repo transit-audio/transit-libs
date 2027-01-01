@@ -1,5 +1,8 @@
 # 0002 · Single attempts and controlled collisions
 
+[0003](0003-fixture-hook.md) supersedes the layout and hook-state
+restrictions only for snapshots compiled with `test-hooks`.
+
 Extends [0001](0001-contract.md) and [0028](../../../../../docs/adr/0028-bounded-publication.md).
 Keep every shared access sequentially consistent, the existing ownership
 rules, storage layout, targets and the one-to-sixteen attempt budget.
