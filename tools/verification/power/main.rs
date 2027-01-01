@@ -2,6 +2,7 @@
 mod kernel;
 #[allow(unsafe_code)]
 mod lanes;
+mod pair;
 mod reuse;
 use kernel::*;
 use std::{hint::black_box as bb, time::Instant};
@@ -194,6 +195,7 @@ fn main() {
  )*};}
     run_all!(EXP, LOG, DB, PITCH, POW, FIX, QUARTER, SQUARE, ROOT, THREE_HALVES, CUBE);
     reuse::run(&arg);
+    pair::run(&arg);
     if arg == "sweep" {
         sweep::<FAST>();
         sweep::<WIDE>();

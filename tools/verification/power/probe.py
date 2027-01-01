@@ -15,7 +15,7 @@ arch = host.split("-")[0]
 root = dsp.ROOT / "target" / "power" / host
 
 def build(name, mode, flags):
-    folder = root / name
+    folder = root / ("pair-"+name if "--pair" in sys.argv else name)
     artifacts, search = dsp.libraries(folder, host, mode, flags)
     exe = folder / ("probe.exe" if os.name == "nt" else "probe")
     lib = artifacts["transit_math_portable"]
@@ -30,6 +30,7 @@ def main():
     if platform.system()=="Darwin" and dsp.run("sysctl","-in","sysctl.proc_translated").stdout.strip()=="1":
         sys.exit("translated execution")
     print(host,dsp.run("rustc","-V").stdout,flush=True)
+    pair = "--pair" in sys.argv
     reference = None
     for name,mode,flags in [("base","release",[]),("debug","debug",[]),
                              ("tuned","release",["-C","target-feature="+dsp.FEATURES[arch]])]:
@@ -38,18 +39,20 @@ def main():
             cpu=dsp.run(exe,"cpu").stdout.strip()
             print(cpu,flush=True)
             if "false" in cpu: sys.exit("feature missing")
-        trace=dsp.run(exe,"trace").stdout
+        trace=dsp.run(exe,"pair-trace" if pair else "trace").stdout
         if reference is not None:
             dsp.compare(reference,trace,name)
         reference=trace
         (exe.parent/"trace.txt").write_text(trace,encoding="ascii")
         digest=hashlib.sha256(trace.encode()).hexdigest()
         print(name,digest,flush=True)
-        if digest != "dcb0e84a3a74c14cbf75af82ba704e3a2d9ddc24403eafed88375e455763b212":
+        if pair and digest != "a1e6a3abb10095743801b982712c600fa2f5867aee1ce5fd79ae4fc0025e2dc6":
+            sys.exit("pair differs from Windows x64 baseline")
+        if not pair and digest != "dcb0e84a3a74c14cbf75af82ba704e3a2d9ddc24403eafed88375e455763b212":
             sys.exit("trace differs from Windows x64 baseline")
         if mode=="release":
             print(dsp.run(exe,"sweep").stdout,flush=True)
-            times=dsp.run(exe,"bench").stdout
+            times=dsp.run(exe,"pair-cost" if pair else "bench").stdout
             print(times,flush=True)
             (exe.parent/"times.txt").write_text(times,encoding="ascii")
 
