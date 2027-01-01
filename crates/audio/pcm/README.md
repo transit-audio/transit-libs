@@ -71,3 +71,25 @@ assert_eq!(packed, [1.0, 0.0, -1.0, 0.75]);
 ~~~
 
 See the [count identities](docs/adr/0003-amplitude.md).
+
+## Exact integer planes
+
+Use [signed code planes](docs/adr/0006-code-planes.md) to pack a window
+of samples without passing through float. A 20-bit value occupies three
+bytes. Negative samples keep the sign in the four high padding bits.
+For playback, normalize each plane separately.
+
+~~~rust
+use transit_audio_pcm::SignedWidth;
+
+let width = SignedWidth::new(20).unwrap();
+let left = [0, -524_288];
+let right = [0, 524_287];
+let mut bytes = [0; 6];
+width.pack_le(&[&left, &right], 1, &mut bytes).unwrap();
+assert_eq!(bytes, [0, 0, 0xf8, 0xff, 0xff, 7]);
+
+let mut samples = [0.0; 2];
+width.normalize(&left, &mut samples).unwrap();
+assert_eq!(samples, [0.0, -1.0]);
+~~~
