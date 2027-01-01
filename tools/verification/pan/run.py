@@ -28,8 +28,10 @@ def probe(feature, mode):
                 if filename.endswith(".rlib"):
                     deps[record["target"]["name"]] = filename
     binary = target / ("probe.exe" if os.name == "nt" else "probe")
-    args = ["rustc", "--edition=2024", "-O", *flags, HERE / "main.rs",
-            "-o", binary, "-L", f"dependency={target / 'release/deps'}"]
+    args = ["rustc", "--edition=2024", "-O", *flags, HERE / "main.rs", "-o", binary]
+    # Cargo may separate direct and transitive artifacts by build directory.
+    for parent in sorted({Path(path).parent for path in deps.values()}):
+        args.extend(["-L", f"dependency={parent}"])
     for name in ("transit_math_portable", "transit_audio_pan", "transit_audio_gain"):
         args.extend(["--extern", f"{name}={deps[name]}"])
     run(*args)
