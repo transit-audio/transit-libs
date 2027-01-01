@@ -365,6 +365,9 @@ impl Decoder {
         let remaining = self.extent.checked_sub(self.offset).ok_or(fault("X.Truncated", self.extent, 0))?;
         let mut input = Bits { data: bytes, origin: self.offset, remaining, limits: self.limits, pos: 0 };
         let h = input.header(self.info, self.blocking)?;
+        self.body(&mut input, h, scratch, planes)
+    }
+    fn body(&mut self, input: &mut Bits<'_>, h: Header, scratch: &mut [i64], planes: &mut [&mut [i32]]) -> Read<Frame> {
         let mut next = *self;
         next.observe(&h)?;
         let channels = self.info.channels() as usize;
@@ -380,9 +383,8 @@ impl Decoder {
         for (i, channel) in work.chunks_exact_mut(samples).enumerate() {
             let side = matches!((h.assignment, i), (8 | 10, 1) | (9, 0));
             mark = input.mark();
-            subframes[i] = Some(
-                subframe::decode(&mut input, channel, self.info.bits() + u8::from(side)).map_err(|err| Fault { channel: Some(i as u8), ..err })?,
-            );
+            subframes[i] =
+                Some(subframe::decode(input, channel, self.info.bits() + u8::from(side)).map_err(|err| Fault { channel: Some(i as u8), ..err })?);
         }
         if h.assignment >= 8 {
             let (left, right) = work.split_at_mut(samples);
@@ -445,3 +447,6 @@ impl Decoder {
         Ok(())
     }
 }
+
+#[path = "operation.rs"]
+pub(crate) mod operation;

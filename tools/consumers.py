@@ -13,11 +13,11 @@ import credits
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = "transit-math-portable"
+FLAC = "transit-audio-file-flac"
 AIFF = "transit-audio-file-aiff"
 STANDALONE = {
     "transit-realtime-publish",
     "transit-audio-delay",
-    "transit-audio-file-flac",
     "transit-audio-file-wav",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
@@ -92,12 +92,12 @@ def verify(tmp):
         graph = json.loads(cargo(app, "metadata", "--format-version", "1", output=True))
         resolved = {p["name"]: p for p in graph["packages"] if p["id"] != graph["resolve"]["root"]}
         expected = {name} if name in STANDALONE else {name, PORTABLE, "libm"}
-        if name == AIFF:
+        if name in (AIFF, FLAC):
             expected = {name, "transit-audio-pcm"}
         if set(resolved) != expected or any(
                 not p["source"] or not p["source"].startswith("registry+") for p in resolved.values()):
             raise ValueError(f"unexpected dependencies for {name}")
-        if name not in STANDALONE and name != AIFF:
+        if name not in STANDALONE and name not in (AIFF, FLAC):
             backend = resolved["libm"]
             node = next(n for n in graph["resolve"]["nodes"] if n["id"] == backend["id"])
             if backend["version"] != "0.2.16" or sorted(node["features"]) != ["arch", "default"]:
@@ -107,7 +107,7 @@ def verify(tmp):
         cargo(app, "run", "--locked", "--release")
         tests = app / "tests"
         tests.mkdir()
-        if name in STANDALONE or name in (AIFF, "transit-audio-pan", "transit-audio-resample", "transit-audio-loudness"):
+        if name in STANDALONE or name in (AIFF, FLAC, "transit-audio-pan", "transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
             if name == "transit-audio-pan":
                 shutil.copy(dest / "tests/exact.txt", tests)
@@ -128,7 +128,7 @@ def verify(tmp):
                 shutil.copy(dest / "tests/block_pins.rs", tests)
             if name in (AIFF, "transit-midi-file", "transit-audio-file-wav", "transit-audio-delay"):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
-            if name == "transit-audio-file-flac":
+            if name == FLAC:
                 shutil.copytree(dest / "tests/pins", tests / "pins")
             if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)

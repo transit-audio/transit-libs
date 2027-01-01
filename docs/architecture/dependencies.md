@@ -16,36 +16,37 @@ flowchart LR
     subgraph tier0["Tier 0"]
         n1["transit-audio-biquad"]
         n2["transit-audio-delay"]
-        n3["transit-audio-file-flac"]
-        n4["transit-audio-file-wav"]
-        n5["transit-audio-pcm"]
-        n6["transit-audio-peak"]
-        n7["transit-audio-smoothing"]
-        n8["transit-math-portable"]
-        n9["transit-midi-clock"]
-        n10["transit-midi-file"]
-        n11["transit-midi-notes"]
-        n12["transit-realtime-publish"]
-        n13["transit-time-device-clock"]
-        n14["transit-time-musical"]
-        n15["transit-time-rate-map"]
-        n16["transit-time-timecode"]
+        n3["transit-audio-file-wav"]
+        n4["transit-audio-pcm"]
+        n5["transit-audio-peak"]
+        n6["transit-audio-smoothing"]
+        n7["transit-math-portable"]
+        n8["transit-midi-clock"]
+        n9["transit-midi-file"]
+        n10["transit-midi-notes"]
+        n11["transit-realtime-publish"]
+        n12["transit-time-device-clock"]
+        n13["transit-time-musical"]
+        n14["transit-time-rate-map"]
+        n15["transit-time-timecode"]
     end
     subgraph tier1["Tier 1"]
-        n17["transit-audio-file-aiff"]
+        n16["transit-audio-file-aiff"]
+        n17["transit-audio-file-flac"]
         n18["transit-audio-gain"]
         n19["transit-audio-loudness"]
         n20["transit-audio-pan"]
         n21["transit-audio-resample"]
         n22["transit-math-fft"]
     end
-    n0 --> n8
-    n5 --> n17
-    n8 --> n18
-    n8 --> n19
-    n8 --> n20
-    n8 --> n21
-    n8 --> n22
+    n0 --> n7
+    n4 --> n16
+    n4 --> n17
+    n7 --> n18
+    n7 --> n19
+    n7 --> n20
+    n7 --> n21
+    n7 --> n22
 ~~~
 
 ## All dependencies
@@ -103,6 +104,7 @@ flowchart LR
     n8 --> n6
     n8 --> n31
     n17 --> n11
+    n17 --> n12
     n22 --> n14
     n22 --> n15
     n22 --> n16

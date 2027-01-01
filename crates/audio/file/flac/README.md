@@ -1,9 +1,10 @@
 # transit-audio-file-flac
 
 Inspect native FLAC metadata and decode one coded frame at a time into
-signed integer planes. No heap, file handles or external dependencies.
-This development reader does not yet seek, verify the audio digest or
-write files. See the [reader contract](docs/adr/0001-contract.md).
+signed integer planes. Seek to individual samples or verify a complete
+stream using caller-owned buffers and I/O. The reader uses the PCM
+package for exact sample packing. See the [reader contract](docs/adr/0001-contract.md)
+and [access guarantees](docs/adr/0002-access.md).
 
 ## Read the first 42 bytes
 
@@ -146,5 +147,107 @@ a sync can be junk. A following frame can instead indicate an invalid
 short block. Never discard data automatically. Supply an explicitly
 chosen native extent and repeat the checks. A CRC alone cannot establish
 a complete recording.
+
+## Verify and seek on a worker
+
+This self-contained mono example has 16 copies of the code −7.
+It verifies the audio checksum and saves a frame index, then requests
+three samples at position 11. For a file, first inspect and validate
+metadata and pass any complete seek table payload to `verify`.
+Use a unique revision per immutable source. Changing the source invalidates
+the inspection, points, cursor and every outstanding operation.
+
+~~~rust
+use transit_audio_file_flac::*;
+
+let mut file = [0u8; 54];
+file[..8].copy_from_slice(b"fLaC\x80\0\0\x22");
+file[8..12].copy_from_slice(&[0, 16, 0, 16]);
+file[18..26].copy_from_slice(&((48_000u64 << 44) | (15 << 36) | 16).to_be_bytes());
+file[26..42].copy_from_slice(&[36,218,12,130,24,67,1,103,155,182,130,121,146,103,58,45]);
+file[42..].copy_from_slice(&[255,248,96,0,0,15,199,0,255,249,242,7]);
+
+let limits = Limits { metadata_bytes: 64, metadata_blocks: 1, frame_bytes: 64, work: 512 };
+validate_metadata(&file[..42], limits).unwrap();
+let source = Source { info: prefix42(&file).unwrap(), audio: 42,
+    extent: file.len() as u64, revision: 1, limits };
+let budget = Budget { requests: 8, bytes: 512, work: 4096, candidates: 4 };
+let mut points = [Point::default(); 1];
+let mut scratch = [0; 16];
+let mut decoded = [0; 16];
+let mut packed = [0; 2];
+let mem = Workspace { scratch: &mut scratch, decoded: &mut decoded, packed: &mut packed };
+let mut check = verify(source, None, &mut points, 1, mem, budget).unwrap();
+let mut response = None;
+let report = loop {
+    match check.step(1, response).unwrap() {
+        Step::Read { offset, len } => response = Some(&file[offset as usize..][..len]),
+        Step::Done(report) => break report,
+    }
+};
+assert_eq!(report.digest, DigestStatus::Verified);
+
+let mut suffix = [0; 16];
+let mut cursor = Cursor::new(source, &mut suffix).unwrap();
+let mut output = [0; 3];
+{
+    let mem = Workspace { scratch: &mut scratch, decoded: &mut decoded, packed: &mut [] };
+    let mut planes = [&mut output[..]];
+    let mut staging = [0; 3];
+    let mut op = cursor.read(Some(11), Some(report.index), &mut planes,
+                             &mut staging, mem, budget).unwrap();
+    let mut response = None;
+    while let Step::Read { offset, len } = op.step(1, response).unwrap() {
+        response = Some(&file[offset as usize..][..len]);
+    }
+}
+assert_eq!(output, [-7; 3]);
+assert_eq!(cursor.position(), 14);
+~~~
+
+Pass `None` as the next target to consume the retained suffix. A short
+response or `None` after a read request signals failed I/O. Abandon by
+dropping the operation. Refusal leaves output and cursor intact. Use
+`count` when only the observed duration is required. It reconstructs
+frames in scratch and skips the digest. A missing digest is reported
+as absent. A successful digest check cannot authenticate the source.
+
+Use `load_table` for direct access without a verification pass. Its
+offsets are relative to the first frame on disk and absolute in memory.
+Loading checks the structure even for discarded points. Verification
+checks every supplied real target. A broken table can be explicitly
+omitted on retry. A locally checked seek cannot vouch for the rest of
+the stream. Use `classify` with the application's maximum gap to decide
+whether a prepared index would be useful.
+
+## Size the buffers
+
+For C channels, maximum block B and request of R samples per channel,
+reserve 4CB bytes for each idle cursor's suffix plus the cursor itself.
+Each active read adds 12CB bytes for scratch and decoded samples, 4CR for
+staging, 4CR for output and one encoded request buffer. Sequentially
+serviced cursors can share the temporary buffers. Stereo B = 4,096
+and R = 2,048 uses 32 KiB per suffix and 128 KiB per active read before
+encoded bytes and fixed state. Verification needs 12CB bytes and, with
+a digest, at least C × ceil(bits / 8) packing bytes. Budget point storage
+separately using `size_of::<Point>()`. These counts exclude stack and
+the caller's metadata, I/O and indexing buffers.
+
+Suggested starting ceilings for one random read follow. These are
+application choices. A valid file may exceed them. Increase the total
+operation budgets for sequential counting or verification.
+
+| Limit | Desktop | Small device |
+| --- | ---: | ---: |
+| Channels × maximum block | 8 × 65,535 | 2 × 4,096 |
+| Metadata bytes / blocks | 64 MiB / 4,096 | 64 KiB / 64 |
+| Frame bytes / bit work | 16 MiB / 134,217,728 | 32 KiB / 262,144 |
+| Requests / total bytes | 512 / 128 MiB | 128 / 1 MiB |
+| Operation work / candidates | 2,147,483,648 / 256 | 16,777,216 / 64 |
+
+Check channel and block ceilings after inspection and before allocating
+buffers. Read charges include failed requests. Frame bit advances, search
+and table work do not measure elapsed time. Use `cost()` for actual
+charges and measure I/O latency on your own storage.
 
 Licensed under MIT OR Apache-2.0. See the package NOTICE file.

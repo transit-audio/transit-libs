@@ -3,12 +3,14 @@
 //! Inspect metadata headers with [Inspection], validate payloads separately
 //! with [validate_metadata], then supply one or more frames at a time to
 //! [Decoder::decode]. Samples retain their encoded channel order.
-//! Neither seek targets nor the optional audio digest are verified.
+//! Use [verify] for full seek table and optional digest checks. [Cursor]
+//! supports bounded random access without whole-stream verification.
 #![doc = include_str!("../README.md")]
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod audio_digest;
 mod frame;
 mod metadata;
 mod subframe;
@@ -40,7 +42,7 @@ pub struct Fault {
     pub bit: u8,
     /// Zero-based encoded subframe index for faults within a subframe.
     pub channel: Option<u8>,
-    /// STREAMINFO value on a property mismatch or total tag bytes on tag refusal.
+    /// STREAMINFO mismatch value, total tag bytes or zero-based table entry index.
     pub declared: Option<u64>,
     /// Frame value on a property mismatch or the exclusive absolute byte
     /// offset returned by [Fault::short_frame_end] for a refused short block.
@@ -68,3 +70,4 @@ fn fault(rule: &'static str, byte: u64, bit: u8) -> Fault {
     Fault { rule, byte, bit, channel: None, declared: None, observed: None }
 }
 type Read<T> = Result<T, Fault>;
+pub use frame::operation::*;

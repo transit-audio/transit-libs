@@ -1,5 +1,7 @@
 # 0001 · Native FLAC reader core
 
+[Access and verification](0002-access.md) extends this core.
+
 ## Scope
 
 Native files have a marker and first STREAMINFO block. Reject foreign

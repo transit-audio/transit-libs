@@ -135,7 +135,7 @@
       "workspace": true,
       "features": [],
       "production": true,
-      "tier": 0
+      "tier": 1
     },
     {
       "id": "transit-audio-file-wav@0.1.0",
@@ -406,6 +406,12 @@
     {
       "source": "transit-audio-pcm@0.1.0",
       "target": "transit-audio-file-aiff@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-audio-pcm@0.1.0",
+      "target": "transit-audio-file-flac@0.1.0",
       "kind": "normal",
       "platform": null
     },

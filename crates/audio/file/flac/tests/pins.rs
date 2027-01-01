@@ -919,3 +919,5 @@ fn per_subframe_facts_follow_the_encoded_channels() {
 
 #[path = "pins/edges.rs"]
 mod edges;
+#[path = "pins/seek.rs"]
+mod seek;
