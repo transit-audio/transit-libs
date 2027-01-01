@@ -1,5 +1,9 @@
 # Power study 1
 
+See the [consumer comparisons and exhaustive scans](dynamics.md) for the current
+decision. Variable power is **not monotone** at fallback boundaries. Do not use
+it for ramps. The distributions below describe the original samples.
+
 Research only. No public API or release change. [Native run](https://github.com/transit-audio/transit-libs/actions/runs/53149621341) at 41fec82.
 Use Python 3.12 and Rust 1.90.0 or 1.101.0 from the workspace root.
 
@@ -58,7 +62,7 @@ libm via transit-math-portable. std is a cost comparator only. The independent r
 uses Python Decimal at 68 significant digits on exact binary32 inputs with explicit
 nearest-even midpoint selection. This is sampled evidence, not a correct-rounding proof.
 
-| Kernel | Fast region | F max relative | Wide max relative | F max in application units |
+| Kernel | Fast region | F sampled relative peak | Wide sampled relative peak | F sampled unit peak |
 | --- | --- | ---: | ---: | ---: |
 | exp2 | −126 to 127 | 6.31e-7 | 5.88e-8 | |
 | log2 | positive normal | 1.13e-7 | 5.90e-8 | 3.82e-6 octaves absolute |
@@ -83,7 +87,7 @@ The log uses odd terms through nine or nineteen on [0.75,1.5). No decreases in
 integer/half-integer seams or log folds. Worst adjacent relative steps at tested seams
 were 5.32e-6 or less for exp2 and 1.063e-5 for gain and pitch. Absolute log fold step
 at most 4.77e-7. These include input spacing. No universal continuity or audibility claim.
-Test joins with portable fallbacks separately before any adoption.
+Variable-power join failures are pinned in `follow.rs`.
 
 Outside the rectangle, exp2, log2 and variable powers delegate to portable, including
 signed zero, subnormal, negative and exceptional inputs. Gain and pitch use portable
