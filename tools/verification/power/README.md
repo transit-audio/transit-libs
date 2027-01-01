@@ -6,6 +6,7 @@ Use Python 3.12 and Rust 1.90.0 or 1.101.0 from the workspace root.
 ```sh
 python tools/verification/power/probe.py
 python tools/verification/power/accuracy.py target/power/HOST/base/trace.txt
+python tools/verification/power/ramp_check.py target/power/HOST/base/trace.txt
 ```
 
 Replace HOST with the native Rust host triple. The study dispatch in native-dsp.yml stays on this branch.
@@ -106,6 +107,23 @@ ideal single-round bound is below 6.1e-5. Observed maxima for binary32 were 5.42
 2.61e-6 and 1.73e-5 respectively. Even double accumulation reached 1.71e-5 because
 ratio rounding persists. A fresh direct endpoint can introduce a final step. Avoid a
 recurrence when exact per-position bits or monotone fine ramps are required.
+
+### Rejected for monotone ramps
+
+The direction check found a reversal in **both** accumulator widths. On the rising
+64-point ramp from −1 to binary32(−0.99999) in log2 units, outputs 62 and 63 have
+words 3f00003e and 3f00003a. The last step goes down four ULP. All 72 recorded
+endpoints agree with the independently rounded reference. Re-anchoring fixes drift
+at the endpoint but cannot prevent overshoot before it. For monotone automation
+evaluate absolute positions directly and verify direction on the consumer path.
+
+Conditional planning limits from ramp_check.py assume normal arithmetic and a
+relative error at most 2^-24 + 1e-11 in each prepared anchor and ratio. This
+allowance is an assumption, not a proved polynomial bound. The largest inclusive
+block lengths certified by that inequality for relative budgets 1e-6, 1e-5 and
+1e-4 are respectively 9, 85 and 840 for binary32 accumulation and 16, 167 and
+1677 for binary64. Only lengths 16, 64 and 512 were measured. None of these
+error budgets guarantees direction.
 
 ## Reproduction limits
 
