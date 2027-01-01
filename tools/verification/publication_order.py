@@ -55,7 +55,8 @@ def build(folder, arm, dump, host):
         count = len(re.findall(r"\bxchgq?\b", body))
         if count != expected:
             raise ValueError((arm, count, expected))
-    elif host.startswith("aarch64") and len(re.findall(r"\bstlr\b", body)) != 15:
+    # Apple also emits the unscaled-immediate store-release form.
+    elif host.startswith("aarch64") and len(re.findall(r"\b(?:stlr|stlur)\s+x\d+,", body)) != 15:
         raise ValueError("inspect AArch64 stores")
     return exe
 
