@@ -80,6 +80,11 @@ jobs:
           python tools/verification/publication_compare.py
           cargo run --locked --release -p transit-realtime-publish --features test-hooks --example collisions
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: |
+          rustfmt --edition 2024 --check tools/verification/publication_order.rs
+          python tools/verification/publication_memory.py
+          python tools/verification/publication_order.py
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: cargo run --locked --release -p transit-realtime-publish --example cost
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: |

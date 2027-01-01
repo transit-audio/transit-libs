@@ -73,6 +73,23 @@ data. Dropping either payload edge, the presence edge, validation,
 handoff or exhaustion each violates a check. This bounded enumeration
 does not replace the production SC schedule and mutant checks.
 
+Run `python tools/verification/publication_order.py` with rustup
+llvm-tools-preview. Generate three temporary libraries from the same
+source by varying just the snapshot publication stores. Inspect the
+12-word writer's machine code. The harness rotates order across three
+trials. Idle times are means per batch of 512. Concurrent tails include
+the clock reads and can quantize to zero. Sample the first 100,000
+measurements at strides 64 reads and 128 saturated writes, and every
+paced write. Count refusals over all attempts grouped into calls with
+budgets 1, 2 and 16. Validate every successful payload and sequence.
+
+The paced writer targets 120 updates per second (300 BPM at 24 clocks
+per quarter) for 2.5 seconds and skips missed deadlines. A separate
+0.75-second saturation run never sleeps. Both have a continuously
+polling reader. Report actual publication counts. Neither models a
+particular callback scheduler. Use dedicated hardware before claiming
+deployment budgets.
+
 Review the bounded reads-from model and negative controls independently.
 Check emitted operations and native timings on both architectures with
 identical workloads, including 12-word idle, paced and saturating cases.
