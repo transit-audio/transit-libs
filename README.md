@@ -20,6 +20,7 @@ in progress. **Development** means available for evaluation. We reserve
 | [Math](crates/math/README.md) | [transit-math-portable](crates/math/portable/README.md) | Reproducible scalar functions and constants | In use indirectly |
 | [Math](crates/math/README.md) | [transit-math-fft](crates/math/fft/README.md) | Real and complex transforms with caller-owned storage | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-gain](crates/audio/gain/README.md) | Amplitude ratios, decibels and stereo pan laws | Development |
+| [Audio](crates/audio/README.md) | [transit-audio-pan](crates/audio/pan/README.md) | Stereo laws and speaker coefficients | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file/aiff/README.md) | AIFF inspection, exact samples and fresh export | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-delay](crates/audio/delay/README.md) | Single-channel integer and fractional delay taps | Under qualification |
@@ -110,8 +111,9 @@ flowchart LR
         n16["transit-audio-file-aiff"]
         n17["transit-audio-gain"]
         n18["transit-audio-loudness"]
-        n19["transit-audio-resample"]
-        n20["transit-math-fft"]
+        n19["transit-audio-pan"]
+        n20["transit-audio-resample"]
+        n21["transit-math-fft"]
     end
     n0 --> n7
     n4 --> n16
@@ -119,6 +121,7 @@ flowchart LR
     n7 --> n18
     n7 --> n19
     n7 --> n20
+    n7 --> n21
 ~~~
 <!-- dependencies:end -->
 

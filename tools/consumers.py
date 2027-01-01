@@ -106,7 +106,7 @@ def verify(tmp):
         cargo(app, "run", "--locked", "--release")
         tests = app / "tests"
         tests.mkdir()
-        if name in STANDALONE or name in (AIFF, "transit-audio-resample", "transit-audio-loudness"):
+        if name in STANDALONE or name in (AIFF, "transit-audio-pan", "transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
             if name == "transit-realtime-publish":
                 with (app / "Cargo.toml").open("a", encoding="utf8") as manifest:

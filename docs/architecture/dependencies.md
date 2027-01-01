@@ -34,8 +34,9 @@ flowchart LR
         n16["transit-audio-file-aiff"]
         n17["transit-audio-gain"]
         n18["transit-audio-loudness"]
-        n19["transit-audio-resample"]
-        n20["transit-math-fft"]
+        n19["transit-audio-pan"]
+        n20["transit-audio-resample"]
+        n21["transit-math-fft"]
     end
     n0 --> n7
     n4 --> n16
@@ -43,6 +44,7 @@ flowchart LR
     n7 --> n18
     n7 --> n19
     n7 --> n20
+    n7 --> n21
 ~~~
 
 ## All dependencies
@@ -67,42 +69,44 @@ flowchart LR
     n12["transit-audio-file-wav 0.1.0"]
     n13["transit-audio-gain 0.1.0"]
     n14["transit-audio-loudness 0.1.0"]
-    n15["transit-audio-pcm 0.1.0"]
-    n16["transit-audio-peak 0.1.0"]
-    n17["transit-audio-resample 0.1.0"]
-    n18["transit-audio-smoothing 0.1.0"]
-    n19["transit-math-fft 0.1.0"]
-    n20["transit-math-portable 0.1.0"]
-    n21["transit-midi-clock 0.1.0"]
-    n22["transit-midi-file 0.1.0"]
-    n23["transit-midi-notes 0.1.0"]
-    n24["transit-realtime-publish 0.1.0"]
-    n25["transit-time-device-clock 0.1.0"]
-    n26["transit-time-musical 0.1.0"]
-    n27["transit-time-rate-map 0.1.0"]
-    n28["transit-time-timecode 0.1.0"]
-    n29(["transpose 0.2.3"])
+    n15["transit-audio-pan 0.1.0"]
+    n16["transit-audio-pcm 0.1.0"]
+    n17["transit-audio-peak 0.1.0"]
+    n18["transit-audio-resample 0.1.0"]
+    n19["transit-audio-smoothing 0.1.0"]
+    n20["transit-math-fft 0.1.0"]
+    n21["transit-math-portable 0.1.0"]
+    n22["transit-midi-clock 0.1.0"]
+    n23["transit-midi-file 0.1.0"]
+    n24["transit-midi-notes 0.1.0"]
+    n25["transit-realtime-publish 0.1.0"]
+    n26["transit-time-device-clock 0.1.0"]
+    n27["transit-time-musical 0.1.0"]
+    n28["transit-time-rate-map 0.1.0"]
+    n29["transit-time-timecode 0.1.0"]
+    n30(["transpose 0.2.3"])
     n0 -->|build| n4
-    n1 --> n20
+    n1 --> n21
     n2 --> n6
     n3 --> n5
     n3 --> n6
-    n3 --> n29
+    n3 --> n30
     n4 --> n2
     n4 --> n3
     n4 --> n6
     n5 --> n6
-    n6 -.->|dev| n19
-    n7 -.->|dev| n17
-    n7 -.->|dev| n19
+    n6 -.->|dev| n20
+    n7 -.->|dev| n18
+    n7 -.->|dev| n20
     n8 --> n6
-    n8 --> n29
-    n15 --> n11
-    n20 --> n13
-    n20 --> n14
-    n20 --> n17
-    n20 --> n19
-    n29 --> n6
+    n8 --> n30
+    n16 --> n11
+    n21 --> n13
+    n21 --> n14
+    n21 --> n15
+    n21 --> n18
+    n21 --> n20
+    n30 --> n6
 ~~~
 
 ## Reuse the graph

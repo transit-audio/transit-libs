@@ -1,0 +1,144 @@
+use crate::{H, Layout, Speaker};
+use Speaker::*;
+
+const WIDTH: usize = 16;
+const ABSENT: usize = WIDTH;
+
+/// Conversion requires unresolved generic versus separate surround gains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingSurround;
+
+/// Destination rows by source columns. No normalization or headroom adjustment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Matrix {
+    rows: [[f32; WIDTH]; WIDTH],
+    sources: usize,
+    destinations: usize,
+}
+
+struct Index([usize; Speaker::COUNT]);
+impl Index {
+    const fn new(layout: Layout) -> Self {
+        let mut slots = [ABSENT; Speaker::COUNT];
+        let speakers = layout.speakers();
+        let mut i = 0;
+        while i < speakers.len() {
+            slots[speakers[i] as usize] = i;
+            i += 1;
+        }
+        Self(slots)
+    }
+    const fn has(&self, s: Speaker) -> bool {
+        self.0[s as usize] != ABSENT
+    }
+}
+
+impl Matrix {
+    /// Resolve the entire table or refuse it. Can be evaluated at compile time.
+    pub const fn new(source: Layout, destination: Layout) -> Result<Self, PendingSurround> {
+        let dst = Index::new(destination);
+        let speakers = source.speakers();
+        let mut table = Self { rows: [[0.0; WIDTH]; WIDTH], sources: speakers.len(), destinations: destination.speakers().len() };
+        let mut i = 0;
+        while i < speakers.len() {
+            let role = speakers[i];
+            if dst.has(role) {
+                table.rows[dst.0[role as usize]][i] = 1.0;
+            } else if !role.is_lfe() {
+                let routes = match routes(role, &dst) {
+                    Ok(value) => value,
+                    Err(e) => return Err(e),
+                };
+                let mut j = 0;
+                while j < routes.len() {
+                    if let Some((to, gain)) = routes[j] {
+                        table.rows[dst.0[to as usize]][i] = gain;
+                    }
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        Ok(table)
+    }
+
+    pub const fn source_count(&self) -> usize {
+        self.sources
+    }
+    pub const fn destination_count(&self) -> usize {
+        self.destinations
+    }
+    /// Active sources only. Out-of-range destinations return None.
+    pub fn row(&self, destination: usize) -> Option<&[f32]> {
+        self.rows[..self.destinations].get(destination).map(|r| &r[..self.sources])
+    }
+    /// Checked, zero-based destination and source indices.
+    pub fn coefficient(&self, destination: usize, source: usize) -> Option<f32> {
+        self.row(destination)?.get(source).copied()
+    }
+    /// Copy the table including positive-zero padding.
+    pub fn copy_to(&self, output: &mut [[f32; WIDTH]; WIDTH]) {
+        *output = self.rows;
+    }
+}
+
+type Routes = [Option<(Speaker, f32)>; 2];
+const fn one(to: Speaker, gain: f32) -> Routes {
+    [Some((to, gain)), None]
+}
+const fn pair(a: Speaker, b: Speaker, gain: f32) -> Routes {
+    [Some((a, gain)), Some((b, gain))]
+}
+
+const fn stereo(role: Speaker) -> (f32, f32) {
+    match role {
+        L | Lc | Lw => (1.0, 0.0),
+        R | Rc | Rw => (0.0, 1.0),
+        C => (H, H),
+        Cs => (0.5, 0.5),
+        Lfe => (0.0, 0.0),
+        Ls | Lrs | Lss | Ltf | Ltr | Ltm => (H, 0.0),
+        Rs | Rrs | Rss | Rtf | Rtr | Rtm => (0.0, H),
+    }
+}
+impl Speaker {
+    /// Direct left and right coefficients for stereo monitoring.
+    pub const fn stereo_fold(self) -> (f32, f32) {
+        stereo(self)
+    }
+}
+
+// Only unmatched, non-LFE speakers reach this function.
+const fn routes(s: Speaker, d: &Index) -> Result<Routes, PendingSurround> {
+    if !d.has(L) {
+        return Ok(one(
+            C,
+            match s {
+                L | R | Lc | Rc | Lw | Rw | Cs => H,
+                _ => 0.5,
+            },
+        ));
+    }
+    let (front, surround, side, rear, top_front, top_middle, top_rear) = match s {
+        Ls | Lc | Lw | Lss | Lrs | Ltf | Ltm | Ltr => (L, Ls, Lss, Lrs, Ltf, Ltm, Ltr),
+        _ => (R, Rs, Rss, Rrs, Rtf, Rtm, Rtr),
+    };
+    Ok(match s {
+        C => pair(L, R, H),
+        Lc | Rc | Lw | Rw => one(front, 1.0),
+        Cs if d.has(Lrs) => pair(Lrs, Rrs, H),
+        Cs if d.has(Ls) => pair(Ls, Rs, H),
+        Cs => pair(L, R, 0.5),
+        // Held decision 7. Never return a partially populated matrix.
+        Ls | Rs | Lss | Rss | Lrs | Rrs if d.has(Ls) || d.has(Lss) => return Err(PendingSurround),
+        Ls | Rs | Lss | Rss | Lrs | Rrs if d.has(Cs) => one(Cs, H),
+        Ls | Rs | Lss | Rss | Lrs | Rrs => one(front, H),
+        Ltm | Rtm if d.has(top_front) => pair(top_front, top_rear, H),
+        Ltf | Rtf | Ltr | Rtr if d.has(top_middle) => one(top_middle, H),
+        Ltm | Rtm if d.has(side) => one(side, H),
+        Ltr | Rtr if d.has(rear) => one(rear, H),
+        Ltm | Rtm | Ltr | Rtr if d.has(surround) => one(surround, H),
+        Ltf | Rtf | Ltm | Rtm | Ltr | Rtr => one(front, H),
+        L | R | Lfe => unreachable!(),
+    })
+}

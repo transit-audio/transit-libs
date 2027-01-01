@@ -156,6 +156,15 @@
       "tier": 1
     },
     {
+      "id": "transit-audio-pan@0.1.0",
+      "name": "transit-audio-pan",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 1
+    },
+    {
       "id": "transit-audio-pcm@0.1.0",
       "name": "transit-audio-pcm",
       "version": "0.1.0",
@@ -400,6 +409,12 @@
     {
       "source": "transit-math-portable@0.1.0",
       "target": "transit-audio-loudness@0.1.0",
+      "kind": "normal",
+      "platform": null
+    },
+    {
+      "source": "transit-math-portable@0.1.0",
+      "target": "transit-audio-pan@0.1.0",
       "kind": "normal",
       "platform": null
     },

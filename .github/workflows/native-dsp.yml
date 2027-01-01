@@ -63,6 +63,12 @@ jobs:
       - run: rustfmt --edition 2024 --check tools/verification/main.rs tools/verification/measure.rs
       - run: python tools/verification/review.py
       - run: python tools/verification/run.py --expect ${{ matrix.arch }}
+      - run: cargo test --locked -p transit-audio-pan
+      - run: cargo test --locked --release -p transit-audio-pan
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: |
+          python tools/verification/pan/generate.py --check
+          python tools/verification/pan/run.py full
       - run: cargo test --locked -p transit-time-musical
       - run: cargo test --locked --release -p transit-time-musical
       - run: cargo test --locked -p transit-time-device-clock
