@@ -219,6 +219,15 @@
       "tier": 0
     },
     {
+      "id": "transit-midi-file@0.1.0",
+      "name": "transit-midi-file",
+      "version": "0.1.0",
+      "workspace": true,
+      "features": [],
+      "production": true,
+      "tier": 0
+    },
+    {
       "id": "transit-midi-notes@0.1.0",
       "name": "transit-midi-notes",
       "version": "0.1.0",

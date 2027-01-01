@@ -150,6 +150,10 @@ name = "transit-midi-clock"
 version = "0.1.0"
 
 [[package]]
+name = "transit-midi-file"
+version = "0.1.0"
+
+[[package]]
 name = "transit-midi-notes"
 version = "0.1.0"
 

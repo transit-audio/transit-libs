@@ -1,0 +1,12 @@
+[package]
+name = "transit-midi-file"
+version = "0.1.0"
+description = "Borrowed Standard MIDI file reader and deterministic format 0 and 1 writer"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

@@ -20,7 +20,7 @@ STANDALONE = {
     "transit-audio-file-wav",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",
-    "transit-audio-smoothing", "transit-time-rate-map", "transit-midi-clock", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
+    "transit-audio-smoothing", "transit-time-rate-map", "transit-midi-clock", "transit-midi-file", "transit-midi-notes", "transit-time-timecode", "transit-time-musical",
 }
 
 
@@ -123,7 +123,7 @@ def verify(tmp):
                 shutil.copy(dest / "tests/sample_benchmark.rs", tests)
                 shutil.copy(dest / "tests/moving_benchmark.rs", tests)
                 shutil.copy(dest / "tests/block_pins.rs", tests)
-            if name in (AIFF, "transit-audio-file-wav", "transit-audio-delay"):
+            if name in (AIFF, "transit-midi-file", "transit-audio-file-wav", "transit-audio-delay"):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
             if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)
