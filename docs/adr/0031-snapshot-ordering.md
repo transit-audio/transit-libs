@@ -139,3 +139,74 @@ contract. Reopen on a new observer, target, ownership model or changed
 compiler lowering. Any adoption requires updated package instructions,
 explicit cross-links in the superseded records and fresh qualification
 of the changed library and consumer pin.
+
+## Native evidence for the proposal
+
+[Run 53081594691](https://github.com/transit-audio/transit-libs/actions/runs/53081594691)
+at 8b50123 passed all eight comparisons. Only x86-64 shows a code
+generation benefit. The 12-word writer uses 15/2/0 exchanges. Within
+each ARM64 build the complete writer instructions match across arms,
+including 15 store-release instructions. Timing differences there
+illustrate host and scheduling variability.
+
+Cells give current SeqCst / SeqCst markers with Release data / all-Release
+snapshot stores. Stable was Rust 1.101.0. Each number is the median
+across three rotated trials of the indicated per-trial statistic,
+except for maximum skips. Times in ns include timer effects. Zero
+does not establish zero cost or an impossibility of refusals.
+Compare within a row. These are shared hosts without load isolation.
+
+### Idle
+
+|Host and Rust|Median write|Median read|
+|---|---:|---:|
+|Apple ARM 1.90|12.21/11.15/11.72|15.14/14.08/15.30|
+|Apple ARM stable|11.88/11.39/12.78|14/17.09/14.32|
+|Linux ARM 1.90|7.47/7.02/7.48|3.59/3.59/3.59|
+|Linux ARM stable|6.94/6.86/6.81|2.61/2.61/2.61|
+|Linux x64 1.90|69.14/15.38/2.62|4.41/4.41/4.40|
+|Linux x64 stable|39.16/5.09/3.82|3.56/3.56/3.56|
+|Win x64 1.90|38.67/5.08/4.10|6.05/5.86/6.05|
+|Win x64 stable|70.12/11.33/2.34|1.95/1.95/1.95|
+
+### Paced at 300 BPM
+
+Exclude rotation 2 on Apple 1.90 for all three paced arms. The
+all-Release arm published 288 times and skipped 12 deadlines.
+The other 71 trials had no skips. Counts of 299 or 300 depend on
+the final pulse at the cutoff. Refusals are per million calls at
+the indicated attempt budget. Each budget samples different calls.
+
+|Host and Rust|Writes|Max skips|Median write|Read 1 p99|Refused 1|Refused 16|
+|---|---:|---:|---:|---:|---:|---:|
+|Apple ARM 1.90|299.50/299.50/300|0/0/0|312/292/292|84/84/84|5.92/5.23/5|3.69/4.50/3.62|
+|Apple ARM stable|300/300/300|0/0/0|375/417/334|84/84/84|5.14/5.83/5.14|4.07/3.58/3.71|
+|Linux ARM 1.90|300/300/300|0/0/0|96/104/96|48/48/48|5.54/0.64/0.28|5.06/0/0.02|
+|Linux ARM stable|300/300/300|0/0/0|104/104/104|40/40/40|0.73/0.61/0.47|0.05/0/0|
+|Linux x64 1.90|300/300/300|0/0/0|608/341/106|37/31/34|32.65/5.23/7.71|32.72/4.84/7.62|
+|Linux x64 stable|300/300/300|0/0/0|361/120/30|51/51/51|23.64/1.32/0.53|25.70/0.03/0.06|
+|Win x64 1.90|300/300/300|0/0/0|400/100/0|100/100/100|23.23/3.31/3.14|25.26/0.14/0.30|
+|Win x64 stable|300/300/300|0/0/0|200/100/100|100/100/100|11.27/0.26/1.08|11.04/0.02/0.05|
+
+### Saturated
+
+Counts in millions of publications per trial. Refusals in percent.
+
+|Host and Rust|Writes M|Median write|Read 16 p99|Refused 1|Refused 16|
+|---|---:|---:|---:|---:|---:|
+|Apple ARM 1.90|10.97/10.60/12.67|125/125/125|334/333/333|95.07/95.91/96.15|95.02/95.13/95.07|
+|Apple ARM stable|10.90/10.01/11.65|125/125/125|334/334/333|95.04/95.47/94.92|94.86/94.40/94|
+|Linux ARM 1.90|18.62/17.40/20.87|176/144/136|208/216/200|98.95/99.49/98.98|99.46/98.88/99.48|
+|Linux ARM stable|17.19/16.47/13.64|136/128/120|200/128/176|98.84/98.51/99.03|99.58/98.94/99.35|
+|Linux x64 1.90|1.39/4.87/15.23|575/346/102|340/363/567|98.91/96.37/99.35|98.65/96.10/99.36|
+|Linux x64 stable|3.98/7.20/15.66|350/70/51|161/330/361|99.51/76.40/96.93|99.33/50.34/94.99|
+|Win x64 1.90|4.27/9.52/21.79|300/100/100|200/400/400|98.16/66.39/78.33|98.10/36.71/75.40|
+|Win x64 stable|4.10/9.81/54|200/100/0|200/400/500|95.43/45.35/78.73|97.02/33.52/73.68|
+
+On x86-64 the marker candidate reduces idle writer cost and paced
+single-attempt refusals on both compilers. Under saturation it increases
+the 16-attempt reader p99 in all four rows. Finishing more often can
+cost more than rejecting quickly. At 120 publications per second the
+idle savings amount to only a few microseconds per second. Keep the
+current ordering pending the verification gates and a consumer case
+that justifies changing it.
