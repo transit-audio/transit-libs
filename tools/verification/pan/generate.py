@@ -2,9 +2,11 @@
 from decimal import Decimal as D, getcontext
 from pathlib import Path
 import struct
+import hashlib
 import sys
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
 getcontext().prec = 90
 
 
@@ -57,6 +59,17 @@ def generate():
             for k in range(-99, 100)]
     assert fingerprint(rows, 1) == 0x1648bbb3a5ab5229
     assert fingerprint(rows, 4) == 0xff01792cd00a38e5
+    grid = "".join(
+        f"{label} {k} {k/100:.2f} {row[0]:08x} {row[i]:08x} {row[i+1]:08x}\n"
+        for i, label in [(9, "-3.0"), (11, "-4.5"), (13, "-6.0")]
+        for k, row in enumerate(rows, -99))
+    assert hashlib.sha256(grid.encode("ascii")).hexdigest() == (
+        "dffb4db6e2cb34ae9b5b7bf7fb4b9ed0a845f2c6525a4d58c5510bf1f3edccc5")
+    fixture = ROOT / "crates/audio/pan/tests/exact.txt"
+    if "--check" in sys.argv:
+        assert fixture.read_text(encoding="ascii") == grid
+    else:
+        fixture.write_bytes(grid.encode("ascii"))
     state = 113
     for i in range(512):
         state = (1664525*state + 1013904223) % 2**32

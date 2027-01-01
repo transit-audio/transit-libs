@@ -1,11 +1,10 @@
 # 0001 · Coefficient contract
 
 Stereo control, export and monitoring need coefficients without any mixer
-state. Follow the [domain decision](https://github.com/transit-audio/transit-libs/blob/main/crates/audio/docs/adr/0002-pan.md).
-This partial contract does not select a calibrated exponent or a rule between
-generic and separated surround pairs. Reject such matrices before returning
-any coefficients. Reopen when these decisions have independent evidence.
-No change to existing gain users. Compare a whole path before migrating.
+state. Follow the [domain decision](../../../docs/adr/0002-pan.md).
+[Exact calibration and surround conversion](0002-calibration.md) supersedes
+the initial exclusions. No change to existing gain users. Compare a whole
+path before migrating.
 
 ## Stereo
 
@@ -44,7 +43,8 @@ Use the first matching rule for each column. Never chain reductions.
 3. Missing center splits between fronts at h each. Inner and wide go at unity
    to the same front. Center surround splits to rears or generic surrounds at
    h each, otherwise to fronts at half each.
-4. Generic versus separate surround conversion is unavailable. Other unmatched
+4. Generic surrounds feed side only at unity. Side and rear each feed generic
+   at unity. Other unmatched
    surrounds feed a sole center surround at h or their own front at h.
 5. Unmatched heights stay on their side. Middle splits to top front and rear
    at h each. Front and rear each feed top middle at h. With no height layer,
@@ -54,4 +54,4 @@ Use the first matching rule for each column. Never chain reductions.
 Build using one destination index and one pass over source speakers.
 Bound storage at 16 by 16 binary32 coefficients plus dimensions. No heap.
 Test every pair by basis column, order, mirror, identity, LFE, stereo fold
-and signed zeros. A missing decision must never produce a partial matrix.
+and signed zeros.

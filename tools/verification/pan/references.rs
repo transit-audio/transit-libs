@@ -21,7 +21,14 @@ fn references() {
                 constant_power(p)
             } else {
                 let (_, e, center) = CONFIG[law - 1];
-                calibrated(p, e, center)
+                let probe = calibrated(p, e, center);
+                if law >= 4 {
+                    let public = exact_center(p, [Db3, Db4_5, Db6][law - 4]);
+                    assert_eq!(words(public), words(probe));
+                    public
+                } else {
+                    probe
+                }
             };
             for (word, &reference) in words(pair).into_iter().zip(expected) {
                 let error = word.abs_diff(reference);

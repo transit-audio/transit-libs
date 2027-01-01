@@ -4,9 +4,14 @@ use Speaker::*;
 const WIDTH: usize = 16;
 const ABSENT: usize = WIDTH;
 
-/// Conversion requires unresolved generic versus separate surround gains.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PendingSurround;
+/// Linear amplitude gains for one destination, before any consumer scaling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Headroom {
+    /// Peak bound for unit-bounded inputs. Attained by identical unit inputs.
+    pub coherent: f64,
+    /// RMS gain for equal-power uncorrelated inputs. Does not bound peaks.
+    pub incoherent_rms: f64,
+}
 
 /// Destination rows by source columns. No normalization or headroom adjustment.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +39,8 @@ impl Index {
 }
 
 impl Matrix {
-    /// Resolve the entire table or refuse it. Can be evaluated at compile time.
-    pub const fn new(source: Layout, destination: Layout) -> Result<Self, PendingSurround> {
+    /// Resolve the entire table. Can be evaluated at compile time.
+    pub const fn new(source: Layout, destination: Layout) -> Self {
         let dst = Index::new(destination);
         let speakers = source.speakers();
         let mut table = Self { rows: [[0.0; WIDTH]; WIDTH], sources: speakers.len(), destinations: destination.speakers().len() };
@@ -45,10 +50,7 @@ impl Matrix {
             if dst.has(role) {
                 table.rows[dst.0[role as usize]][i] = 1.0;
             } else if !role.is_lfe() {
-                let routes = match routes(role, &dst) {
-                    Ok(value) => value,
-                    Err(e) => return Err(e),
-                };
+                let routes = routes(role, &dst);
                 let mut j = 0;
                 while j < routes.len() {
                     if let Some((to, gain)) = routes[j] {
@@ -59,7 +61,19 @@ impl Matrix {
             }
             i += 1;
         }
-        Ok(table)
+        table
+    }
+
+    /// Query one row without modifying its coefficients.
+    pub fn headroom(&self, destination: usize) -> Option<Headroom> {
+        let mut coherent = 0.0;
+        let mut power = 0.0;
+        for &value in self.row(destination)? {
+            let g = f64::from(value);
+            coherent += g;
+            power += g * g;
+        }
+        Some(Headroom { coherent, incoherent_rms: crate::math::sqrt(power) })
     }
 
     pub const fn source_count(&self) -> usize {
@@ -109,28 +123,28 @@ impl Speaker {
 }
 
 // Only unmatched, non-LFE speakers reach this function.
-const fn routes(s: Speaker, d: &Index) -> Result<Routes, PendingSurround> {
+const fn routes(s: Speaker, d: &Index) -> Routes {
     if !d.has(L) {
-        return Ok(one(
+        return one(
             C,
             match s {
                 L | R | Lc | Rc | Lw | Rw | Cs => H,
                 _ => 0.5,
             },
-        ));
+        );
     }
     let (front, surround, side, rear, top_front, top_middle, top_rear) = match s {
         Ls | Lc | Lw | Lss | Lrs | Ltf | Ltm | Ltr => (L, Ls, Lss, Lrs, Ltf, Ltm, Ltr),
         _ => (R, Rs, Rss, Rrs, Rtf, Rtm, Rtr),
     };
-    Ok(match s {
+    match s {
         C => pair(L, R, H),
         Lc | Rc | Lw | Rw => one(front, 1.0),
         Cs if d.has(Lrs) => pair(Lrs, Rrs, H),
         Cs if d.has(Ls) => pair(Ls, Rs, H),
         Cs => pair(L, R, 0.5),
-        // Held decision 7. Never return a partially populated matrix.
-        Ls | Rs | Lss | Rss | Lrs | Rrs if d.has(Ls) || d.has(Lss) => return Err(PendingSurround),
+        Ls | Rs if d.has(side) => one(side, 1.0),
+        Lss | Rss | Lrs | Rrs if d.has(surround) => one(surround, 1.0),
         Ls | Rs | Lss | Rss | Lrs | Rrs if d.has(Cs) => one(Cs, H),
         Ls | Rs | Lss | Rss | Lrs | Rrs => one(front, H),
         Ltm | Rtm if d.has(top_front) => pair(top_front, top_rear, H),
@@ -140,5 +154,5 @@ const fn routes(s: Speaker, d: &Index) -> Result<Routes, PendingSurround> {
         Ltm | Rtm | Ltr | Rtr if d.has(surround) => one(surround, H),
         Ltf | Rtf | Ltm | Rtm | Ltr | Rtr => one(front, H),
         L | R | Lfe => unreachable!(),
-    })
+    }
 }

@@ -6,10 +6,35 @@ mod layout;
 mod matrix;
 
 pub use layout::{Layout, Speaker};
-pub use matrix::{Matrix, PendingSurround};
+pub use matrix::{Headroom, Matrix};
 use transit_math_portable::f64 as math;
 
 const H: f32 = core::f32::consts::FRAC_1_SQRT_2;
+
+/// Positive attenuation of each channel at the center position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attenuation {
+    Db3,
+    Db4_5,
+    Db6,
+}
+
+/// Exact-center point law. Positive positions favor the right channel.
+/// NaNs select center and overshoots clamp. Each center gain is the nearest
+/// binary32 to the specified amplitude. Summed power can vary with position.
+#[must_use]
+pub fn exact_center(position: f32, attenuation: Attenuation) -> (f32, f32) {
+    // Nearest binary64 to A/(10 log10 2), nearest binary32 to 10^(-A/20).
+    let (e, center) = match attenuation {
+        Attenuation::Db3 => (0.9965784284662087, 0x3f353bef),
+        Attenuation::Db4_5 => (1.494867642699313, 0x3f187d50),
+        Attenuation::Db6 => (1.9931568569324174, 0x3f004dce),
+    };
+    stereo(position, f32::from_bits(center), |m| {
+        let angle = (1.0 - f64::from(m)) * core::f64::consts::FRAC_PI_4;
+        (math::pow(math::cos(angle), e) as f32, math::pow(math::sin(angle), e) as f32)
+    })
+}
 
 fn stereo(p: f32, center: f32, gains: impl FnOnce(f32) -> (f32, f32)) -> (f32, f32) {
     if p.is_nan() || p == 0.0 {

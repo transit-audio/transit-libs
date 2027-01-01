@@ -1,6 +1,7 @@
 //! Development-only comparison. No public calibration selection.
 #![forbid(unsafe_code)]
 use std::{hint::black_box, time::Instant};
+use transit_audio_pan::{Attenuation::*, exact_center};
 use transit_audio_pan::{Layout, Matrix, balance, constant_power};
 use transit_math_portable::f64 as math;
 
@@ -24,7 +25,7 @@ fn calibrated(p: f32, e: f64, center: u32) -> Pair {
     if p < 0.0 { (near, far) } else { (far, near) }
 }
 
-fn sweep(name: &str, law: fn(f32) -> Pair, linear: bool) -> u64 {
+fn sweep(name: &str, law: impl Fn(f32) -> Pair, linear: bool) -> u64 {
     let mut h = 0xcbf29ce484222325_u64;
     let mut last = law(0.);
     let mut minimum = 1.;
@@ -69,6 +70,13 @@ fn bench<T>(label: &str, mut op: impl FnMut(f32) -> T) {
 fn main() {
     let mode = std::env::args().nth(1).unwrap();
     if mode == "sweep" || mode == "full" {
+        std::thread::scope(|scope| {
+            for (law, expected) in [(Db3, 0x6492_0c34_ce43_f93b), (Db4_5, 0x4686_0d4b_ce9f_adee), (Db6, 0x2406_f9e5_0ff6_e0ca)] {
+                scope.spawn(move || {
+                    assert_eq!(sweep(&format!("{law:?}"), |p| exact_center(p, law), false), expected);
+                });
+            }
+        });
         assert_eq!(sweep("balance", balance, true), 0x70bda17cc88757df);
         assert_eq!(sweep("constant_power", constant_power, false), 0xb2c7da3c5d5adea8);
         if mode == "sweep" {
@@ -81,12 +89,16 @@ fn main() {
     for db in [0., 3., 4.5, 6.] {
         bench(&format!("gain-{db}"), |p| transit_audio_gain::pan_gains(p, black_box(-db)));
     }
-    for (name, e, center) in CONFIG {
+    for law in [Db3, Db4_5, Db6] {
+        bench(&format!("exact-{law:?}"), |p| exact_center(p, black_box(law)));
+    }
+    for (name, e, center) in CONFIG.into_iter().take(3) {
         bench(name, |p| calibrated(p, black_box(e), center));
     }
     let src = Layout::NineOneSix;
-    bench("matrix", |_| Matrix::new(black_box(src), black_box(Layout::Stereo)).unwrap());
-    let m = Matrix::new(src, Layout::Stereo).unwrap();
+    bench("matrix", |_| Matrix::new(black_box(src), black_box(Layout::Stereo)));
+    let m = Matrix::new(src, Layout::Stereo);
+    bench("headroom", |_| black_box(&m).headroom(black_box(0)));
 
     let mut buffer = [[0.; 16]; 16];
     bench("copy", |_| black_box(&m).copy_to(black_box(&mut buffer)));
