@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use std::{hint::black_box, time::Instant};
 use transit_audio_pan::{Attenuation::*, exact_center};
-use transit_audio_pan::{Layout, Matrix, balance, constant_power};
+use transit_audio_pan::{Layout, MAX_CHANNELS, Matrix, balance, constant_power};
 use transit_math_portable::f64 as math;
 
 type Pair = (f32, f32);
@@ -100,7 +100,7 @@ fn main() {
     let m = Matrix::new(src, Layout::Stereo);
     bench("headroom", |_| black_box(&m).headroom(black_box(0)));
 
-    let mut buffer = [[0.; 16]; 16];
+    let mut buffer = [[0.; MAX_CHANNELS]; MAX_CHANNELS];
     bench("copy", |_| black_box(&m).copy_to(black_box(&mut buffer)));
 }
 

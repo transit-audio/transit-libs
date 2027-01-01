@@ -68,3 +68,11 @@ describes the specification inputs, separate author sessions and audit limits.
 [MIDI Clock](crates/midi/clock/README.md) uses an independently authored ordinal fit and an all-pairs test reference.
 
 [Rendered crossings](crates/time/rate-map/README.md) are independently implemented from a frame ownership contract.
+
+[Speaker coefficients](crates/audio/pan/README.md) were independently
+implemented from the pan equations, a consumer survey of layout order and
+observed behavior, and the WAVE and ITU references in the
+[contract](crates/audio/pan/docs/adr/0001-contract.md). No application
+implementation was imported. The [reference generator](tools/verification/pan/generate.py)
+derives the test words from the mathematical definitions. A separate
+high-precision calculation confirmed all 597 exact-center pairs.

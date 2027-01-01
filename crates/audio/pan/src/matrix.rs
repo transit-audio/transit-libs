@@ -1,22 +1,24 @@
 use crate::{H, Layout, Speaker};
 use Speaker::*;
 
-const WIDTH: usize = 16;
-const ABSENT: usize = WIDTH;
+/// Maximum number of channels on either axis, including LFE and heights.
+pub const MAX_CHANNELS: usize = 16;
+const ABSENT: usize = MAX_CHANNELS;
 
 /// Linear amplitude gains for one destination, before any consumer scaling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Headroom {
-    /// Peak bound for unit-bounded inputs. Attained by identical unit inputs.
+    /// Exact absolute row sum. Identical unit inputs attain this bound.
     pub coherent: f64,
-    /// RMS gain for equal-power uncorrelated inputs. Does not bound peaks.
+    /// Correctly rounded RMS gain for equal-power uncorrelated inputs.
+    /// Does not bound peaks.
     pub incoherent_rms: f64,
 }
 
 /// Destination rows by source columns. No normalization or headroom adjustment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
-    rows: [[f32; WIDTH]; WIDTH],
+    rows: [[f32; MAX_CHANNELS]; MAX_CHANNELS],
     sources: usize,
     destinations: usize,
 }
@@ -43,7 +45,7 @@ impl Matrix {
     pub const fn new(source: Layout, destination: Layout) -> Self {
         let dst = Index::new(destination);
         let speakers = source.speakers();
-        let mut table = Self { rows: [[0.0; WIDTH]; WIDTH], sources: speakers.len(), destinations: destination.speakers().len() };
+        let mut table = Self { rows: [[0.0; MAX_CHANNELS]; MAX_CHANNELS], sources: speakers.len(), destinations: destination.speakers().len() };
         let mut i = 0;
         while i < speakers.len() {
             let role = speakers[i];
@@ -70,15 +72,17 @@ impl Matrix {
         let mut power = 0.0;
         for &value in self.row(destination)? {
             let g = f64::from(value);
-            coherent += g;
+            coherent += g.abs();
             power += g * g;
         }
         Some(Headroom { coherent, incoherent_rms: crate::math::sqrt(power) })
     }
 
+    /// Number of active source columns.
     pub const fn source_count(&self) -> usize {
         self.sources
     }
+    /// Number of active destination rows.
     pub const fn destination_count(&self) -> usize {
         self.destinations
     }
@@ -91,7 +95,7 @@ impl Matrix {
         self.row(destination)?.get(source).copied()
     }
     /// Copy the table including positive-zero padding.
-    pub fn copy_to(&self, output: &mut [[f32; WIDTH]; WIDTH]) {
+    pub fn copy_to(&self, output: &mut [[f32; MAX_CHANNELS]; MAX_CHANNELS]) {
         *output = self.rows;
     }
 }

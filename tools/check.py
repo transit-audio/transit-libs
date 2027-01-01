@@ -217,6 +217,9 @@ def reader_fixtures():
 
 def fixtures():
     reader_fixtures()
+    require(digest(PACKAGES["transit-audio-pan"] / "tests/exact.txt") ==
+            "dffb4db6e2cb34ae9b5b7bf7fb4b9ed0a845f2c6525a4d58c5510bf1f3edccc5",
+            "pan exact-center table SHA-256")
     for package, filename, count in ((PORTABLE, "tables.rs", 35), (FFT, "fft_pinned.rs", 98)):
         check_pins((PACKAGES[package] / "tests" / filename).read_bytes(), filename, count)
     hashes = SOURCE["sha256"]

@@ -20,7 +20,9 @@ The independently confirmed 597 rows in `tests/exact.txt` have SHA-256
 `dffb4db6e2cb34ae9b5b7bf7fb4b9ed0a845f2c6525a4d58c5510bf1f3edccc5`
 with LF endings. Columns give the level in dB, integer hundredths,
 nominal position, position word, left word and right word. FNV-1a over
-little-endian output words is `ff01792cd00a38e5`.
+little-endian output words is `ff01792cd00a38e5`. The ordinary repository
+check verifies the SHA-256 of the file bytes. The package test also
+reconstructs the full text including labels, positions and line endings.
 
 ## Surrounds and headroom
 
@@ -39,6 +41,10 @@ Silent rows return zero for both. No scaling, even when the coherent gain
 exceeds one. Reopen on evidence that a supported conversion needs new roles.
 
 ## Spatial work reserved for later
+
+See the [layout extension policy](0003-layout-growth.md). Future work
+includes spatial panning over a speaker layout including height and
+binaural rendering with head-related transfer functions.
 
 Speaker names identify roles. A later geometry table keyed by Speaker can
 supply azimuth and elevation without adding fields to enum variants. A

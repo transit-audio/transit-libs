@@ -138,6 +138,12 @@ and [contribution guide](CONTRIBUTING.md). The [engineering guidance](docs/archi
 explains how to design and qualify a capability. See the [release checklist](docs/release-readiness.md)
 and [extraction review](docs/architecture/extraction-review.md) for follow-up work.
 
+## Future audio work
+
+[Spatial panning over speaker layouts including height and binaural rendering
+with head-related transfer functions](crates/audio/pan/docs/adr/0002-calibration.md#spatial-work-reserved-for-later)
+are planned for monitoring and explicit export.
+
 ## License
 
 Choose the [MIT license](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE).

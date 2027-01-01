@@ -22,3 +22,10 @@ or 6 dB use [exact center](docs/adr/0002-calibration.md). Migrate an entire
 signal path together. Two equal, in-phase side and rear inputs fold to
 twice the amplitude (+6.02 dB) in a generic surround. Query each destination
 before choosing headroom. Incoherent RMS gain cannot bound an individual peak.
+
+For the stored coefficients the coherent sum is exact in binary64 and
+the uncorrelated RMS gain is correctly rounded. Both reach their maximum
+on 9.0.6 and 9.1.6 to mono, about 8.83× coherent and 2.35× RMS.
+The [layout policy](docs/adr/0003-layout-growth.md) explains these bounds
+and how to handle future speakers. Use `MAX_CHANNELS` for both dimensions
+of a whole-table copy.

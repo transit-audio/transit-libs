@@ -1,5 +1,5 @@
 use Speaker::*;
-use transit_audio_pan::{Attenuation::*, Layout, Matrix, Speaker, balance, constant_power, exact_center};
+use transit_audio_pan::{Attenuation::*, Layout, MAX_CHANNELS, Matrix, Speaker, balance, constant_power, exact_center};
 
 const H: f32 = f32::from_bits(0x3f3504f3);
 const FOLD: Matrix = Matrix::new(Layout::FiveOne, Layout::Stereo);
@@ -25,6 +25,52 @@ fn input_contract() {
     }
     assert_eq!(balance(-0.5), (1., 0.5));
     assert_eq!(constant_power(f32::from_bits(0x3f7fffff)).0.to_bits(), 0x33490fdb);
+}
+
+#[test]
+fn interior_stereo_words() {
+    // Directly rounded components from the decimal reference, not host libm.
+    for (bits, far, near) in [
+        (0x3e05_1eb8, 0x3f21_a056, 0x3f46_86e4),
+        (0x3e80_0000, 0x3f0e_39da, 0x3f54_db31),
+        (0x3ea8_f5c3, 0x3f00_9479, 0x3f5d_5ddc),
+        (0x3f14_7ae1, 0x3ea5_d881, 0x3f72_32a6),
+        (0x3f4c_cccd, 0x3e20_305b, 0x3f7c_d925),
+        (0x3f5e_b852, 0x3dd0_bdc4, 0x3f7e_aab3),
+        (0x3f7a_e148, 0x3c80_ac9a, 0x3f7f_f7ea),
+    ] {
+        let p = f32::from_bits(bits);
+        for (pos, expected) in [(p, [far, near]), (-p, [near, far])] {
+            let (l, r) = constant_power(pos);
+            assert_eq!([l.to_bits(), r.to_bits()], expected);
+        }
+    }
+    for i in 1..4096 {
+        let p = i as f32 / 4096.0;
+        let far = (4096 - i) as f32 / 4096.0;
+        assert_eq!(balance(p), (far, 1.0));
+        assert_eq!(balance(-p), (1.0, far));
+    }
+}
+
+#[test]
+fn near_midpoint_accuracy() {
+    // Independent 90-digit words. Do not require a particular rounding miss.
+    for (position, law, expected) in [
+        (0x3293_015c, Some(Db3), 0x3f35_3bef),
+        (0x31a1_09a0, Some(Db4_5), 0x3f18_7d51),
+        (0x368c_49c3, Some(Db4_5), 0x3f18_7d81),
+        (0x34f7_97a9, None, 0x3f35_04f7),
+    ] {
+        let eval = |p| match law {
+            Some(a) => exact_center(p, a),
+            None => constant_power(p),
+        };
+        let p = f32::from_bits(position);
+        let near = eval(p).1.to_bits();
+        assert!(near.abs_diff(expected) <= 1);
+        assert_eq!(eval(-p).0.to_bits(), near);
+    }
 }
 
 #[test]
@@ -68,6 +114,7 @@ fn mirror(s: Speaker) -> Speaker {
         Ltf => Rtf,
         Rtf => Ltf,
         C | Cs | Lfe => s,
+        _ => panic!("unknown speaker {s:?}"),
     }
 }
 
@@ -106,8 +153,10 @@ fn column(s: Speaker, dst: &[Speaker]) -> Vec<(Speaker, f32)> {
 fn every_layout_pair() {
     let mut hash = 0xcbf29ce484222325u64;
     let mut mix = |n: u32| hash = (hash ^ u64::from(n)).wrapping_mul(0x100000001b3);
-    for (index, src) in Layout::ALL.into_iter().enumerate() {
+    for (index, src) in Layout::ALL.iter().copied().enumerate() {
+        assert_eq!(src as usize, index);
         let a = src.speakers();
+        assert!(a.len() <= MAX_CHANNELS);
         assert!(!Layout::ALL[..index].iter().any(|l| l.speakers() == a));
         assert_eq!(src.lfe_index(), a.iter().position(|s| s.is_lfe()));
         for (i, &role) in a.iter().enumerate() {
@@ -115,7 +164,7 @@ fn every_layout_pair() {
             assert!(a.contains(&mirror(role)));
             mix(role as u32);
         }
-        for dst in Layout::ALL {
+        for &dst in Layout::ALL {
             let b = dst.speakers();
             mix(a.len() as u32);
             mix(b.len() as u32);
@@ -123,7 +172,7 @@ fn every_layout_pair() {
             assert_eq!((m.source_count(), m.destination_count()), (a.len(), b.len()));
             assert_eq!(m.row(b.len()), None);
             assert_eq!(m.coefficient(0, a.len()), None);
-            let mut copy = [[f32::NAN; 16]; 16];
+            let mut copy = [[f32::NAN; MAX_CHANNELS]; MAX_CHANNELS];
             m.copy_to(&mut copy);
             for (i, row) in copy.iter().enumerate() {
                 if i < b.len() {
@@ -159,6 +208,7 @@ fn every_layout_pair() {
 fn exact_grid() {
     let mut h = 0xcbf29ce484222325u64;
     let rows = include_str!("exact.txt");
+    let mut canonical = String::new();
     assert_eq!(rows.lines().count(), 597);
     for (i, row) in rows.lines().enumerate() {
         let fields: Vec<_> = row.split_ascii_whitespace().collect();
@@ -166,21 +216,27 @@ fn exact_grid() {
         let p = (i as i32 % 199 - 99) as f32 / 100.;
         assert_eq!(p.to_bits(), word(3));
         let (l, r) = exact_center(p, [Db3, Db4_5, Db6][i / 199]);
+        use std::fmt::Write;
+        let level = ["-3.0", "-4.5", "-6.0"][i / 199];
+        let k = i as i32 % 199 - 99;
+        writeln!(canonical, "{level} {k} {p:.2} {:08x} {:08x} {:08x}", p.to_bits(), l.to_bits(), r.to_bits()).unwrap();
         assert_eq!([l.to_bits(), r.to_bits()], [word(4), word(5)], "row {i}");
         for b in [l, r].iter().flat_map(|v| v.to_le_bytes()) {
             h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
         }
     }
     assert_eq!(h, 0xff01792cd00a38e5);
+    // Also cover labels, whitespace, position spelling and line endings.
+    assert_eq!(canonical, rows);
 }
 
 #[test]
 fn coherent_inputs_and_uncorrelated_power() {
-    for src in Layout::ALL {
-        for dst in Layout::ALL {
+    for &src in Layout::ALL {
+        for &dst in Layout::ALL {
             let m = Matrix::new(src, dst);
             assert_eq!(m.headroom(m.destination_count()), None);
-            let units = [1.0f64; 16];
+            let units = [1.0f64; MAX_CHANNELS];
             for (i, &role) in dst.speakers().iter().enumerate() {
                 let mut sum = 0.;
                 let mut power = 0.;
@@ -210,6 +266,7 @@ fn coherent_inputs_and_uncorrelated_power() {
         (SevenOneFour, SevenOneTwo, Ltm, 2. * h),
         (FiveOne, Mono, C, 2. + 2. * h),
         (NineOneSix, Stereo, L, 2. + 6. * h),
+        (NineOneSix, Mono, C, 6. + 4. * h),
     ] {
         let i = dst.speakers().iter().position(|&r| r == role).unwrap();
         assert_eq!(Matrix::new(src, dst).headroom(i).unwrap().coherent, gain);

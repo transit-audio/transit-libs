@@ -1,12 +1,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![deny(missing_docs)]
 #![doc = include_str!("../README.md")]
 
 mod layout;
 mod matrix;
 
 pub use layout::{Layout, Speaker};
-pub use matrix::{Headroom, Matrix};
+pub use matrix::{Headroom, MAX_CHANNELS, Matrix};
 use transit_math_portable::f64 as math;
 
 const H: f32 = core::f32::consts::FRAC_1_SQRT_2;
@@ -14,14 +15,18 @@ const H: f32 = core::f32::consts::FRAC_1_SQRT_2;
 /// Positive attenuation of each channel at the center position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Attenuation {
+    /// 3 dB below unity.
     Db3,
+    /// 4.5 dB below unity.
     Db4_5,
+    /// 6 dB below unity.
     Db6,
 }
 
 /// Exact-center point law. Positive positions favor the right channel.
 /// NaNs select center and overshoots clamp. Each center gain is the nearest
 /// binary32 to the specified amplitude. Summed power can vary with position.
+/// Interior gains can differ by one binary32 step from correct rounding.
 #[must_use]
 pub fn exact_center(position: f32, attenuation: Attenuation) -> (f32, f32) {
     // Nearest binary64 to A/(10 log10 2), nearest binary32 to 10^(-A/20).
@@ -46,6 +51,7 @@ fn stereo(p: f32, center: f32, gains: impl FnOnce(f32) -> (f32, f32)) -> (f32, f
 
 /// Left and right amplitude gains for a stereo point. Positive is right.
 /// Clamp at ±1. NaNs select the equal-power center.
+/// Interior gains can differ by one binary32 step from correct rounding.
 #[must_use]
 pub fn constant_power(position: f32) -> (f32, f32) {
     stereo(position, H, |m| {

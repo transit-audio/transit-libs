@@ -1,71 +1,124 @@
 /// L/R are fronts. Suffixes s, rs, ss, c, w mean surround, rear, side,
 /// inner and wide. Cs is center surround. Top pairs use tf, tr and tm
 /// for front, rear and middle. Lfe is the effects channel.
+/// New roles may be appended. Existing discriminants are stable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Speaker {
+    /// Front left.
     L,
+    /// Front right.
     R,
+    /// Front center.
     C,
+    /// Low-frequency effects.
     Lfe,
+    /// Left surround.
     Ls,
+    /// Right surround.
     Rs,
+    /// Center surround.
     Cs,
+    /// Left rear surround.
     Lrs,
+    /// Right rear surround.
     Rrs,
+    /// Left side surround.
     Lss,
+    /// Right side surround.
     Rss,
+    /// Left inner front.
     Lc,
+    /// Right inner front.
     Rc,
+    /// Left wide front.
     Lw,
+    /// Right wide front.
     Rw,
+    /// Top front left.
     Ltf,
+    /// Top front right.
     Rtf,
+    /// Top rear left.
     Ltr,
+    /// Top rear right.
     Rtr,
+    /// Top middle left.
     Ltm,
+    /// Top middle right.
     Rtm,
 }
 impl Speaker {
     pub(crate) const COUNT: usize = Self::Rtm as usize + 1;
+    /// Whether this role carries low-frequency effects.
     pub const fn is_lfe(self) -> bool {
         matches!(self, Self::Lfe)
     }
 }
 
 /// Canonical speaker order. Numbers denote bed, LFE and optional height counts.
+/// New layouts may be appended. Existing discriminants are stable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Layout {
+    /// Mono center.
     Mono,
+    /// Stereo front pair.
     Stereo,
+    /// Left, center and right in canonical L/R/C order.
     Lcr,
+    /// Front and surround pairs.
     Quad,
+    /// Three fronts and a center surround.
     Lcrs,
+    /// 5.0 with generic surrounds.
     FiveZero,
+    /// 5.1 with generic surrounds.
     FiveOne,
+    /// 5.0.2 with generic surrounds and top middle.
     FiveZeroTwo,
+    /// 5.1.2 with generic surrounds and top middle.
     FiveOneTwo,
+    /// 5.0.4 with generic surrounds and top front and rear.
     FiveZeroFour,
+    /// 5.1.4 with generic surrounds and top front and rear.
     FiveOneFour,
+    /// 6.0 with generic and center surrounds.
     SixZero,
+    /// 6.1 with generic and center surrounds.
     SixOne,
+    /// 7.0 with cinema inner fronts and generic surrounds.
     CinemaSevenZero,
+    /// 7.1 with cinema inner fronts and generic surrounds.
     CinemaSevenOne,
+    /// 7.0 with side and rear surrounds.
     SevenZero,
+    /// 7.1 with side and rear surrounds.
     SevenOne,
+    /// 7.0.2 with side and rear surrounds and top middle.
     SevenZeroTwo,
+    /// 7.1.2 with side and rear surrounds and top middle.
     SevenOneTwo,
+    /// 7.0.4 with side and rear surrounds and top front and rear.
     SevenZeroFour,
+    /// 7.1.4 with side and rear surrounds and top front and rear.
     SevenOneFour,
+    /// 7.0.6 with side and rear surrounds and all three height pairs.
     SevenZeroSix,
+    /// 7.1.6 with side and rear surrounds and all three height pairs.
     SevenOneSix,
+    /// 9.0.4 with wide fronts, side and rear surrounds and top front and rear.
     NineZeroFour,
+    /// 9.1.4 with wide fronts, side and rear surrounds and top front and rear.
     NineOneFour,
+    /// 9.0.6 with wide fronts, side and rear surrounds and all three height pairs.
     NineZeroSix,
+    /// 9.1.6 with wide fronts, side and rear surrounds and all three height pairs.
     NineOneSix,
 }
 impl Layout {
     /// All supported layouts in table order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: &'static [Self] = &[
         Self::Mono,
         Self::Stereo,
         Self::Lcr,
@@ -95,6 +148,7 @@ impl Layout {
         Self::NineOneSix,
     ];
 
+    /// Active roles in canonical channel order.
     pub const fn speakers(self) -> &'static [Speaker] {
         use Speaker::*;
         match self {
