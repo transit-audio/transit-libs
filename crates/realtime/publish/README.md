@@ -58,6 +58,30 @@ exercise the shipping code.
 }
 ~~~
 
+To exercise a caller's ordinary `observe()` line, configure a dedicated
+fixture before sharing it. All plain observers of that fixture can call
+the function. Select the desired point inside the function. Do not
+recursively observe the same slot. An explicit `observe_with` uses only
+its argument. The fixture field exists only with `test-hooks`.
+
+~~~rust
+#[cfg(feature = "test-hooks")]
+{
+    use transit_realtime_publish::{Observation, ReadPoint, Snapshot};
+    use std::cell::Cell;
+    thread_local! { static VALIDATING: Cell<bool> = const { Cell::new(false) }; }
+    let mut slot = Snapshot::<1>::new().unwrap();
+    slot.set_observe_hook(Some(|point| {
+        if point == ReadPoint::BeforeValidation {
+            VALIDATING.set(true);
+        }
+    }));
+    assert_eq!(slot.observe(), Observation::Empty(0));
+    assert!(VALIDATING.replace(false));
+    slot.set_observe_hook(None);
+}
+~~~
+
 Check the shipping graph with the release package, target and feature
 selection using `cargo tree --locked -e normal,build --no-dedupe --prefix none -f "{p}|{f}"`.
 Reject any transit-realtime-publish row listing `test-hooks`. Check each

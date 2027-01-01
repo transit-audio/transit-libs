@@ -1,4 +1,4 @@
-"""Native comparison with the last all-SC single-attempt interface."""
+"""Require shipping snapshot probes to match the pre-fixture revision."""
 from pathlib import Path
 import subprocess
 import re
@@ -6,7 +6,7 @@ import sys
 
 from publication_lowering import LIB, OUT, PROBE, ROOT, run
 
-BASE = "a8ef0c5e0eaaec3ced9ebe4094361356204a4793"
+BASE = "2063838e6922b772e420f2321cc0f856bdf7fabc"
 
 
 def compare(target):
@@ -30,26 +30,30 @@ def compare(target):
             run(*common, "--crate-type=rlib", "--crate-name=transit_realtime_publish",
                 *(["--cfg", 'feature="arc"'] if arc else []), source / "lib.rs" if prior else LIB, "-o", lib)
             run(*common, "--crate-type=lib", "--extern", f"transit_realtime_publish={lib}",
-                *([] if prior else ["--cfg", "detail"]), "--emit=obj", PROBE, "-o", obj)
-            asm = run(dump, "-drt", "--no-show-raw-insn", obj)
+                "--cfg", "detail", "--emit=obj", PROBE, "-o", obj)
+            print(tag, "snapshot widths 1..19 layout passed, 12 words: size 120 align 8")
+            asm = run(dump, "-drt", obj)
             # Mach-O can print the section label instead of the first global.
             first = re.search(r"(?m)^0+ g\s+F __TEXT,__text (\S+)$", asm)
             if first:
                 asm = asm.replace("<ltmp0>:", f"<{first[1]}>:")
             (folder / "dump.txt").write_text(asm, encoding="utf8")
-            for symbol in ["snapshot_read", "snapshot_write"] + ([] if prior else ["snapshot_observe"]):
+            for symbol in ["snapshot_read", "snapshot_write", "snapshot_observe"]:
                 match = re.search(rf"(?m)^[0-9a-f]+ <[^>]*{symbol}[^>]*>:\n((?:[ \t].*\n)+)", asm)
                 if not match:
                     raise ValueError((target, tag, symbol))
                 body = match[1]
-                # Compare the instruction stream without addresses and relocation labels.
-                normalized = re.sub(r"(?m)^\s*[a-f0-9]+:\s*|0x[a-f0-9]+ <.*?>", "", body)
+                # Preserve instruction bytes, offsets and branch targets. Ignore
+                # only the disassembler's symbolic annotation of numeric targets.
+                normalized = re.sub(r"(0x[a-f0-9]+) <[^>]+>", r"\1", body)
                 (folder / symbol).write_text(normalized, encoding="utf8")
-                if not prior and symbol != "snapshot_observe":
+                if not prior:
                     before = base / tag.replace("-new", "-prior") / symbol
-                    print(tag, symbol, "same instructions:", before.read_text(encoding="utf8") == normalized)
+                    if before.read_text(encoding="utf8") != normalized:
+                        raise ValueError((target, tag, symbol, "instructions differ"))
+                    print(tag, symbol, "same instructions:", True)
                 print(tag, symbol, body, sep="\n")
-                if re.search(r"\b(?:callq?|bl|blr)\b|observe_with|publish_with", body):
+                if re.search(r"\b(?:callq?|bl|blr)\b|observe_with|publish_with|observe_hook|ReadPoint", body):
                     raise ValueError("unexpected call or hook in " + symbol)
 
 

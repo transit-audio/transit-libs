@@ -68,6 +68,8 @@ pub struct InvalidAttempts;
 
 /// Fixed-width latest value. Sequence zero denotes initial absence.
 pub struct Snapshot<const N: usize> {
+    #[cfg(feature = "test-hooks")]
+    observe_hook: Option<fn(ReadPoint)>,
     claimed: Word,
     sequence: Word,
     present: Word,
@@ -90,7 +92,22 @@ impl<const N: usize> Snapshot<N> {
         if N == 0 || N > 19 {
             return None;
         }
-        Some(Self { claimed: Word::new(0), sequence: Word::new(0), present: Word::new(0), words: [const { Word::new(0) }; N] })
+        Some(Self {
+            #[cfg(feature = "test-hooks")]
+            observe_hook: None,
+            claimed: Word::new(0),
+            sequence: Word::new(0),
+            present: Word::new(0),
+            words: [const { Word::new(0) }; N],
+        })
+    }
+
+    /// Test only. Configure [Self::observe] before sharing this fixture.
+    /// Every plain observer on this slot can call the function. It may block.
+    /// Odd entry skips both points. Pass `None` to remove it.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_observe_hook(&mut self, hook: Option<fn(ReadPoint)>) {
+        self.observe_hook = hook;
     }
 
     /// Try once during setup. A busy slot returns no writer.
@@ -120,7 +137,11 @@ impl<const N: usize> Snapshot<N> {
     pub fn observe(&self) -> Observation<N> {
         Self::detail(self.attempt(
             #[cfg(feature = "test-hooks")]
-            |_| {},
+            |point| {
+                if let Some(hook) = self.observe_hook {
+                    hook(point);
+                }
+            },
         ))
     }
 

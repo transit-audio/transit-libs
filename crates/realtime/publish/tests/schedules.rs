@@ -166,6 +166,31 @@ fn ordinary_observation_during_publication() {
 
 #[cfg(feature = "test-hooks")]
 #[test]
+fn plain_observe_stops_at_the_copy_boundaries() {
+    thread_local! { static POINTS: RefCell<Vec<(ReadPoint, usize)>> = const { RefCell::new(Vec::new()) }; }
+    for words in [None, Some([7, 8])] {
+        explore(1, |_| {
+            let mut slot = snapshot();
+            slot.set_observe_hook(Some(|point| {
+                POINTS.with_borrow_mut(|log| log.push((point, VM.with_borrow(|r| r.at))));
+            }));
+            if let Some(value) = words {
+                let Some(mut writer) = Snapshot::writer(&slot) else { return false };
+                if writer.publish(&value) != Ok(2) {
+                    return false;
+                }
+            }
+            let start = VM.with_borrow(|r| r.at);
+            let result = slot.observe();
+            let end = if words.is_some() { 4 } else { 2 };
+            POINTS.take() == [(ReadPoint::AfterEven, start + 1), (ReadPoint::BeforeValidation, start + end)]
+                && result == words.map_or(Observation::Empty(0), |v| Observation::Value(v, 2))
+        });
+    }
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
 fn stop_points_bracket_exactly_the_presence_and_payload_accesses() {
     for words in [None, Some([41, 42])] {
         explore(1, |_| {

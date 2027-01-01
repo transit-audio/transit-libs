@@ -5,6 +5,73 @@ use std::{sync::mpsc::channel, time::Duration};
 use transit_realtime_publish::*;
 
 #[test]
+fn plain_observe_can_be_overtaken_at_either_point() {
+    use std::sync::mpsc::{Receiver, Sender};
+    struct Gate {
+        point: ReadPoint,
+        start: Sender<()>,
+        done: Receiver<()>,
+    }
+    thread_local! { static GATE: std::cell::OnceCell<Gate> = const { std::cell::OnceCell::new() }; }
+    const TIMEOUT: Duration = Duration::from_secs(10);
+    fn stop(point: ReadPoint) {
+        GATE.with(|gate| {
+            let gate = gate.get().unwrap();
+            if point == gate.point {
+                gate.start.send(()).unwrap();
+                gate.done.recv_timeout(TIMEOUT).unwrap();
+            }
+        });
+    }
+
+    for point in [ReadPoint::AfterEven, ReadPoint::BeforeValidation] {
+        let mut fixture = Snapshot::<12>::new().unwrap();
+        fixture.set_observe_hook(Some(stop));
+        let slot = &fixture;
+        let mut writer = Snapshot::writer(slot).unwrap();
+        std::thread::scope(|scope| {
+            let (start, ready) = channel();
+            let (finish, done) = channel();
+            // A fresh reader owns the gate, even on unwind.
+            scope.spawn(move || {
+                GATE.with(|g| assert!(g.set(Gate { point, start, done }).is_ok()));
+                for _ in 0..16 {
+                    assert_eq!(slot.observe(), Observation::Changed);
+                }
+            });
+            for i in 1..=16 {
+                ready.recv_timeout(TIMEOUT).unwrap();
+                writer.publish(&[i; 12]).unwrap();
+                finish.send(()).unwrap();
+            }
+        });
+        drop(writer);
+        fixture.set_observe_hook(None);
+        assert_eq!(fixture.observe(), Observation::Value([16; 12], 32));
+    }
+}
+
+#[test]
+fn fixture_hook_is_local_and_exclusive_to_plain_even_observations() {
+    let mut slot = const { Snapshot::<1>::new().unwrap() };
+    let other = Snapshot::<1>::new().unwrap();
+    slot.set_observe_hook(Some(|_| panic!("plain read stopped")));
+    assert_eq!(other.observe(), Observation::Empty(0));
+    assert_eq!(slot.read(1), Ok(Read::Empty(0)));
+    let mut seen = Vec::new();
+    assert_eq!(slot.observe_with(|p| seen.push(p)), Observation::Empty(0));
+    assert_eq!(seen, [ReadPoint::AfterEven, ReadPoint::BeforeValidation]);
+    {
+        let mut writer = Snapshot::writer(&slot).unwrap();
+        writer.publish_with(Some(&[7]), |_| assert_eq!(slot.observe(), Observation::Busy)).unwrap();
+        assert!(std::panic::catch_unwind(|| slot.observe()).is_err());
+        assert_eq!(writer.publish(&[8]), Ok(4));
+    }
+    slot.set_observe_hook(None);
+    assert_eq!(slot.observe(), Observation::Value([8], 4));
+}
+
+#[test]
 fn odd_at_entry_and_validation() {
     let slot = Snapshot::<2>::new().unwrap();
     let mut w = Snapshot::writer(&slot).unwrap();

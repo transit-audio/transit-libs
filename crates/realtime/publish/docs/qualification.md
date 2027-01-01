@@ -10,6 +10,13 @@ odd validation and completed replacement across both presence transitions.
 The waiting tests use timeouts only for deadlock detection. The archive
 consumer runs the same tests with the feature forwarded.
 
+The plain observer tests arm each point separately on a dedicated
+reader thread. A second thread completes sixteen real publications.
+Test both fixture isolation and recovery after a reader hook unwinds.
+The schedule test checks both offsets for empty and populated slots.
+Consumer pause counts and mutation of the actual adapter call remain
+separate downstream checks.
+
 Run `cargo run --locked --release -p transit-realtime-publish --features test-hooks --example collisions`.
 Each result is a batch average per sixteen failed attempts. Busy holds a
 writer at odd. Changed includes a full same-thread twelve-word publication
@@ -21,12 +28,11 @@ frequency. Inspect the separate uninstrumented tail measurements too.
 Install `rustup component add llvm-tools-preview` and run
 `python tools/verification/publication_compare.py` at the repository
 root with full Git history. The script compares optimized native code
-to a8ef0c5e with the same compiler, for default and arc builds. Inspect
-the dumps under target/publication-lowering. Check the successful
-twelve-word copy, its validation and the absence path for extra calls,
-loads or decisions. Instruction scheduling, branch labels and registers
-can differ for the detailed return type. The historical read and write
-probes also report normalized instruction equality. A target argument
+to 2063838e with the same compiler, for default and arc builds. Both
+revisions must meet identical size and alignment assertions for widths
+1 through 19. Compare the same twelve-word observe and read probes
+and two-word writer. Reject instruction differences including branch
+targets. Inspect the dumps under target/publication-lowering. A target argument
 is for cross-inspection only and cannot qualify native execution.
 
 ## Schedules
@@ -52,7 +58,9 @@ This is a bounded exploration of sequential consistency. It does not
 establish weak-memory behavior for any weaker ordering.
 
 Run `python tools/verification/publication_mutants.py` at workspace root.
-The original passes. Each of eight faults fails its named test. Both
+Run the original and eight protocol faults, then a fixture control
+and four faults covering omitted, conditional and displaced stops.
+Each fault must fail its named test. Both
 sequence operations wrap in the exhaustion control so the assertion
 detects reuse. Moving a payload store before the odd marker initially
 escaped because both writes followed an empty slot. Keep the adjacent

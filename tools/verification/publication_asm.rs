@@ -3,6 +3,18 @@
 
 use transit_realtime_publish::*;
 
+// Compile the same assertions against both shipping revisions.
+#[cfg(detail)]
+const _: () = {
+    macro_rules! check {
+        ($($n:literal),*) => {$(
+            assert!(size_of::<Snapshot<$n>>() == ($n + 3) * 8);
+            assert!(align_of::<Snapshot<$n>>() == 8);
+        )*};
+    }
+    check!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+};
+
 #[inline(never)]
 pub fn snapshot_read(s: &Snapshot<12>) -> Result<Read<12>, InvalidAttempts> {
     s.read(1)

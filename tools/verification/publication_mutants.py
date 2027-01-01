@@ -7,6 +7,14 @@ BASE = Path(__file__).resolve().parents[2] / "crates/realtime/publish"
 SOURCE = (BASE / "src/protocol.rs").read_text(encoding="utf8")
 RELOAD = "last == first"
 ODD = "slot.sequence.store(next - 1, SeqCst);"
+HOOK_TEST = "plain_observe_stops_at_the_copy_boundaries"
+HOOK_MUTATIONS = {
+    "omit fixture callback": ("hook(point);", "let _ = (hook, point);"),
+    "miss initial absence": ("hook(ReadPoint::BeforeValidation);",
+                             "if !matches!(value, Read::Empty(_)) { hook(ReadPoint::BeforeValidation); }"),
+    "both stops after copy": ("hook(ReadPoint::AfterEven);", ""),
+    "both stops before copy": ("hook(ReadPoint::BeforeValidation);", ""),
+}
 MUTATIONS = {
     "no validation": (RELOAD, "true"),
     "unvalidated empty": (RELOAD, "matches!(value, Read::Empty(_)) || " + RELOAD),
@@ -36,24 +44,35 @@ def main():
         (root / "tests").mkdir()
         tests = root / "tests/schedules.rs"
         tests.write_bytes((BASE / "tests/schedules.rs").read_bytes())
-        for name, change in [("original", None), *MUTATIONS.items()]:
+        for name, change in [("original", None), *MUTATIONS.items(), ("fixture", None), *HOOK_MUTATIONS.items()]:
+            fixture = name == "fixture" or name in HOOK_MUTATIONS
             source = SOURCE
             if change:
                 old, new = change
                 if source.count(old) != 1:
                     raise ValueError(f"mutation anchor changed: {name}")
                 source = source.replace(old, new)
+                if name == "both stops after copy":
+                    source = source.replace("hook(ReadPoint::BeforeValidation);",
+                                            "hook(ReadPoint::AfterEven); hook(ReadPoint::BeforeValidation);")
+                if name == "both stops before copy":
+                    source = source.replace("hook(ReadPoint::AfterEven);",
+                                            "hook(ReadPoint::AfterEven); hook(ReadPoint::BeforeValidation);")
                 if name == "sequence wrap":
                     source = source.replace("next - 1", "next.wrapping_sub(1)")
                 if name == "late busy":
                     source = source.replace("slot.words.iter().zip(values) {",
                                             "slot.words.iter().zip(values).skip(1) {")
             (root / "src/protocol.rs").write_text(source, encoding="utf8")
-            subprocess.run(["rustc", "--edition=2024", "--test", str(tests), "-o",
+            flags = ["--cfg", 'feature="test-hooks"'] if fixture else []
+            subprocess.run(["rustc", "--edition=2024", *flags, "--test", str(tests), "-o",
                             str(root / "model.exe")], check=True)
-            run = subprocess.run([str(root / "model.exe")], capture_output=True, text=True)
+            args = ["--exact", HOOK_TEST] if fixture else []
+            run = subprocess.run([str(root / "model.exe"), *args], capture_output=True, text=True)
+            if fixture and f"test {HOOK_TEST} ..." not in run.stdout:
+                raise RuntimeError("missing fixture test")
             if (change and (run.returncode != 101 or
-                            f"test {EXPECTED[name]} ... FAILED" not in run.stdout or
+                            f"test {HOOK_TEST if fixture else EXPECTED[name]} ... FAILED" not in run.stdout or
                             "overflow" in run.stdout or "actor " not in run.stdout and
                             "assertion" not in run.stdout)
                     or not change and run.returncode):
