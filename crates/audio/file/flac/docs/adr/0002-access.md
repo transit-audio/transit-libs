@@ -62,3 +62,22 @@ span together with the unthinned payload and check its length and extent.
 Keep physical positions through index thinning and delayed target checks.
 Test nonzero table offsets and single-counter exhaustion. Reopen if an
 additional resource class or different source representation is needed.
+
+## Seek evidence amendment before adoption
+
+Local candidates can be valid frames embedded in a different valid frame.
+A post-delivery label cannot prevent committing those samples. Add
+`Cursor::read_anchored` with the same parameters as `read`. For a new
+position require a nonempty prepared index from verification of the same
+source. For continuation require an anchored cursor. Refuse insufficient
+evidence with `S.Unanchored` before I/O or output. Preserve ordinary reads
+and existing revision, resource and rollback checks. A fresh cursor can
+read forward from the origin. Do not promote a verified file's unrelated
+local landing. No automatic full scan or fallback.
+
+Validate the governing point once during an origin walk. A matched point
+remains satisfied while later frames establish numbering. Keep gap
+classification with the caller. A sparse table can cost more requests
+than search. Switching silently changes both cost and evidence. Test both
+numbering forms, forged points, local continuations and budget exhaustion.
+Reopen if consumers need indexed gap search or stronger source identity.

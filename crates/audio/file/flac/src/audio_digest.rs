@@ -125,4 +125,35 @@ mod tests {
             }
         }
     }
+    fn splits(input: &[u8], expected: [u8; 16]) {
+        let len = input.len();
+        for i in 0..=len {
+            let mut d = AudioDigest::new();
+            d.update(&input[..i]);
+            d.update(&[]);
+            d.update(&input[i..]);
+            assert_eq!(d.finish(), expected, "split {i} of {len}");
+        }
+        for size in [1, 3, 7, 31, 63, 64, 65] {
+            let mut d = AudioDigest::new();
+            for chunk in input.chunks(size) {
+                d.update(chunk);
+            }
+            assert_eq!(d.finish(), expected, "chunks of {size} over {len}");
+        }
+    }
+
+    #[test]
+    fn repeated_byte_padding_and_block_edges() {
+        let cases: [(usize, u128); 5] = [
+            (55, 0xef1772b6dff9a122358552954ad0df65),
+            (56, 0x3b0c8ac703f828b04c6c197006d17218),
+            (63, 0xb06521f39153d618550606be297466d5),
+            (64, 0x014842d480b571495a4a0363793f7367),
+            (65, 0xc743a45e0d2e6a95cb859adae0248435),
+        ];
+        for (len, hex) in cases {
+            splits(&[b'a'; 65][..len], hex.to_be_bytes());
+        }
+    }
 }

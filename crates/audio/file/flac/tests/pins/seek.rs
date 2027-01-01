@@ -592,3 +592,82 @@ fn long_rice_frame_charges_replayed_reads() {
     budget_fault(count_all(&file, Budget { requests: 1, ..CAP }).unwrap_err(), Counter::Requests);
     budget_fault(count_all(&file, Budget { work: cost.work - 1, ..CAP }).unwrap_err(), Counter::Work);
 }
+
+fn ambiguous_origin(historical: bool, declared: u16) -> Data {
+    let second = if historical { 32 } else { 48 };
+    let total = 48 + second + 5;
+    let mut bytes = info(16, 64, 1, 16, 48000, u64::from(total));
+    bytes[4] = 0;
+    bytes.extend([0x83, 0, 0, 18]);
+    let table = entry(0, 0, declared);
+    bytes.extend(&table);
+    let audio = bytes.len() as u64;
+    let mut words = Vec::new();
+    for (ordinal, block) in [48, second, 5].into_iter().enumerate() {
+        let number = if historical { words.len() } else { ordinal };
+        let mut bits = Bits::default();
+        let values: Vec<i64> = (0..block).map(|i| 1000 * ordinal as i64 + i64::from(i) - 73).collect();
+        words.extend(values.iter().map(|&v| v as i32));
+        bits.raw(16, &values);
+        bytes.extend(frame(false, number as u8, block, 0, &bits));
+    }
+    let src =
+        Source { info: prefix42(&bytes).unwrap(), audio, extent: bytes.len() as u64, revision: REV, limits: Limits { frame_bytes: 144, ..LIMIT } };
+    Data { src, bytes, words, table }
+}
+
+fn wide_memory<'a>(scratch: &'a mut [i64; 64], decoded: &'a mut [i32; 64], packed: &'a mut [u8; 2]) -> Workspace<'a> {
+    Workspace { scratch, decoded, packed }
+}
+
+#[test]
+fn sparse_origin_survives_second_header_classification() {
+    for historical in [false, true] {
+        let file = ambiguous_origin(historical, 48);
+        let mut math = [0; 64];
+        let mut samples = [0; 64];
+        let mut pack = [0; 2];
+        let mut op = verify(file.src, Some(table(&file.table)), &mut [], 1, wide_memory(&mut math, &mut samples, &mut pack), CAP).unwrap();
+        let (report, _) = drive!(op, file, CAP).unwrap();
+        assert_eq!((report.frames, report.samples), (3, file.words.len() as u64));
+        let mut slots = [Point::default()];
+        let loaded = load_table(file.src, table(&file.table), &mut slots).unwrap();
+        for (target, index) in [(None, None), (Some(0), Some(loaded)), (Some(44), Some(loaded)), (Some(51), Some(loaded))] {
+            let mut suffix = [0; 64];
+            let mut cursor = Cursor::new(file.src, &mut suffix).unwrap();
+            let first = target.unwrap_or(0) as usize;
+            let mut out = vec![GUARD; 62 - first];
+            let mut stage = vec![0; out.len()];
+            let mut planes = [&mut out[..]];
+            let mut op = cursor.read(target, index, &mut planes, &mut stage, wide_memory(&mut math, &mut samples, &mut pack), CAP).unwrap();
+            let (landing, _) = drive!(op, file, CAP).unwrap();
+            assert_eq!(landing.first, first as u64);
+            assert_eq!(out, file.words[first..62]);
+            assert_eq!(cursor.position(), 62);
+        }
+    }
+}
+
+#[test]
+fn crossing_wrong_origin_block_still_refuses_governing_point() {
+    for historical in [false, true] {
+        let file = ambiguous_origin(historical, 47);
+        let mut slots = [Point::default()];
+        let loaded = load_table(file.src, table(&file.table), &mut slots).unwrap();
+        let mut suffix = [0; 64];
+        let mut cursor = Cursor::new(file.src, &mut suffix).unwrap();
+        let mut out = [GUARD; 12];
+        let mut planes = [&mut out[..]];
+        let mut stage = [0; 12];
+        let mut math = [0; 64];
+        let mut samples = [0; 64];
+        let mut pack = [0; 2];
+        let mut op = cursor.read(Some(44), Some(loaded), &mut planes, &mut stage, wide_memory(&mut math, &mut samples, &mut pack), CAP).unwrap();
+        let e = drive!(op, file, CAP).unwrap_err();
+        assert_eq!((e.rule, e.byte, e.declared), ("T.Target", 46, Some(0)));
+        assert_eq!((cursor.position(), out), (0, [GUARD; 12]));
+    }
+}
+
+#[path = "trust.rs"]
+mod trust;

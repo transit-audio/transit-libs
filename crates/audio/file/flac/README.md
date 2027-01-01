@@ -196,7 +196,10 @@ let mut output = [0; 3];
     let mem = Workspace { scratch: &mut scratch, decoded: &mut decoded, packed: &mut [] };
     let mut planes = [&mut output[..]];
     let mut staging = [0; 3];
-    let mut op = cursor.read(Some(11), Some(report.index), &mut planes,
+    // Choose the maximum distance you can afford to walk, in samples.
+    let coverage = report.index.classify(16, budget);
+    assert_eq!(coverage.class, Class::Dense);
+    let mut op = cursor.read_anchored(Some(11), Some(report.index), &mut planes,
                              &mut staging, mem, budget).unwrap();
     let mut response = None;
     while let Step::Read { offset, len } = op.step(1, response).unwrap() {
@@ -214,13 +217,51 @@ dropping the operation. Refusal leaves output and cursor intact. Use
 frames in scratch and skips the digest. A missing digest is reported
 as absent. A successful digest check cannot authenticate the source.
 
+A read returns the exact count or fails. At the end a zero-length
+read succeeds. A request crossing the end returns `B.Unresolved` if
+the operation reaches that check within budget. With an unknown total
+the error does not report remaining samples. Count first or retry with
+a smaller request and a fresh budget.
+
+### Choose the evidence before reading
+
+A crafted file can contain valid frames inside another frame's samples.
+Local search and file table checks can return different samples from
+sequential decoding, or land past a frame that sequential decoding
+would reject. Only `Evidence::Anchored` guarantees agreement with
+sequential decoding on the same immutable source.
+
+Use `read_anchored` to require this guarantee before delivery. For a
+seek, supply a nonempty prepared index from a complete verification.
+For sequential playback start with a fresh cursor and pass `None` as
+the target. Continuing a locally checked read cannot upgrade its
+evidence, even if an index is supplied. Verification alone does not
+change what an unrelated local search can establish.
+
+### Estimate the cost of a file table
+
 Use `load_table` for direct access without a verification pass. Its
 offsets are relative to the first frame on disk and absolute in memory.
 Loading checks the structure even for discarded points. Verification
 checks every supplied real target. A broken table can be explicitly
 omitted on retry. A locally checked seek cannot vouch for the rest of
-the stream. Use `classify` with the application's maximum gap to decide
-whether a prepared index would be useful.
+the stream. A sparse table can require more
+requests than a search without a table. The reader walks the gap from
+a matched point. Classify the retained points before choosing a route.
+An unknown tail counts as sparse. Density alone does not guarantee that
+the operation fits the budget. For example, a caller accepting local
+evidence can choose search instead of walking a large gap.
+
+~~~rust
+use transit_audio_file_flac::{Budget, Class, Index};
+
+fn choose(index: Index<'_>, budget: Budget, max_gap: u64) -> Option<Index<'_>> {
+    (index.classify(max_gap, budget).class == Class::Dense).then_some(index)
+}
+~~~
+
+Pass the result to `Cursor::read`. For anchored seeks, prepare a denser
+index or allow more work instead of falling back to local search.
 
 ## Size the buffers
 
@@ -293,6 +334,7 @@ from inspection. A mismatched length or out-of-region span gives
 | `T.Order` | Out-of-order samples or real point after placeholder, entry start. |
 | `T.Offset` | Invalid or non-increasing offset, entry start. |
 | `T.Target` | Inconsistent extent, block or frame target, entry start. |
+| `S.Unanchored` | Missing prepared points for a strict seek or local evidence on continuation. Byte zero. |
 | `S.Changed`, `S.Closed` | Incompatible revision or input facts, or operation already terminated. Byte zero. |
 | `I.Read` | Missing or short reply at requested offset, or unsolicited input at zero. |
 | `B.Unresolved` | Cannot establish the requested range at the indicated search position or end. |

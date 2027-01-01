@@ -80,6 +80,7 @@ pub struct Delivery<'a, 's, 'p> {
     suffix_start: usize,
     candidate: Option<Candidate>,
     routed: bool,
+    no_probes: bool,
 }
 impl<'s> Cursor<'s> {
     /// Begin at sample zero. Reserve channels times maximum block cells.
@@ -93,6 +94,35 @@ impl<'s> Cursor<'s> {
     /// Next sample per channel.
     pub fn position(&self) -> u64 {
         self.pos
+    }
+    /// Read with the same delivery contract as [`Self::read`], requiring
+    /// [`Evidence::Anchored`] even for an empty interval. A seek requires
+    /// a nonempty index from sequential verification. A continuation
+    /// inherits the committed evidence and cannot upgrade it with an index.
+    /// A foreign index yields S.Changed. Missing evidence yields S.Unanchored
+    /// before any request or commit. Neither route uses local search.
+    pub fn read_anchored<'a, 'p>(
+        &'a mut self,
+        target: Option<u64>,
+        index: Option<Index<'a>>,
+        output: &'a mut [&'p mut [i32]],
+        staging: &'a mut [i32],
+        workspace: Workspace<'a>,
+        budget: Budget,
+    ) -> Read<Delivery<'a, 's, 'p>> {
+        if index.is_some_and(|i| i.source != self.source) {
+            return Err(fault("S.Changed", 0, 0));
+        }
+        let anchored = match target {
+            Some(_) => index.is_some_and(|i| i.anchored() && !i.points.is_empty()),
+            None => self.evidence == Evidence::Anchored,
+        };
+        if !anchored {
+            return Err(fault("S.Unanchored", 0, 0));
+        }
+        let mut delivery = self.read(target, index, output, staging, workspace, budget)?;
+        delivery.no_probes = true;
+        Ok(delivery)
     }
     /// Start an exact read or seek. None continues from the retained suffix.
     /// B.Unresolved means the target could not be established, including
@@ -146,6 +176,7 @@ impl<'s> Cursor<'s> {
             suffix_start: 0,
             candidate: None,
             routed: forward,
+            no_probes: false,
         })
     }
 }
@@ -238,6 +269,7 @@ impl Delivery<'_, '_, '_> {
         }
         let f = s.cap();
         if self.routed
+            && !self.no_probes
             && self.landing.route != Route::Forward
             && self.landing.route != Route::Prepared
             && self.landing.route != Route::Table
@@ -339,7 +371,14 @@ impl Delivery<'_, '_, '_> {
             let n = index.points.partition_point(|p| p.sample <= self.landing.first);
             if n > 0 {
                 let t = index.points[n - 1];
-                if t != p && (t.sample < d.samples || t.offset < d.offset) {
+                if t == p {
+                    // The fixed target selects one immutable predecessor.
+                    // Retire it even if numbering still needs another frame.
+                    // Keep routing pending until the strategy is known.
+                    self.index = None;
+                    // Walk the gap from this boundary without losing evidence.
+                    self.no_probes = true;
+                } else if t.sample < d.samples || t.offset < d.offset {
                     return Err(index::table_error(index.table_base, "T.Target", (n - 1) * index.stride as usize));
                 }
             }
