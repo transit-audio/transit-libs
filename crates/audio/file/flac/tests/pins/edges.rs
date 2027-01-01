@@ -19,6 +19,8 @@ fn short_frame_requires_explicit_native_extent() {
             let end = 42 + native as u64;
             assert_eq!(err.short_frame_end(), Some(end));
             assert_eq!(err.observed, Some(end));
+            assert_eq!(err.declared, None);
+            assert_eq!((err.byte, err.bit), (42 + first.len() as u64 + 5, 0));
             assert_eq!(d.observed_frame_bytes(), Some((first.len() as u64, first.len() as u64)));
             let mut retry = Decoder::new(prefix42(&prefix).unwrap(), 42, err.short_frame_end().unwrap(), LIMIT);
             advance(&mut retry, &first, 24);
@@ -62,7 +64,13 @@ fn explicit_lengths_fail_before_publication() {
     let mut d = decoder(&info(16, 16, 1, 16, 48000, 33), a.len() + b.len(), LIMIT);
     advance(&mut d, &a, 16);
     advance(&mut d, &b, 16);
-    assert_eq!(bad(d.finish(), "F.Total").byte, 21);
+    let e = bad(d.finish(), "F.Total");
+    assert_eq!((e.byte, e.bit), (21, 4));
+    let mut beyond = Decoder::new(prefix42(&mono(16)).unwrap(), 137, 93, LIMIT);
+    let e = refuse(&mut beyond, &a, "X.Truncated");
+    assert_eq!((e.byte, e.bit), (93, 0));
+    let e = bad(beyond.finish(), "X.Truncated");
+    assert_eq!((e.byte, e.bit), (93, 0));
     for (min, max) in [(13, 0), (0, 11)] {
         assert_eq!(reject(&bounded(min, max), &a, "F.FrameBytes").byte, 42);
     }

@@ -517,6 +517,10 @@ fn syntax_and_stable_fields() {
         let mut h = vec![255, 248, 96, 0, 0, 0];
         h[index] = byte;
         let e = reject(&mono(16), &seal(h, &b), rule);
+        if rule == "U.Rate" {
+            assert_eq!(e.observed, Some(44_100));
+            assert_eq!(e.short_frame_end(), None);
+        }
         if rule == "F.ReservedBit" {
             assert_eq!((e.byte, e.bit), (45, 7));
         }
@@ -610,7 +614,9 @@ fn nominal_and_final_bounds() {
     let p = info(16, 32, 1, 16, 48000, 0);
     let a = chunk(false, 0, 20);
     check(&p, &chunk(false, 0, 1), &[vec![-42]]);
-    reject(&p, &chunk(false, 0, 33), "F.BlockMax");
+    let oversized = reject(&p, &chunk(false, 0, 33), "F.BlockMax");
+    assert_eq!(oversized.observed, None);
+    assert_eq!(oversized.short_frame_end(), None);
     refuse(&mut decoder(&p, a.len() * 2, LIMIT), &chunk(false, 0, 15), "F.BlockMin");
     for (count, size) in [(3, 19), (2, 21)] {
         let mut d = decoder(&p, a.len() * count, LIMIT);

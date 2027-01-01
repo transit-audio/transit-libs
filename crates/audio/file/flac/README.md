@@ -145,7 +145,8 @@ length and inspect up to three bytes there. Exactly 128 remaining bytes
 beginning with `TAG` indicate a possible trailing tag. Other data without
 a sync can be junk. A following frame can instead indicate an invalid
 short block. Never discard data automatically. Supply an explicitly
-chosen native extent and repeat the checks. A CRC alone cannot establish
+chosen native extent and repeat the checks. The retry requires a new
+decoder and a second full pass from the first frame. Budget for both passes. A CRC alone cannot establish
 a complete recording.
 
 ## Verify and seek on a worker
