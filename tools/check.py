@@ -28,15 +28,17 @@ SMF = "transit-midi-file"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
 AIFF = "transit-audio-file-aiff"
+FLAC = "transit-audio-file-flac"
 WAV = "transit-audio-file-wav"
 DELAY = "transit-audio-delay"
 PUBLISH = "transit-realtime-publish"
-STANDALONE = {PUBLISH, RATE_MAP, CLOCK, SMF, WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
+STANDALONE = {PUBLISH, RATE_MAP, CLOCK, SMF, FLAC, WAV, DELAY, PEAK, NOTES, TIMECODE, MUSICAL, DEVICE_CLOCK, SMOOTHING, BIQUAD, PCM}
 PACKAGES = {PEAK: Path("crates/audio/peak"),
             "transit-audio-pan": Path("crates/audio/pan"),
             AIFF: Path("crates/audio/file/aiff"),
             DELAY: Path("crates/audio/delay"),
             PUBLISH: Path("crates/realtime/publish"),
+            FLAC: Path("crates/audio/file/flac"),
             WAV: Path("crates/audio/file/wav"),
             CLOCK: Path("crates/midi/clock"),
             SMF: Path("crates/midi/file"),

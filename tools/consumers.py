@@ -17,6 +17,7 @@ AIFF = "transit-audio-file-aiff"
 STANDALONE = {
     "transit-realtime-publish",
     "transit-audio-delay",
+    "transit-audio-file-flac",
     "transit-audio-file-wav",
     "transit-time-device-clock",
     "transit-audio-biquad", "transit-audio-pcm", "transit-audio-peak",

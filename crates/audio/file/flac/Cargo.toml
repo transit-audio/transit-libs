@@ -1,0 +1,12 @@
+[package]
+name = "transit-audio-file-flac"
+version = "0.1.0"
+description = "Native FLAC metadata inspection and exact signed sample decoding"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

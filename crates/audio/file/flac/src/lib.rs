@@ -1,0 +1,59 @@
+//! Bounded native FLAC inspection and sequential integer decoding.
+//!
+//! Inspect metadata headers with [Inspection], validate payloads separately
+//! with [validate_metadata], then supply one or more frames at a time to
+//! [Decoder::decode]. Samples retain their encoded channel order.
+//! Neither seek targets nor the optional audio digest are verified.
+#![doc = include_str!("../README.md")]
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
+mod frame;
+mod metadata;
+mod subframe;
+pub use frame::{Blocking, Decoder, Frame};
+pub use metadata::{Inspect, Inspection, Span, StreamInfo, Tags, prefix42, validate_metadata};
+pub use subframe::{Kind, Subframe};
+
+/// Explicit limits for one metadata region and each individual frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Cumulative metadata bytes including headers, excluding marker.
+    pub metadata_bytes: u64,
+    /// Maximum count including STREAMINFO.
+    pub metadata_blocks: u32,
+    /// Maximum size of each frame including both checksums.
+    pub frame_bytes: usize,
+    /// Maximum bit advances per frame including padding and checksums.
+    pub work: u64,
+}
+
+/// A refusal with an absolute location relative to the supplied stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fault {
+    /// Rule identifier. For NeedMore, retry with more data from the same origin.
+    pub rule: &'static str,
+    /// Zero-based byte offset.
+    pub byte: u64,
+    /// Bit offset counting from the high bit.
+    pub bit: u8,
+    /// Zero-based encoded subframe index for faults within a subframe.
+    pub channel: Option<u8>,
+    /// STREAMINFO value on a property mismatch or total tag bytes on tag refusal.
+    pub declared: Option<u64>,
+    /// Frame value on a property mismatch.
+    pub observed: Option<u64>,
+}
+impl Fault {
+    fn values(mut self, a: u64, b: u64) -> Self {
+        self.declared = Some(a);
+        self.observed = Some(b);
+        self
+    }
+}
+
+fn fault(rule: &'static str, byte: u64, bit: u8) -> Fault {
+    Fault { rule, byte, bit, channel: None, declared: None, observed: None }
+}
+type Read<T> = Result<T, Fault>;

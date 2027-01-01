@@ -92,6 +92,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "transit-audio-file-flac"
+version = "0.1.0"
+
+[[package]]
 name = "transit-audio-file-wav"
 version = "0.1.0"
 
