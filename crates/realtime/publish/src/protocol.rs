@@ -36,6 +36,31 @@ pub enum Read<const N: usize> {
     Contended,
 }
 
+/// One attempt. Failures describe the last sequence load and carry no data.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Observation<const N: usize> {
+    Value([u64; N], u64),
+    Empty(u64),
+    /// Odd on entry or validation.
+    Busy,
+    /// Validation observed a different even sequence.
+    Changed,
+}
+
+#[cfg(feature = "test-hooks")]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum ReadPoint {
+    AfterEven,
+    BeforeValidation,
+}
+
+#[cfg(feature = "test-hooks")]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum WritePoint {
+    AfterOdd,
+    BeforeEven,
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Exhausted;
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -80,40 +105,101 @@ impl<const N: usize> Snapshot<N> {
             return Err(InvalidAttempts);
         }
         for _ in 0..attempts {
-            let first = self.sequence.load(SeqCst);
-            if first & 1 != 0 {
-                continue;
-            }
-            let value = if self.present.load(SeqCst) == 0 {
-                Read::Empty(first)
-            } else {
-                Read::Value(core::array::from_fn(|i| self.words[i].load(SeqCst)), first)
-            };
-            if self.sequence.load(SeqCst) == first {
+            if let Ok(value) = self.attempt(
+                #[cfg(feature = "test-hooks")]
+                |_| {},
+            ) {
                 return Ok(value);
             }
         }
         Ok(Read::Contended)
     }
+
+    /// Validate one observation without retrying or pausing.
+    #[inline]
+    pub fn observe(&self) -> Observation<N> {
+        Self::detail(self.attempt(
+            #[cfg(feature = "test-hooks")]
+            |_| {},
+        ))
+    }
+
+    /// Test only. The callback can block. Odd entry skips both points.
+    #[cfg(feature = "test-hooks")]
+    pub fn observe_with(&self, hook: impl FnMut(ReadPoint)) -> Observation<N> {
+        Self::detail(self.attempt(hook))
+    }
+
+    #[inline]
+    fn detail(result: Result<Read<N>, u64>) -> Observation<N> {
+        match result {
+            Ok(Read::Value(words, seq)) => Observation::Value(words, seq),
+            Ok(Read::Empty(seq)) => Observation::Empty(seq),
+            Ok(Read::Contended) => unreachable!(),
+            Err(last) if last & 1 != 0 => Observation::Busy,
+            Err(_) => Observation::Changed,
+        }
+    }
+
+    #[inline]
+    fn attempt(&self, #[cfg(feature = "test-hooks")] mut hook: impl FnMut(ReadPoint)) -> Result<Read<N>, u64> {
+        let first = self.sequence.load(SeqCst);
+        if first & 1 != 0 {
+            return Err(first);
+        }
+        #[cfg(feature = "test-hooks")]
+        hook(ReadPoint::AfterEven);
+        let value = if self.present.load(SeqCst) == 0 {
+            Read::Empty(first)
+        } else {
+            Read::Value(core::array::from_fn(|i| self.words[i].load(SeqCst)), first)
+        };
+        #[cfg(feature = "test-hooks")]
+        hook(ReadPoint::BeforeValidation);
+        let last = self.sequence.load(SeqCst);
+        if last == first { Ok(value) } else { Err(last) }
+    }
 }
 
 impl<const N: usize, H: Handle<Target = Snapshot<N>>> Writer<N, H> {
     pub fn publish(&mut self, words: &[u64; N]) -> Result<u64, Exhausted> {
-        self.write(Some(words))
+        self.write(
+            Some(words),
+            #[cfg(feature = "test-hooks")]
+            |_| {},
+        )
     }
     pub fn publish_empty(&mut self) -> Result<u64, Exhausted> {
-        self.write(None)
+        self.write(
+            None,
+            #[cfg(feature = "test-hooks")]
+            |_| {},
+        )
     }
-    fn write(&mut self, words: Option<&[u64; N]>) -> Result<u64, Exhausted> {
+    /// Test only. None publishes absence. Discard the slot if the hook unwinds.
+    #[cfg(feature = "test-hooks")]
+    pub fn publish_with(&mut self, words: Option<&[u64; N]>, hook: impl FnMut(WritePoint)) -> Result<u64, Exhausted> {
+        self.write(words, hook)
+    }
+    fn write(&mut self, words: Option<&[u64; N]>, #[cfg(feature = "test-hooks")] mut hook: impl FnMut(WritePoint)) -> Result<u64, Exhausted> {
         let slot = &*self.0;
         let next = slot.sequence.load(SeqCst).checked_add(2).ok_or(Exhausted)?;
+        #[cfg(feature = "test-hooks")]
+        if next & 1 != 0 {
+            // A previous callback unwound. Never turn the odd marker into a readable sequence.
+            return Err(Exhausted);
+        }
         slot.sequence.store(next - 1, SeqCst);
+        #[cfg(feature = "test-hooks")]
+        hook(WritePoint::AfterOdd);
         slot.present.store(u64::from(words.is_some()), SeqCst);
         if let Some(values) = words {
             for (word, &value) in slot.words.iter().zip(values) {
                 word.store(value, SeqCst);
             }
         }
+        #[cfg(feature = "test-hooks")]
+        hook(WritePoint::BeforeEven);
         slot.sequence.store(next, SeqCst);
         Ok(next)
     }

@@ -73,6 +73,12 @@ jobs:
           cargo test --locked --release -p transit-audio-file-wav
       - run: cargo test --locked -p transit-audio-delay
       - run: cargo test --locked --release -p transit-realtime-publish --features arc
+      - run: cargo test --locked --release -p transit-realtime-publish --all-features --test hooks
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: |
+          rustup component add llvm-tools-preview
+          python tools/verification/publication_compare.py
+          cargo run --locked --release -p transit-realtime-publish --features test-hooks --example collisions
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: cargo run --locked --release -p transit-realtime-publish --example cost
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'

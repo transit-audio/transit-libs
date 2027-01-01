@@ -108,6 +108,12 @@ def verify(tmp):
         tests.mkdir()
         if name in STANDALONE or name in (AIFF, "transit-audio-resample", "transit-audio-loudness"):
             shutil.copy(dest / "tests/pins.rs", tests)
+            if name == "transit-realtime-publish":
+                with (app / "Cargo.toml").open("a", encoding="utf8") as manifest:
+                    manifest.write(f'[features]\ntest-hooks = ["{name}/test-hooks"]\n')
+                shutil.copy(dest / "tests/hooks.rs", tests)
+                cargo(app, "test", "--locked", "--features", "test-hooks", "--test", "hooks")
+                cargo(app, "build", "--locked", "--release", "--features", f"{name}/arc")
             if name == "transit-time-musical":
                 shutil.copy(dest / "tests/meter.rs", tests)
                 shutil.copy(dest / "tests/grid.rs", tests)

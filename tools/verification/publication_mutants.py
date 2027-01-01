@@ -5,7 +5,7 @@ import tempfile
 
 BASE = Path(__file__).resolve().parents[2] / "crates/realtime/publish"
 SOURCE = (BASE / "src/protocol.rs").read_text(encoding="utf8")
-RELOAD = "self.sequence.load(SeqCst) == first"
+RELOAD = "last == first"
 ODD = "slot.sequence.store(next - 1, SeqCst);"
 MUTATIONS = {
     "no validation": (RELOAD, "true"),

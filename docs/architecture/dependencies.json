@@ -233,7 +233,8 @@
       "version": "0.1.0",
       "workspace": true,
       "features": [
-        "arc"
+        "arc",
+        "test-hooks"
       ],
       "production": true,
       "tier": 0

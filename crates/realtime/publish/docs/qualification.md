@@ -2,6 +2,33 @@
 
 Candidate evidence only. No application adoption claim.
 
+## Observation and collision checks
+
+Run `cargo test --locked -p transit-realtime-publish --all-features`
+in a dedicated test invocation. The named callbacks force odd entry,
+odd validation and completed replacement across both presence transitions.
+The waiting tests use timeouts only for deadlock detection. The archive
+consumer runs the same tests with the feature forwarded.
+
+Run `cargo run --locked --release -p transit-realtime-publish --features test-hooks --example collisions`.
+Each result is a batch average per sixteen failed attempts. Busy holds a
+writer at odd. Changed includes a full same-thread twelve-word publication
+per attempt before validation. Compare pause versus no pause within a
+case. Do not treat the difference between cases as reader cost. Both
+include assertions and black boxes. Neither models scheduling or workload
+frequency. Inspect the separate uninstrumented tail measurements too.
+
+Install `rustup component add llvm-tools-preview` and run
+`python tools/verification/publication_compare.py` at the repository
+root with full Git history. The script compares optimized native code
+to a8ef0c5e with the same compiler, for default and arc builds. Inspect
+the dumps under target/publication-lowering. Check the successful
+twelve-word copy, its validation and the absence path for extra calls,
+loads or decisions. Instruction scheduling, branch labels and registers
+can differ for the detailed return type. The historical read and write
+probes also report normalized instruction equality. A target argument
+is for cross-inspection only and cannot qualify native execution.
+
 ## Schedules
 
 Run `cargo test -p transit-realtime-publish --all-features --test schedules -- --nocapture`.

@@ -86,6 +86,7 @@ jobs:
       - run: cargo test -p transit-audio-pcm --locked
       - run: cargo test -p transit-midi-notes --locked
       - run: cargo test -p transit-realtime-publish --features arc --locked
+      - run: cargo test -p transit-realtime-publish --all-features --locked
       - if: runner.os == 'Linux'
         run: python tools/verification/publication_mutants.py
       - run: cargo test -p transit-audio-peak --locked

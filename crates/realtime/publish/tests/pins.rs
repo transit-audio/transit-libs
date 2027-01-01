@@ -10,12 +10,15 @@ fn limits_clear_and_reacquire() {
         assert_eq!(slot.read(invalid), Err(InvalidAttempts));
     }
     assert_eq!(slot.read(1), Ok(Read::Empty(0)));
+    assert_eq!(slot.observe(), Observation::Empty(0));
     let mut writer = Snapshot::writer(&slot).unwrap();
     assert!(Snapshot::writer(&slot).is_none());
     assert_eq!(writer.publish(&[0; 19]), Ok(2));
     assert_eq!(slot.read(16), Ok(Read::Value([0; 19], 2)));
+    assert_eq!(slot.observe(), Observation::Value([0; 19], 2));
     assert_eq!(writer.publish_empty(), Ok(4));
     assert_eq!(slot.read(1), Ok(Read::Empty(4)));
+    assert_eq!(slot.observe(), Observation::Empty(4));
     drop(writer);
     assert_eq!(Snapshot::writer(&slot).unwrap().publish(&[u64::MAX; 19]), Ok(6));
     assert_eq!(slot.read(2), Ok(Read::Value([u64::MAX; 19], 6)));

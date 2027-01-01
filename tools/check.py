@@ -120,7 +120,20 @@ def edges(pkg):
             require(d["req"] == "^0.1.0" and Path(d["path"]) == PACKAGES[expected].resolve(), d)
 
 
+def shipping_features(*features):
+    tree = subprocess.check_output(
+        ["cargo", "tree", "--locked", "--workspace", "--target", "all",
+         "-e", "normal,build", "--no-dedupe", "--prefix", "none", "-f", "{p}|{f}", *features],
+        text=True)
+    rows = [line.rsplit("|", 1)[1].split(",") for line in tree.splitlines()
+            if line.startswith(PUBLISH + " v")]
+    require(rows, "missing snapshot package")
+    require(all("test-hooks" not in row for row in rows), "test-hooks in shipping graph")
+
+
 def workspace():
+    shipping_features()
+    shipping_features("--features", PUBLISH + "/arc")
     root = tomllib.loads(Path("Cargo.toml").read_text())
     require(set(root) == {"workspace"} and root["workspace"]["resolver"] == "3", root.keys())
     require(sorted(root["workspace"]["members"]) == sorted(p.as_posix() for p in PACKAGES.values()),
@@ -150,7 +163,7 @@ def workspace():
         require(Path(p["manifest_path"]) == (directory / "Cargo.toml").resolve(), name)
         require(p["edition"] == "2024" and p["rust_version"] == "1.90"
                 and p["version"] == "0.1.0" and p["license"] == "MIT OR Apache-2.0"
-                and p["features"] == ({"arc": []} if name == PUBLISH else {}), name)
+                and p["features"] == ({"arc": [], "test-hooks": []} if name == PUBLISH else {}), name)
         require(not (directory / "build.rs").exists() and all(
             t["kind"][0] in ("lib", "test", "bench", "example") for t in p["targets"]), name)
         edges(p)
@@ -233,6 +246,13 @@ def markdown_encoding(path, text):
 
 
 def negative_cases():
+    try:
+        shipping_features("--features", PUBLISH + "/arc," + PUBLISH + "/test-hooks")
+    except ValueError as error:
+        if str(error) != "test-hooks in shipping graph":
+            raise
+    else:
+        raise ValueError("accepted test-hooks in shipping graph")
     markdown_encoding("valid.md", "\u00c2ge \u00b7 JSON")
     try:
         markdown_encoding("nested/bad.md", "graph\n\u00c2\u00b7 JSON")

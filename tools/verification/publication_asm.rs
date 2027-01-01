@@ -8,6 +8,12 @@ pub fn snapshot_read(s: &Snapshot<12>) -> Result<Read<12>, InvalidAttempts> {
     s.read(1)
 }
 
+#[cfg(detail)]
+#[inline(never)]
+pub fn snapshot_observe(s: &Snapshot<12>) -> Observation<12> {
+    s.observe()
+}
+
 #[inline(never)]
 pub fn snapshot_write(w: &mut Writer<2, &Snapshot<2>>, data: &[u64; 2]) -> Result<u64, Exhausted> {
     w.publish(data)

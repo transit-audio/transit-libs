@@ -10,6 +10,7 @@ readme = "README.md"
 
 [features]
 arc = []
+test-hooks = []
 
 [lints]
 workspace = true
