@@ -58,7 +58,7 @@ fn fault(e: smf::Error) -> Fault {
     let problem = match e.reason {
         Reason::Malformed(m) => match m {
             Malformed::NotMidiFile => Problem::Signature,
-            Malformed::Truncated { declared, available } => Problem::Short(declared, available),
+            Malformed::Truncated { declared, available } | Malformed::TrackOverrun { declared, available } => Problem::Short(declared, available),
             Malformed::TrackCount { declared, found } => Problem::Count(declared as u16, found),
             Malformed::Interrupted { opening, .. } => Problem::Interrupted(opening),
             Malformed::Unterminated { opening } => Problem::Unclosed(opening),
@@ -104,7 +104,7 @@ fn identity(k: Kind) -> Vec<u8> {
 impl Adapter for Bridge {
     fn read(input: &[u8], limit: Ceiling) -> Result<Report, Fault> {
         let f = File::parse(input, settings(limit)).map_err(fault)?;
-        let events = f
+        let events: Vec<_> = f
             .tracks()
             .flat_map(|t| t.events())
             .map(|e| oracle::Event {
@@ -117,10 +117,13 @@ impl Adapter for Bridge {
                 continuation: matches!(e.kind, Kind::Continue(_)),
             })
             .collect();
+        assert_eq!(events.len(), f.event_count());
         Ok(Report { format: f.format(), division: f.division(), tracks: f.track_count() as u16, count: f.event_count(), events })
     }
     fn count(input: &[u8]) -> Result<usize, Fault> {
-        File::parse(input, Limits::UNLIMITED).map(File::event_count).map_err(fault)
+        let f = File::parse(input, Limits::UNLIMITED).map_err(fault)?;
+        assert_eq!(f.tracks().flat_map(|track| track.events()).count(), f.event_count());
+        Ok(f.event_count())
     }
     fn rewrite(input: &[u8], limit: Ceiling, dest: &mut [u8]) -> Result<usize, Fault> {
         File::parse(input, Limits::UNLIMITED).and_then(|f| f.write(settings(limit), dest)).map_err(fault)

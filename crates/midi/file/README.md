@@ -4,6 +4,11 @@ Read and write Standard MIDI files in memory without allocation. Validate the
 whole input once, then borrow tracks and events. Supply your own limits and
 destination storage. There is no dependency on a transport or tempo map.
 
+[Diagnostic rules and byte locations](docs/adr/0002-diagnostics.md)
+describe the closed error enums. Match the variants for program logic.
+Supported targets have 32-bit or 64-bit pointers. The writer takes immutable
+event slices or a complete validated file. Supply slices to export a subset.
+
 ~~~rust
 use transit_midi_file::{encoded_len, write, Event, File, Kind, Limits, Message};
 

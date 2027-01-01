@@ -10,6 +10,19 @@ The [MIDI Association SMF specification](https://midi.org/standard-midi-files)
 (v4.2.1) defines channel, data byte and time code conventions. PDF page numbers
 below include the cover. No reference recordings or existing parser are required.
 
+Separate authors received a frozen behavior profile in isolated empty directories
+for the implementation and the synthetic oracle. The integration review checked
+their command records for outside sources. This was procedural isolation without
+an OS sandbox. Neither author used another parser or consumer code. Verified
+publisher copies (SHA-256) were
+
+- `RP-001_v1-0_Standard_MIDI_Files_Specification_96-1-4.pdf`
+  `FDB65BD58CD92981273468954B46FE7E915B1F8B5697F55EAEC0D475895762B8`
+- `M1_v4-2-1_MIDI_1-0_Detailed_Specification_96-1-4.pdf`
+  `93CBD078D9F57CD5B20349BBD08FD877F057A74E61CF923A7CEC5F1B65BC80C4`
+
+See [diagnostic rules](0002-diagnostics.md) for failure locations.
+
 ## Supported files
 
 Accept bare formats 0 and 1 with positive ticks per quarter. Format 0 has

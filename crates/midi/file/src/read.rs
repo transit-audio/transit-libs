@@ -8,7 +8,11 @@ struct Cursor<'a> {
 impl<'a> Cursor<'a> {
     fn take(&mut self, p: Place, n: usize) -> Result<&'a [u8], Error> {
         let Some((head, tail)) = self.bytes.split_at_checked(n) else {
-            return Err(p.bad(self.pos + self.bytes.len(), Malformed::Truncated { declared: n as u64, available: self.bytes.len() as u64 }));
+            let declared = n as u64;
+            let available = self.bytes.len() as u64;
+            let fault =
+                if p.event.is_some() { Malformed::TrackOverrun { declared, available } } else { Malformed::Truncated { declared, available } };
+            return Err(p.bad(self.pos + self.bytes.len(), fault));
         };
         self.bytes = tail;
         self.pos += n;
@@ -157,6 +161,8 @@ impl<'a> File<'a> {
         Chunks { cursor: Cursor { bytes: self.bytes, pos: 0 }, ordinal: 0 }
     }
     /// Tracks in physical order, skipping other chunks.
+    /// Each call scans from the start. Use one iterator for all tracks.
+    /// Repeatedly calling `tracks().nth(k)` can take quadratic time.
     pub fn tracks(self) -> impl Iterator<Item = Track<'a>> + Clone {
         self.chunks().filter(|c| &c.id == b"MTrk").enumerate().map(|(index, chunk)| Track { index, chunk })
     }
@@ -210,19 +216,15 @@ impl<'a> Events<'a> {
         let c = &mut self.cursor;
         let s = &mut self.state;
         let offset = c.pos;
-        let mut p = Place { track: Some(self.track), chunk: Some(self.chunk), event: Some(self.ordinal), tick: None };
+        let mut p = Place { track: Some(self.track), chunk: Some(self.chunk), event: Some(self.ordinal), tick: Some(s.tick) };
         if c.bytes.is_empty() {
-            p.tick = Some(s.tick);
-            if let Some(opening) = s.opening {
-                return Err(p.bad(offset, Unterminated { opening }));
-            }
+            s.require_closed()?;
             if !s.ended {
                 return Err(p.bad(offset, MissingEnd));
             }
             return Ok(None);
         }
         if s.ended {
-            p.tick = Some(s.tick);
             return Err(p.bad(offset, AfterEnd));
         }
         p.check(offset, Resource::Events, total as u64 + 1, limits.events as u64)?;

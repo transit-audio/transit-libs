@@ -120,7 +120,7 @@ impl Sink<'_> {
                 if s.ended {
                     return Err(p.bad(self.pos, Malformed::AfterEnd));
                 }
-                p.tick = None;
+                p.tick = Some(s.tick);
                 total += 1;
                 p.check(self.pos, Resource::Events, total as u64, self.limits.events as u64)?;
                 s.advance(&mut p, self.pos, e.delta, self.limits)?;

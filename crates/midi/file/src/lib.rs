@@ -42,13 +42,21 @@ impl Limits {
 /// Quantity that exceeded a caller-supplied bound.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Resource {
+    /// Input length or proposed output end beyond the readable limit.
     InputBytes,
+    /// Proposed output end or caller buffer capacity exceeded.
     OutputBytes,
+    /// Count of all chunks including the header.
     Chunks,
+    /// Declared track count in the header.
     Tracks,
+    /// Declared or proposed body size of a single track.
     TrackBytes,
+    /// Total events including explicit and synthesized ends.
     Events,
+    /// Byte length of one meta or system payload.
     PayloadBytes,
+    /// Absolute tick within one track.
     Ticks,
 }
 
@@ -56,61 +64,104 @@ pub enum Resource {
 /// counts from the start of the requested field within its enclosing extent.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Malformed {
+    /// Missing initial MThd signature at byte zero.
     NotMidiFile,
+    /// First unavailable file byte in a chunk header or declared body.
     Truncated { declared: u64, available: u64 },
+    /// First unavailable track byte in an event, even at physical EOF.
+    TrackOverrun { declared: u64, available: u64 },
+    /// Header size field declares fewer than six bytes.
     ShortHeader(u32),
+    /// Another MThd signature at this chunk start.
     RepeatedHeader,
+    /// First surplus track header or file end before all declared tracks.
     TrackCount { declared: usize, found: usize },
+    /// Header count outside 1..=65535 or other than one for format zero.
     InvalidTrackCount(usize),
+    /// Invalid division field, including zero ticks or unknown time code rate.
     Division(u16),
+    /// Fourth VLQ byte still has the continuation bit set.
     VlqTooLong,
+    /// First VLQ byte of a multi-byte encoding below 128.
     PaddedSmallVlq,
+    /// Writer delta at event start exceeds 28 bits.
     Delta(u32),
+    /// Data byte where a channel status was needed.
     MissingStatus,
+    /// Disallowed status at the event status position.
     Status(u8),
+    /// Writer channel above 15 at the proposed status position.
     Channel(u8),
+    /// Channel data byte above 127 at its byte position.
     Data(u8),
+    /// Writer pitch bend above 16383 at the first data position.
     Bend(u16),
+    /// Meta type byte above 127.
     MetaType(u8),
+    /// First missing byte of a fixed meta prefix.
     ShortMeta { ty: u8, minimum: usize, found: usize },
+    /// Sequence type after tick zero or a transmitted event.
     SequencePosition,
+    /// Name type after tick zero.
     NamePosition,
+    /// Channel prefix payload above 15.
     Prefix(u8),
+    /// SMPTE offset type outside track zero.
     OffsetTrack,
+    /// Invalid offset field at its own payload byte.
     OffsetField(u8),
+    /// Key signature count byte outside -7..=7.
     Key(i8),
+    /// Mode byte other than zero or one.
     Mode(u8),
+    /// Track end without an end marker.
     MissingEnd,
+    /// First byte after the end marker.
     AfterEnd,
+    /// Intervening status while an exclusive is open.
     Interrupted { status: u8, opening: usize },
+    /// Exclusive terminator before the final payload byte.
     EmbeddedTerminal,
+    /// Invalid exclusive data byte at its own position.
     ExclusiveData(u8),
+    /// Opening F0 of a message still open at end marker or track end.
     Unterminated { opening: usize },
+    /// Writer continuation status without an open exclusive.
     UnexpectedContinuation,
+    /// Writer escape status while an exclusive is open.
     EscapeDuringExclusive,
+    /// Writer length field cannot represent this payload.
     PayloadLength(usize),
+    /// Writer operation would exceed the four-byte track size.
     TrackLength(u64),
 }
 
 /// Recognized but unsupported encodings.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Unsupported {
+    /// Format field other than zero or one.
     Format(u16),
+    /// Valid SMPTE division field in a metrical-only profile.
     TimeCode(u16),
 }
 
 /// Additional restrictions of this reader and writer.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Profile {
+    /// Zero microseconds per quarter at the start of the tempo payload.
     ZeroTempo,
 }
 
 /// Stable classification and failure details.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Reason {
+    /// Wire grammar or writer value violation.
     Malformed(Malformed),
+    /// Encoding outside the supported subset.
     Unsupported(Unsupported),
+    /// Additional file contract violation.
     Profile(Profile),
+    /// Limit at the checked field or operation start, or first unavailable output byte for a short buffer.
     Resource { resource: Resource, required: u64, ceiling: u64 },
 }
 
@@ -122,9 +173,27 @@ pub struct Error {
     pub chunk: Option<usize>,
     pub track: Option<usize>,
     pub event: Option<usize>,
+    /// Last reached track tick before admission or a valid delta, then the event tick.
     pub tick: Option<u64>,
     pub reason: Reason,
 }
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{:?} at byte {}", self.reason, self.offset)?;
+        if let Some(track) = self.track {
+            write!(f, ", track {track}")?;
+        }
+        if let Some(event) = self.event {
+            write!(f, ", event {event}")?;
+        }
+        if let Some(tick) = self.tick {
+            write!(f, ", tick {tick}")?;
+        }
+        Ok(())
+    }
+}
+impl core::error::Error for Error {}
 
 #[derive(Default, Clone, Copy)]
 struct Place {
@@ -276,7 +345,7 @@ const MAX: u32 = 0x0fff_ffff;
 struct State {
     tick: u64,
     running: Option<u8>,
-    opening: Option<usize>,
+    opening: Option<(usize, Place)>,
     transmitted: bool,
     ended: bool,
 }
@@ -292,7 +361,7 @@ impl State {
     }
 
     fn status(&mut self, p: Place, at: usize, status: u8) -> Result<(), Error> {
-        if let Some(opening) = self.opening
+        if let Some((opening, _)) = self.opening
             && matches!(status, 0x80..=0xf0)
         {
             return Err(p.bad(at, Malformed::Interrupted { status, opening }));
@@ -302,7 +371,7 @@ impl State {
             self.transmitted = true;
         }
         if status == 0xf0 {
-            self.opening = Some(at);
+            self.opening = Some((at, p));
         }
         Ok(())
     }
@@ -321,6 +390,12 @@ impl State {
         }
         Ok(())
     }
+    fn require_closed(&self) -> Result<(), Error> {
+        if let Some((opening, place)) = self.opening {
+            return Err(place.bad(opening, Malformed::Unterminated { opening }));
+        }
+        Ok(())
+    }
     fn meta_type(&self, p: Place, at: usize, ty: u8) -> Result<(), Error> {
         use Malformed::*;
         let why = match ty {
@@ -328,7 +403,7 @@ impl State {
             0 if self.tick != 0 || self.transmitted => SequencePosition,
             3 if self.tick != 0 => NamePosition,
             0x54 if p.track != Some(0) => OffsetTrack,
-            0x2f if self.opening.is_some() => Unterminated { opening: self.opening.unwrap_or_default() },
+            0x2f => return self.require_closed(),
             _ => return Ok(()),
         };
         Err(p.bad(at, why))
