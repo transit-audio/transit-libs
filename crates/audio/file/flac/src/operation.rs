@@ -35,10 +35,10 @@ impl Source {
             return Err(fault("X.Truncated", self.extent, 0));
         }
         if self.audio - 4 > self.limits.metadata_bytes || self.limits.metadata_blocks == 0 {
-            return Err(budget(4));
+            return Err(budget(4, if self.audio - 4 > self.limits.metadata_bytes { Counter::MetadataBytes } else { Counter::MetadataBlocks }));
         }
         if self.audio - 42 > u64::from(self.limits.metadata_blocks - 1) * (0xffffff + 4) {
-            return Err(budget(42));
+            return Err(budget(42, Counter::MetadataBlocks));
         }
         Ok(())
     }
@@ -133,8 +133,8 @@ pub struct Workspace<'a> {
     pub packed: &'a mut [u8],
 }
 
-fn budget(at: u64) -> Fault {
-    fault("B.Budget", at, 0)
+fn budget(at: u64, counter: Counter) -> Fault {
+    limited(at, 0, counter)
 }
 fn storage() -> Fault {
     fault("B.Storage", 0, 0)
@@ -178,16 +178,34 @@ impl<'a> Engine<'a> {
             _ => Err(fault("I.Read", 0, 0)),
         }
     }
+    fn available(&self, at: u64, old: u64) -> Read<u64> {
+        if at >= self.source.extent {
+            return Err(fault("X.Truncated", self.source.extent, 0));
+        }
+        if self.cost.requests == self.budget.requests {
+            return Err(budget(at, Counter::Requests));
+        }
+        let mut cap = self.source.extent - at;
+        for (n, counter) in [
+            (self.budget.bytes - self.cost.bytes, Counter::Bytes),
+            (self.left() / 8, Counter::Work),
+            (self.source.limits.frame_bytes as u64, Counter::FrameBytes),
+            (self.source.limits.work / 8, Counter::FrameWork),
+            (isize::MAX as u64, Counter::AddressSpace),
+        ] {
+            if n <= old {
+                return Err(budget(at, counter));
+            }
+            cap = cap.min(n);
+        }
+        Ok(cap)
+    }
     fn request<T>(&mut self, at: u64, want: u64) -> Read<Step<T>> {
-        let physical = self.source.extent.checked_sub(at).ok_or(fault("X.Truncated", at, 0))?;
-        if physical == 0 {
-            return Err(fault("X.Truncated", at, 0));
+        let len = want.min(self.available(at, 0)?);
+        if len == 0 {
+            return Err(unresolved(at));
         }
-        let len = want.min(physical).min(isize::MAX as u64).min(self.left() / 8);
         let c = &mut self.cost;
-        if len == 0 || c.requests == self.budget.requests || len > self.budget.bytes - c.bytes || c.work == self.budget.work {
-            return Err(budget(at));
-        }
         if self.end.is_some_and(|end| end != at) {
             c.noncontiguous += 1
         }
@@ -202,16 +220,20 @@ impl<'a> Engine<'a> {
     fn frame_request<T>(&mut self, at: u64, old: usize) -> Read<Step<T>> {
         let n =
             if old == 0 { self.source.hint() } else { (old as u64 * 2).min(self.source.limits.frame_bytes as u64).min(self.source.limits.work / 8) };
-        let n = n.min(self.left() / 8).min(self.budget.bytes - self.cost.bytes).min(isize::MAX as u64);
-        if n <= old as u64 {
-            return Err(budget(at));
-        }
+        let n = n.min(self.available(at, old as u64)?);
         self.request(at, n)
     }
     fn bits<'b>(&self, at: u64, data: &'b [u8]) -> Bits<'b> {
         let mut limits = self.source.limits;
         limits.work = limits.work.min(self.left());
-        Bits { data, origin: at, remaining: self.source.extent - at, limits, pos: 0 }
+        Bits {
+            data,
+            origin: at,
+            remaining: self.source.extent - at,
+            limits,
+            pos: 0,
+            work_counter: if self.left() < self.source.limits.work { Counter::Work } else { Counter::FrameWork },
+        }
     }
     fn header(&mut self, d: Decoder, data: &[u8]) -> Read<Header> {
         let mut b = self.bits(d.offset, data);

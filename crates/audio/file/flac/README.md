@@ -153,7 +153,8 @@ a complete recording.
 This self-contained mono example has 16 copies of the code −7.
 It verifies the audio checksum and saves a frame index, then requests
 three samples at position 11. For a file, first inspect and validate
-metadata and pass any complete seek table payload to `verify`.
+metadata and pass any complete seek table to `verify`.
+Combine the `Span` from `Inspection::table()` and its bytes in a `Table`.
 Use a unique revision per immutable source. Changing the source invalidates
 the inspection, points, cursor and every outstanding operation.
 
@@ -271,17 +272,19 @@ indexes trade sequential validation and storage for direct access. Use
 stride one when the caller can store every coded frame boundary.
 
 For scale, on x86-64 Windows with Rust 1.99.1 a point occupies 24 bytes,
-a cursor 272, a delivery 1,120, a count operation 480 and a verification
-operation 672, excluding borrowed buffers. These sizes are build-specific.
+a cursor 272, a delivery 1,128, a count operation 480 and a verification
+operation 680, excluding borrowed buffers. These sizes are build-specific.
 The decoder uses fixed state, a maximum of 32 predictor coefficients
 and no recursive traversal. Check the linked stack on constrained targets.
 
 ## Operation diagnostics
 
 The frame diagnostics above also apply during traversal. These additional
-rules have bit zero and no channel. For table entries, `byte` is relative
-to the **table payload** and `declared` is the original zero-based entry
-index, even after thinning.
+rules have bit zero and no channel. For table entries, `byte` is the
+absolute byte in the supplied stream and `declared` is the original
+zero-based entry index, even after thinning. Include the payload span
+from inspection. A mismatched length or out-of-region span gives
+`M.Extent` at the supplied payload offset.
 
 | Rule | Meaning and position |
 | --- | --- |
@@ -299,5 +302,28 @@ offset. Operation storage failures report `B.Storage` at zero. An operation
 budget refusal reports `B.Budget` at the attempted request or probe,
 at the table start for initial table admission, or at a frame being
 checked against the table.
+
+On `B.Budget`, inspect `fault.counter` to distinguish metadata bytes,
+metadata blocks, per-frame bytes or work, operation requests, bytes,
+work, candidate count and addressable storage. Other faults carry no
+counter. Read fields directly or use a pattern with `..` to allow
+extension.
+
+### Measure the read path
+
+Run the stereo sample checks and in-memory timing on a release build.
+
+~~~sh
+cargo test --locked --release -p transit-audio-file-flac --test pins cost::refill_cost -- --ignored --exact --nocapture
+~~~
+
+The probe times 16 operations at each rate and depth, with eight cursors
+for reads. The 4,096-sample indexed series combines eight locations with
+eight forward continuations. The larger series reads 65,536 samples per
+channel. Count and verification traverse the same verbatim stream.
+Samples are checked outside the timed region. Report machine load and
+compiler alongside the results. The nearest-rank 95th percentile of
+16 measurements is the maximum. Disk and scheduling delays are outside
+these measurements.
 
 Licensed under MIT OR Apache-2.0. See the package NOTICE file.

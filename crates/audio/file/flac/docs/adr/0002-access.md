@@ -47,3 +47,18 @@ message splits and reference digests. Keep external examples and tools
 outside the package. The runnable mono example uses independently
 constructed samples, a constant block and its expected checksum.
 Distinguish interpreted big-endian tests from native execution.
+
+## Diagnostic amendment before adoption
+
+A refusal that names only a budget cannot tell the caller which limit
+to raise. Keep the rule string and add a typed counter. Make Fault
+non-exhaustive before first adoption. Match fields with a rest pattern
+and read returned faults instead of constructing them. This affects
+struct literals on development revisions. Avoid encoding counter
+identities in the observed sample properties.
+
+A payload slice alone cannot locate its first byte. Pass the inspection
+span together with the unthinned payload and check its length and extent.
+Keep physical positions through index thinning and delayed target checks.
+Test nonzero table offsets and single-counter exhaustion. Reopen if an
+additional resource class or different source representation is needed.

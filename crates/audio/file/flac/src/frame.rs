@@ -1,4 +1,4 @@
-use crate::{Fault, Limits, Read, StreamInfo, Subframe, fault, subframe};
+use crate::{Counter, Fault, Limits, Read, StreamInfo, Subframe, fault, limited, subframe};
 
 /// Blocking behavior of the committed prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +50,7 @@ pub(crate) struct Bits<'a> {
     remaining: u64,
     limits: Limits,
     pos: u64,
+    work_counter: Counter,
 }
 impl Bits<'_> {
     pub(crate) fn mark(&self) -> Mark {
@@ -67,12 +68,12 @@ impl Bits<'_> {
                 return Err(m.err("X.Truncated"));
             }
             if i >= self.limits.frame_bytes || self.pos >= self.limits.work {
-                return Err(m.err("B.Budget"));
+                return Err(limited(m.0, m.1, if i >= self.limits.frame_bytes { Counter::FrameBytes } else { self.work_counter }));
             }
             let byte = *self.data.get(i).ok_or_else(|| m.err("NeedMore"))?;
             let n = width.min(8 - m.1);
             if self.limits.work - self.pos < u64::from(n) {
-                return Err(Mark(m.0, m.1 + (self.limits.work - self.pos) as u8).err("B.Budget"));
+                return Err(limited(m.0, m.1 + (self.limits.work - self.pos) as u8, self.work_counter));
             }
             let piece = (byte << m.1) >> (8 - n);
             value = (value << n) | u64::from(piece);
@@ -363,7 +364,7 @@ impl Decoder {
     /// zero-width coding can expand to a full block even with few input bits.
     pub fn decode(&mut self, bytes: &[u8], scratch: &mut [i64], planes: &mut [&mut [i32]]) -> Read<Frame> {
         let remaining = self.extent.checked_sub(self.offset).ok_or(fault("X.Truncated", self.extent, 0))?;
-        let mut input = Bits { data: bytes, origin: self.offset, remaining, limits: self.limits, pos: 0 };
+        let mut input = Bits { data: bytes, origin: self.offset, remaining, limits: self.limits, pos: 0, work_counter: Counter::FrameWork };
         let h = input.header(self.info, self.blocking)?;
         self.body(&mut input, h, scratch, planes)
     }

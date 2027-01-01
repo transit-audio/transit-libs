@@ -211,7 +211,11 @@ impl Inspection {
         }
         let end = self.next + n;
         if end - 4 > self.limits.metadata_bytes || self.count >= self.limits.metadata_blocks {
-            return Err(fault("B.Budget", self.next.max(4), 0));
+            return Err(crate::limited(
+                self.next.max(4),
+                0,
+                if end - 4 > self.limits.metadata_bytes { crate::Counter::MetadataBytes } else { crate::Counter::MetadataBlocks },
+            ));
         }
         Ok(end)
     }

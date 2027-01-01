@@ -31,9 +31,37 @@ pub struct Limits {
     pub work: u64,
 }
 
+/// Limit that prevented further progress.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counter {
+    /// Metadata span.
+    MetadataBytes,
+    /// Metadata block count.
+    MetadataBlocks,
+    /// Encoded bytes per frame.
+    FrameBytes,
+    /// Bit advances per frame.
+    FrameWork,
+    /// Issued reads.
+    Requests,
+    /// Total requested bytes.
+    Bytes,
+    /// Total operation work.
+    Work,
+    /// Candidate frame starts.
+    Candidates,
+    /// Largest addressable contiguous window.
+    AddressSpace,
+}
+fn limited(byte: u64, bit: u8, counter: Counter) -> Fault {
+    Fault { counter: Some(counter), ..fault("B.Budget", byte, bit) }
+}
 /// A refusal with an absolute location relative to the supplied stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Fault {
+    /// Depleted limit for B.Budget only.
+    pub counter: Option<Counter>,
     /// Rule identifier. For NeedMore, retry with more data from the same origin.
     pub rule: &'static str,
     /// Zero-based byte offset.
@@ -67,7 +95,7 @@ impl Fault {
 }
 
 fn fault(rule: &'static str, byte: u64, bit: u8) -> Fault {
-    Fault { rule, byte, bit, channel: None, declared: None, observed: None }
+    Fault { rule, byte, bit, counter: None, channel: None, declared: None, observed: None }
 }
 type Read<T> = Result<T, Fault>;
 pub use frame::operation::*;

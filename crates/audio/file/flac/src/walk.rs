@@ -67,6 +67,7 @@ pub struct Verify<'a, 't, 'w> {
     used: usize,
     stride: u64,
     table: &'t [u8],
+    table_base: u64,
     next: usize,
     current: Option<Point>,
     digest: Option<AudioDigest>,
@@ -79,12 +80,15 @@ pub struct Verify<'a, 't, 'w> {
 /// D.Mismatch means every frame passed but no sample was digest-verified.
 pub fn verify<'a, 't, 'w>(
     source: Source,
-    table: Option<&'t [u8]>,
+    table: Option<Table<'t>>,
     storage: &'a mut [Point],
     stride: u64,
     workspace: Workspace<'w>,
     budget: Budget,
 ) -> Read<Verify<'a, 't, 'w>> {
+    if let Some(t) = table {
+        index::shape(source, t)?
+    }
     let mut engine = Engine::new(source, workspace, budget)?;
     if !storage.is_empty() && stride == 0 {
         return Err(super::storage());
@@ -94,20 +98,21 @@ pub fn verify<'a, 't, 'w>(
     if digest.is_some() && engine.mem.packed.len() < width.bytes() * source.channels() {
         return Err(super::storage());
     }
-    let table = table.unwrap_or_default();
-    index::shape(source, table)?;
+    let table_base = table.map_or(0, |t| t.span.offset);
+    let table = table.map_or(&[][..], |t| t.payload);
     let work = table.len() as u64 * 8;
     if work > engine.left() {
-        return Err(super::budget(0));
+        return Err(super::budget(table_base, Counter::Work));
     }
     engine.cost.work = work;
-    let n = index::validate(source, table)?;
+    let n = index::validate(source, table_base, table)?;
     Ok(Verify {
         engine,
         decoder: source.decoder(),
         points: Some(storage),
         used: 0,
         stride: stride.max(1),
+        table_base,
         table: &table[..n * 18],
         next: 0,
         current: None,
@@ -132,18 +137,18 @@ impl<'a> Verify<'a, '_, '_> {
     fn point(&mut self, p: Point) -> Read<()> {
         if self.current.is_none() && self.next < self.table.len() / 18 {
             if self.engine.left() < 144 {
-                return Err(budget(p.offset));
+                return Err(budget(self.table_base + self.next as u64 * 18, Counter::Work));
             }
             self.engine.cost.work += 144;
             let at = self.next * 18;
-            self.current = index::entry(self.engine.source, &self.table[at..at + 18], self.next)?;
+            self.current = index::entry(self.engine.source, self.table_base, &self.table[at..at + 18], self.next)?;
         }
         if let Some(t) = self.current {
             if t == p {
                 self.next += 1;
                 self.current = None
             } else if t.offset < self.decoder.offset || t.sample < self.decoder.samples {
-                return Err(index::table_error("T.Target", self.next));
+                return Err(index::table_error(self.table_base, "T.Target", self.next));
             }
         }
         if let Some(dst) = self.points.as_deref_mut()
@@ -195,7 +200,7 @@ impl<'a> Verify<'a, '_, '_> {
         }
         d.finish()?;
         if self.next != self.table.len() / 18 {
-            return Err(index::table_error("T.Target", self.next));
+            return Err(index::table_error(self.table_base, "T.Target", self.next));
         }
         let digest = match self.digest.take() {
             Some(hash) => {
@@ -207,7 +212,8 @@ impl<'a> Verify<'a, '_, '_> {
             None => DigestStatus::Absent,
         };
         let points = self.points.take().ok_or(storage())?;
-        let index = Index { points: &points[..self.used], source: self.engine.source, prepared: Some(d), stride: self.stride };
+        let index =
+            Index { points: &points[..self.used], table_base: self.table_base, source: self.engine.source, prepared: Some(d), stride: self.stride };
         Ok(Step::Done(Report { samples: d.samples, frames: d.frames, digest, index, blocking: d.blocking, conservative: d.bounds_conservative() }))
     }
 }

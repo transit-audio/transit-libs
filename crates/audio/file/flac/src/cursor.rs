@@ -52,7 +52,7 @@ enum Phase {
     Prepared(Point),
     Scan(u64),
     Probe,
-    Next,
+    Next(Option<Counter>),
 }
 #[derive(Clone, Copy)]
 struct Candidate {
@@ -258,7 +258,8 @@ impl Delivery<'_, '_, '_> {
             return Err(unresolved(at));
         }
         if self.engine.cost.candidates == self.engine.budget.candidates {
-            return Err(budget(at));
+            self.engine.available(at, 0)?;
+            return Err(budget(at, Counter::Candidates));
         }
         let n =
             (self.scan_end - at + 1).min(self.engine.source.cap()).min(self.engine.left() / 8).min(self.engine.budget.bytes - self.engine.cost.bytes);
@@ -273,7 +274,7 @@ impl Delivery<'_, '_, '_> {
                     self.engine.cost.work += 8;
                 }
                 if self.engine.cost.candidates == self.engine.budget.candidates {
-                    return Err(budget(at + i as u64));
+                    return Err(budget(at + i as u64, Counter::Candidates));
                 }
                 self.engine.cost.candidates += 1;
                 let pos = at + i as u64;
@@ -293,7 +294,7 @@ impl Delivery<'_, '_, '_> {
                 self.engine.cost.rejected += 1;
                 self.scan(self.resume)
             }
-            Phase::Table(_, i) => Err(index::table_error("T.Target", i)),
+            Phase::Table(_, i) => Err(index::table_error(self.index.ok_or(unresolved(self.lo.offset))?.table_base, "T.Target", i)),
             _ => Err(f),
         }
     }
@@ -339,7 +340,7 @@ impl Delivery<'_, '_, '_> {
             if n > 0 {
                 let t = index.points[n - 1];
                 if t != p && (t.sample < d.samples || t.offset < d.offset) {
-                    return Err(index::table_error("T.Target", (n - 1) * index.stride as usize));
+                    return Err(index::table_error(index.table_base, "T.Target", (n - 1) * index.stride as usize));
                 }
             }
         }
@@ -350,19 +351,32 @@ impl Delivery<'_, '_, '_> {
             }
         } else if jump || (self.landing.route != Route::Forward && d.samples >= self.goal) {
             self.candidate = Some(candidate);
-            self.phase = Phase::Next;
-            let n = (self.engine.budget.bytes - self.engine.cost.bytes).min(16).min(self.engine.source.cap());
-            return self.engine.request(d.offset, n);
+            // Record the limiting counter before issuance. The response
+            // may still contain a complete header, even in a short window.
+            let cap = self.engine.available(d.offset, 0)?;
+            let reason = if cap >= 16 || cap == d.extent - d.offset {
+                None
+            } else if cap == self.engine.budget.bytes - self.engine.cost.bytes {
+                Some(Counter::Bytes)
+            } else if cap == self.engine.left() / 8 {
+                Some(Counter::Work)
+            } else if cap == self.engine.source.limits.frame_bytes as u64 {
+                Some(Counter::FrameBytes)
+            } else {
+                Some(Counter::FrameWork)
+            };
+            self.phase = Phase::Next(reason);
+            return self.engine.request(d.offset, 16);
         }
         self.accept(candidate)
     }
-    fn successor(&mut self, data: &[u8]) -> Read<Step<Landing>> {
+    fn successor(&mut self, data: &[u8], reason: Option<Counter>) -> Read<Step<Landing>> {
         let candidate = self.candidate.take().ok_or(unresolved(self.lo.offset))?;
         let mut d = candidate.decoder;
         let result = self.engine.header(d, data).and_then(|h| d.observe(&h));
         match result {
             Ok(()) => self.accept(candidate),
-            Err(f) if f.rule == "NeedMore" => Err(budget(d.offset)),
+            Err(f) if f.rule == "NeedMore" => Err(reason.map_or_else(|| unresolved(f.byte), |counter| budget(f.byte, counter))),
             Err(f) => self.reject(candidate.phase, f),
         }
     }
@@ -415,7 +429,7 @@ impl Delivery<'_, '_, '_> {
         match self.phase {
             Phase::Start => Err(unresolved(at)),
             Phase::Scan(pos) => self.search(pos, data),
-            Phase::Next => self.successor(data),
+            Phase::Next(reason) => self.successor(data, reason),
             _ => self.frame(at, data),
         }
     }

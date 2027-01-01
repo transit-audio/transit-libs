@@ -1,7 +1,7 @@
 //! Bounded random access and verification over synthetic immutable sources.
 use super::*;
 use transit_audio_file_flac::{
-    Budget, Cost, Cursor, DigestStatus, Evidence, Index, Landing, Point, Source, Step, Workspace, count, load_table, verify,
+    Budget, Cost, Counter, Cursor, DigestStatus, Evidence, Index, Landing, Point, Source, Span, Step, Table, Workspace, count, load_table, verify,
 };
 
 const REV: u64 = 115;
@@ -12,6 +12,10 @@ struct Data {
     bytes: Vec<u8>,
     words: Vec<i32>,
     table: Vec<u8>,
+}
+
+fn table(payload: &[u8]) -> Table<'_> {
+    Table { span: Span { offset: 46, len: payload.len() as u32 }, payload }
 }
 
 fn entry(sample: u64, relative: u64, block: u16) -> Vec<u8> {
@@ -43,8 +47,18 @@ fn data(full: usize, known: bool) -> Data {
         h.push(count as u8 - 1);
         bytes.extend(seal(h, &b));
     }
+    for _ in 0..2 {
+        table.extend(entry(u64::MAX, 0, 0));
+    }
+    bytes[4] = 0;
+    let frames = bytes.split_off(42);
+    bytes.push(0x83);
+    bytes.extend(&(table.len() as u32).to_be_bytes()[1..]);
+    bytes.extend(&table);
+    let audio = bytes.len() as u64;
+    bytes.extend(frames);
     let src =
-        Source { info: prefix42(&bytes).unwrap(), audio: 42, extent: bytes.len() as u64, revision: REV, limits: Limits { frame_bytes: 64, ..LIMIT } };
+        Source { info: prefix42(&bytes).unwrap(), audio, extent: bytes.len() as u64, revision: REV, limits: Limits { frame_bytes: 64, ..LIMIT } };
     Data { src, bytes, words, table }
 }
 
@@ -139,7 +153,7 @@ fn duration_without_digest_or_table() {
         assert!(report.index.points().is_empty());
     }
     let mut file = data(4, false);
-    file.bytes[42 + 42 + 10] ^= 16;
+    file.bytes[file.src.audio as usize + 42 + 10] ^= 16;
     bad(count_all(&file, CAP), "F.FrameCRC");
 }
 
@@ -165,18 +179,19 @@ fn table_load_thinning_and_invalid_discarded_rows() {
         let file = data(8, known);
         let mut points = [Point::default(); 10];
         let mut payload = file.table.clone();
-        payload.extend(entry(u64::MAX, u64::MAX, 0));
-        let index = load_table(file.src, &payload, &mut points).unwrap();
+        let last = payload.len() - 18;
+        payload[last..].copy_from_slice(&entry(u64::MAX, u64::MAX, 0));
+        let index = load_table(file.src, table(&payload), &mut points).unwrap();
         assert!(!index.anchored());
         assert_eq!(index.max_gap(), known.then_some(16));
         assert_eq!(index.points().len(), 9);
         for (i, p) in index.points().iter().enumerate() {
-            assert_eq!((p.sample, p.offset, p.block), ((i * 16) as u64, 42 + 42 * i as u64, if i == 8 { 5 } else { 16 }));
+            assert_eq!((p.sample, p.offset, p.block), ((i * 16) as u64, file.src.audio + 42 * i as u64, if i == 8 { 5 } else { 16 }));
         }
-        let index = load_table(file.src, &payload, &mut points[..1]).unwrap();
+        let index = load_table(file.src, table(&payload), &mut points[..1]).unwrap();
         assert_eq!(index.max_gap(), known.then_some(133));
         assert_eq!(index.points()[0].sample, 0);
-        let index = load_table(file.src, &file.table[36..], &mut points).unwrap();
+        let index = load_table(file.src, table(&file.table[36..]), &mut points).unwrap();
         assert_eq!(index.max_gap(), known.then_some(32));
     }
     let file = data(8, true);
@@ -190,8 +205,15 @@ fn table_load_thinning_and_invalid_discarded_rows() {
     for (i, payload) in bad_rows.iter().enumerate() {
         let mut points = [Point { sample: 999, offset: 123, block: 30 }];
         let fault = bad_table(file.src, payload, &mut points);
+        assert_eq!(fault.counter, None);
+        if (1..=5).contains(&i) {
+            assert_eq!((fault.byte, fault.declared), (82, Some(2)));
+        }
+        if i == 3 {
+            assert_eq!(fault.rule, "T.Offset");
+        }
         if i == 0 {
-            assert_eq!(fault.rule, "T.Length");
+            assert_eq!((fault.rule, fault.byte), ("T.Length", 46));
         }
         if i == 1 {
             assert_eq!(fault.rule, "T.Order");
@@ -200,7 +222,7 @@ fn table_load_thinning_and_invalid_discarded_rows() {
     }
 }
 fn bad_table(src: Source, bytes: &[u8], points: &mut [Point]) -> Fault {
-    match load_table(src, bytes, points) {
+    match load_table(src, table(bytes), points) {
         Ok(_) => panic!("invalid table accepted"),
         Err(e) => e,
     }
@@ -213,7 +235,7 @@ fn table_targets_checked_on_use_and_in_full_pass() {
         let mut bytes = file.table.clone();
         bytes[36..54].copy_from_slice(&row);
         let fault = bad_table(file.src, &bytes, &mut [Point::default(); 9]);
-        assert_eq!((fault.rule, fault.declared), ("T.Target", Some(2)));
+        assert_eq!((fault.rule, fault.byte, fault.declared), ("T.Target", 82, Some(2)));
     }
     for (row, sparse) in [(entry(33, 84, 16), true), (entry(32, 85, 16), false)] {
         let mut bytes = file.table.clone();
@@ -222,19 +244,21 @@ fn table_targets_checked_on_use_and_in_full_pass() {
         if sparse {
             // Omit the point at sample 48 so the shifted interval fits.
             bytes.drain(54..72);
+            bytes.extend(entry(u64::MAX, 0, 0));
         }
-        let i = load_table(file.src, &bytes, &mut points).unwrap();
+        let i = load_table(file.src, table(&bytes), &mut points).unwrap();
         let mut suffix = [0; 16];
         let mut c = Cursor::new(file.src, &mut suffix).unwrap();
         let mut out = [GUARD; 3];
-        assert_eq!(read(&file, &mut c, Some(35), Some(i), &mut out, CAP).err().unwrap().rule, "T.Target");
+        let e = read(&file, &mut c, Some(35), Some(i), &mut out, CAP).err().unwrap();
+        assert_eq!((e.rule, e.byte, e.declared, e.counter), ("T.Target", 82, Some(2), None));
         assert_eq!((out, c.position()), ([GUARD; 3], 0));
         read(&file, &mut c, Some(35), None, &mut out, CAP).unwrap();
         assert_eq!(out, file.words[35..38]);
         let mut mem = Memory::default();
-        let mut op = verify(file.src, Some(&bytes), &mut [], 1, mem.workspace(), CAP).unwrap();
+        let mut op = verify(file.src, Some(table(&bytes)), &mut [], 1, mem.workspace(), CAP).unwrap();
         match drive!(op, file, CAP) {
-            Err(e) => assert_eq!(e.rule, "T.Target"),
+            Err(e) => assert_eq!((e.rule, e.byte, e.declared), ("T.Target", 82, Some(2))),
             Ok(_) => panic!("invalid anchor verified"),
         }
     }
@@ -245,7 +269,7 @@ fn prepared_index_shared_by_independent_cursors() {
     let file = data(64, true);
     let mut points = [Point::default(); 17];
     let mut mem = Memory::default();
-    let mut op = verify(file.src, Some(&file.table), &mut points, 4, mem.workspace(), CAP).unwrap();
+    let mut op = verify(file.src, Some(table(&file.table)), &mut points, 4, mem.workspace(), CAP).unwrap();
     let (report, _) = drive!(op, file, CAP).unwrap();
     let index = report.index;
     assert!(index.anchored());
@@ -291,7 +315,7 @@ fn distant_bisection_and_indexed_short_tail() {
         assert!(cost.frames < 96);
         assert_eq!(out, file.words[15677..15690]);
         let mut points = vec![Point::default(); 1025];
-        let index = load_table(file.src, &file.table, &mut points).unwrap();
+        let index = load_table(file.src, table(&file.table), &mut points).unwrap();
         let (landing, _) = read(&file, &mut c, Some(16376), Some(index), &mut out, cap).unwrap();
         assert_eq!(landing.evidence, Evidence::FrameChecked);
         assert_eq!(out, file.words[16376..]);
@@ -382,9 +406,9 @@ fn budget_and_storage_refusals() {
 fn corrupted_successor_cannot_certify_a_distant_table_hit() {
     let mut file = data(60, true);
     // Corrupt the next header checksum but leave the chosen frame intact.
-    file.bytes[42 + 51 * 42 + 6] ^= 1;
+    file.bytes[file.src.audio as usize + 51 * 42 + 6] ^= 1;
     let mut points = [Point::default(); 61];
-    let i = load_table(file.src, &file.table, &mut points).unwrap();
+    let i = load_table(file.src, table(&file.table), &mut points).unwrap();
     let mut suffix = [0; 16];
     let mut c = Cursor::new(file.src, &mut suffix).unwrap();
     let mut out = [GUARD; 2];
@@ -402,7 +426,7 @@ fn seek_classes_keep_the_callers_ceilings() {
     for known in [true, false] {
         let file = data(4, known);
         let mut slots = [Point::default(); 5];
-        let index = load_table(file.src, &file.table, &mut slots).unwrap();
+        let index = load_table(file.src, table(&file.table), &mut slots).unwrap();
         for threshold in [15, 16, u64::MAX] {
             let ceiling = classify(Some(index), threshold, cap);
             assert_eq!((ceiling.requests, ceiling.bytes), (19, 703));
@@ -427,7 +451,7 @@ fn count_work_boundary_and_terminal_steps() {
         if work == cost.work {
             assert_eq!(result.unwrap().0, expected);
         } else {
-            bad(result, "B.Budget");
+            budget_fault(bad(result, "B.Budget"), Counter::Work);
         }
         assert_eq!(op.step(REV, None).err().unwrap().rule, "S.Closed");
     }
@@ -468,4 +492,103 @@ fn forward_read_uses_suffix_and_finishes_at_exact_end() {
     let mut extra = [GUARD];
     assert!(read(&file, &mut c, None, None, &mut extra, CAP).is_err());
     assert_eq!((c.position(), extra), (53, [GUARD]));
+}
+
+fn budget_fault(e: Fault, counter: Counter) {
+    assert_eq!((e.rule, e.counter), ("B.Budget", Some(counter)));
+}
+
+#[test]
+fn physical_table_faults_and_invalid_spans() {
+    let file = data(6, true);
+    let len = file.table.len() as u32;
+    let mut slots = [Point::default(); 1];
+    for (offset, len) in [(45, len), (47, len), (46, len - 1), (46, len + 1), (u64::MAX, len)] {
+        let t = Table { span: Span { offset, len }, payload: &file.table };
+        let e = load_table(file.src, t, &mut slots).err().unwrap();
+        assert_eq!((e.rule, e.counter), ("M.Extent", None));
+        let mut mem = Memory::default();
+        let e = match verify(file.src, Some(Table { span: Span { offset, len }, payload: &file.table }), &mut [], 1, mem.workspace(), CAP) {
+            Err(e) => e,
+            Ok(mut op) => drive!(op, file, CAP).err().unwrap(),
+        };
+        assert_eq!((e.rule, e.counter), ("M.Extent", None));
+    }
+    // A padding block moves the actual table payload away from the first possible offset.
+    let mut shifted = data(6, true);
+    shifted.bytes.splice(42..42, [1, 0, 0, 3, 0, 0, 0]);
+    shifted.src.audio += 7;
+    shifted.src.extent += 7;
+    let start = 53;
+    for (row, rule) in [(entry(48, 168, 16), "T.Order"), (entry(64, 168, 0), "T.Target"), (entry(64, shifted.src.extent, 16), "T.Offset")] {
+        let pos = start + 4 * 18;
+        shifted.bytes[pos..pos + 18].copy_from_slice(&row);
+        let t = Table { span: Span { offset: start as u64, len }, payload: &shifted.bytes[start..shifted.src.audio as usize] };
+        let e = load_table(shifted.src, t, &mut slots).err().unwrap();
+        assert_eq!((e.rule, e.byte, e.declared, e.counter), (rule, pos as u64, Some(4), None));
+    }
+}
+
+#[test]
+fn independent_limit_counters() {
+    let file = data(128, true);
+    for (limits, counter) in
+        [(Limits { metadata_bytes: 0, ..LIMIT }, Counter::MetadataBytes), (Limits { metadata_blocks: 0, ..LIMIT }, Counter::MetadataBlocks)]
+    {
+        let e = bad(Inspection::new(file.src.extent, limits).step(&file.bytes[..42]), "B.Budget");
+        budget_fault(e, counter);
+    }
+    for (limits, counter) in [
+        (Limits { frame_bytes: 0, ..LIMIT }, Counter::FrameBytes),
+        (Limits { work: 0, ..LIMIT }, Counter::FrameWork),
+        (Limits { work: 47, ..LIMIT }, Counter::FrameWork),
+    ] {
+        let mut d = Decoder::new(file.src.info, file.src.audio, file.src.extent, limits);
+        budget_fault(refuse(&mut d, &file.bytes[file.src.audio as usize..], "B.Budget"), counter);
+    }
+    for (cap, counter) in [
+        (Budget { requests: 0, ..CAP }, Counter::Requests),
+        (Budget { bytes: 0, ..CAP }, Counter::Bytes),
+        (Budget { work: 0, ..CAP }, Counter::Work),
+        (Budget { work: 47, ..CAP }, Counter::Work),
+        (Budget { requests: 1, ..CAP }, Counter::Requests),
+    ] {
+        budget_fault(count_all(&file, cap).unwrap_err(), counter);
+    }
+    let mut suffix = [0; 16];
+    let mut cursor = Cursor::new(file.src, &mut suffix).unwrap();
+    let mut out = [GUARD; 2];
+    let cap = Budget { candidates: 0, ..CAP };
+    let e = read(&file, &mut cursor, Some(1801), None, &mut out, cap).err().unwrap();
+    budget_fault(e, Counter::Candidates);
+    assert_eq!((cursor.position(), out), (0, [GUARD; 2]));
+    let mut mem = Memory::default();
+    let cap = Budget { work: file.table.len() as u64 * 8 - 1, ..CAP };
+    let e = match verify(file.src, Some(table(&file.table)), &mut [], 1, mem.workspace(), cap) {
+        Err(e) => e,
+        Ok(mut op) => drive!(op, file, cap).err().unwrap(),
+    };
+    budget_fault(e, Counter::Work);
+}
+
+#[test]
+fn long_rice_frame_charges_replayed_reads() {
+    let mut file = data(0, true);
+    let mut b = Bits::default();
+    b.sub(8, 0);
+    b.put(10, 0);
+    b.rice(0, 4096);
+    for _ in 1..5 {
+        b.rice(0, 0);
+    }
+    file.bytes.truncate(file.src.audio as usize);
+    file.bytes.extend(simple(5, &b));
+    file.src.extent = file.bytes.len() as u64;
+    file.src.limits.frame_bytes = 1024;
+    let (samples, cost) = count_all(&file, CAP).unwrap();
+    assert_eq!(samples, 5);
+    assert!(cost.requests > 1);
+    assert!(cost.bytes > file.src.extent - file.src.audio);
+    budget_fault(count_all(&file, Budget { requests: 1, ..CAP }).unwrap_err(), Counter::Requests);
+    budget_fault(count_all(&file, Budget { work: cost.work - 1, ..CAP }).unwrap_err(), Counter::Work);
 }
