@@ -20,7 +20,27 @@ permissions:
   contents: read
 
 jobs:
+  power:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'study/fast-power-0101'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
+        rust: [stable, 1.90.0]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal
+      - run: python tools/verification/power/probe.py
   plan:
+    if: github.event_name != 'workflow_dispatch' || github.ref_name != 'study/fast-power-0101'
     runs-on: ubuntu-latest
     outputs:
       phase: ${{ steps.scope.outputs.phase }}
