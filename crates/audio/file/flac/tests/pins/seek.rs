@@ -273,6 +273,7 @@ fn prepared_index_shared_by_independent_cursors() {
         Ok(mut operation) => operation.step(REV + 1, None).err().unwrap(),
     };
     assert_eq!(error.rule, "S.Changed");
+    assert_eq!(another.position(), 0);
     assert_eq!(out, [GUARD; 2]);
 }
 
@@ -389,4 +390,82 @@ fn corrupted_successor_cannot_certify_a_distant_table_hit() {
     let mut out = [GUARD; 2];
     assert!(read(&file, &mut c, Some(801), Some(i), &mut out, CAP).is_err());
     assert_eq!((c.position(), out), (0, [GUARD; 2]));
+}
+
+#[test]
+fn seek_classes_keep_the_callers_ceilings() {
+    use transit_audio_file_flac::{Class, classify};
+    let cap = Budget { requests: 19, bytes: 703, ..CAP };
+    let absent = classify(None, 16, cap);
+    assert!(matches!(absent.class, Class::Absent));
+    assert_eq!((absent.requests, absent.bytes), (19, 703));
+    for known in [true, false] {
+        let file = data(4, known);
+        let mut slots = [Point::default(); 5];
+        let index = load_table(file.src, &file.table, &mut slots).unwrap();
+        for threshold in [15, 16, u64::MAX] {
+            let ceiling = classify(Some(index), threshold, cap);
+            assert_eq!((ceiling.requests, ceiling.bytes), (19, 703));
+            if known && threshold >= 16 {
+                assert!(matches!(ceiling.class, Class::Dense));
+            } else {
+                assert!(matches!(ceiling.class, Class::Sparse));
+            }
+        }
+    }
+}
+
+#[test]
+fn count_work_boundary_and_terminal_steps() {
+    let file = data(3, true);
+    let (expected, cost) = count_all(&file, CAP).unwrap();
+    for work in [cost.work, cost.work - 1] {
+        let cap = Budget { work, ..CAP };
+        let mut mem = Memory::default();
+        let mut op = count(file.src, mem.workspace(), cap).unwrap();
+        let result = drive!(op, file, cap);
+        if work == cost.work {
+            assert_eq!(result.unwrap().0, expected);
+        } else {
+            bad(result, "B.Budget");
+        }
+        assert_eq!(op.step(REV, None).err().unwrap().rule, "S.Closed");
+    }
+}
+
+#[test]
+fn insufficient_prepared_stride_storage() {
+    let file = data(6, true);
+    let mut slots = [Point::default(); 3];
+    let mut mem = Memory::default();
+    // Stride two requires frames 0, 2, 4 and 6.
+    let fault = match verify(file.src, None, &mut slots, 2, mem.workspace(), CAP) {
+        Err(e) => e,
+        Ok(mut op) => drive!(op, file, CAP).err().unwrap(),
+    };
+    assert_eq!(fault.rule, "B.Storage");
+}
+
+#[test]
+fn forward_read_uses_suffix_and_finishes_at_exact_end() {
+    let file = data(3, true);
+    let mut suffix = [0; 16];
+    let mut c = Cursor::new(file.src, &mut suffix).unwrap();
+    let mut head = [GUARD; 13];
+    read(&file, &mut c, None, None, &mut head, CAP).unwrap();
+    assert_eq!(head, file.words[..13]);
+    let mut crossing = [GUARD; 21];
+    let (landing, cost) = read(&file, &mut c, None, None, &mut crossing, CAP).unwrap();
+    assert_eq!(landing.first, 13);
+    assert_eq!(crossing, file.words[13..34]);
+    assert_eq!(cost.frames, 2);
+    let mut tail = [GUARD; 19];
+    read(&file, &mut c, None, None, &mut tail, CAP).unwrap();
+    assert_eq!(tail, file.words[34..]);
+    let (empty, _) = read(&file, &mut c, Some(53), None, &mut [], CAP).unwrap();
+    assert_eq!((empty.first, empty.samples), (53, 0));
+    assert!(read(&file, &mut c, Some(54), None, &mut [], CAP).is_err());
+    let mut extra = [GUARD];
+    assert!(read(&file, &mut c, None, None, &mut extra, CAP).is_err());
+    assert_eq!((c.position(), extra), (53, [GUARD]));
 }

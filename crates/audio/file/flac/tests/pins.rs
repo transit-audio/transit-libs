@@ -921,3 +921,6 @@ fn per_subframe_facts_follow_the_encoded_channels() {
 mod edges;
 #[path = "pins/seek.rs"]
 mod seek;
+
+#[path = "pins/cost.rs"]
+mod cost;

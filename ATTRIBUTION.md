@@ -59,7 +59,8 @@ files are separate qualification inputs and are excluded from the archive.
 [Native FLAC](crates/audio/file/flac/README.md) uses independently
 authored Rust and synthetic tests based on the
 [reader contract](crates/audio/file/flac/docs/adr/0001-contract.md).
-External interoperability checks use decoded sample words only.
+See [access and verification](crates/audio/file/flac/docs/adr/0002-access.md)
+for the private audio checksum and independent conformance checks.
 
 [WAVE inspection](crates/audio/file/wav/README.md) uses independently
 authored Rust and synthetic tests. Its [source record](crates/audio/file/wav/docs/adr/0001-contract.md)

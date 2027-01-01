@@ -250,4 +250,54 @@ buffers. Read charges include failed requests. Frame bit advances, search
 and table work do not measure elapsed time. Use `cost()` for actual
 charges and measure I/O latency on your own storage.
 
+## Plan repeated access
+
+A loaded table can have long gaps. At 48 kHz with 4,096-sample blocks,
+a table beginning at a stride of 12 blocks and doubling its stride to
+stay within 4,096 points has these maximum spacings.
+
+| Duration | Spacing in samples | Spacing in seconds | One point per block |
+| --- | ---: | ---: | ---: |
+| 1 minute | 49,152 | 1.024 | 704 points |
+| 2 hours | 98,304 | 2.048 | 84,375 points |
+| 24 hours | 1,572,864 | 32.768 | 1,012,500 points |
+
+Walking from the last retained point may cost more than bounded search.
+Use `classify` before choosing a route. Pass no index for bisection on
+a large unindexed range. A supplied table can require reading the first
+frame to establish the blocking strategy, decoding from the point, and
+reading successor headers. Request counts include those reads. Prepared
+indexes trade sequential validation and storage for direct access. Use
+stride one when the caller can store every coded frame boundary.
+
+For scale, on x86-64 Windows with Rust 1.99.1 a point occupies 24 bytes,
+a cursor 272, a delivery 1,120, a count operation 480 and a verification
+operation 672, excluding borrowed buffers. These sizes are build-specific.
+The decoder uses fixed state, a maximum of 32 predictor coefficients
+and no recursive traversal. Check the linked stack on constrained targets.
+
+## Operation diagnostics
+
+The frame diagnostics above also apply during traversal. These additional
+rules have bit zero and no channel. For table entries, `byte` is relative
+to the **table payload** and `declared` is the original zero-based entry
+index, even after thinning.
+
+| Rule | Meaning and position |
+| --- | --- |
+| `T.Length` | Invalid table length, payload start. |
+| `T.Order` | Out-of-order samples or real point after placeholder, entry start. |
+| `T.Offset` | Invalid or non-increasing offset, entry start. |
+| `T.Target` | Inconsistent extent, block or frame target, entry start. |
+| `S.Changed`, `S.Closed` | Incompatible revision or input facts, or operation already terminated. Byte zero. |
+| `I.Read` | Missing or short reply at requested offset, or unsolicited input at zero. |
+| `B.Unresolved` | Cannot establish the requested range at the indicated search position or end. |
+| `D.Mismatch` | Complete audio digest differs at declaration byte 26. No sample is digest-verified. |
+
+Invalid source offsets can also give `M.Extent` at the supplied audio
+offset. Operation storage failures report `B.Storage` at zero. An operation
+budget refusal reports `B.Budget` at the attempted request or probe,
+at the table start for initial table admission, or at a frame being
+checked against the table.
+
 Licensed under MIT OR Apache-2.0. See the package NOTICE file.

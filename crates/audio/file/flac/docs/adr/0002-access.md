@@ -29,3 +29,21 @@ provides no security guarantee.
 Keep existing APIs. Test short tails, unknown length, failed reads,
 table faults, exact word recovery and digest presence independently.
 Reconsider if callers need different evidence or storage bounds.
+
+## Provenance and qualification
+
+An isolated author used the algorithm prose in
+[RFC 1321](https://www.rfc-editor.org/rfc/rfc1321.txt) without the
+reference implementation. The pinned text has SHA-256
+284a79d148400d9cd2a423211d1103b5cef0fb9256a4cbe6d7ebe5197c3149dd.
+[RFC 6151](https://www.rfc-editor.org/rfc/rfc6151.txt) describes the
+security limitations. Its text has SHA-256
+4e5599d99a0d335560c0a47a959e91469ee47d49edcd224aa2b7b0b0a6b8588d.
+Use the XML pin in the reader contract for the FLAC format. Preserve
+the same procedural isolation for reader changes and synthetic tests.
+
+Independently check the 64 literal words, length arithmetic, byte order,
+message splits and reference digests. Keep external examples and tools
+outside the package. The runnable mono example uses independently
+constructed samples, a constant block and its expected checksum.
+Distinguish interpreted big-endian tests from native execution.
