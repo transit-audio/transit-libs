@@ -31,14 +31,22 @@ def compare(target):
                 *(["--cfg", 'feature="arc"'] if arc else []), source / "lib.rs" if prior else LIB, "-o", lib)
             run(*common, "--crate-type=lib", "--extern", f"transit_realtime_publish={lib}",
                 "--cfg", "detail", "--emit=obj", PROBE, "-o", obj)
-            print(tag, "snapshot widths 1..19 layout passed, 12 words: size 120 align 8")
+            if target == host:
+                exe = folder / ("layout.exe" if sys.platform == "win32" else "layout")
+                run(*common, "--test", "--extern", f"transit_realtime_publish={lib}",
+                    "--cfg", "detail", PROBE, "-o", exe)
+                output = run(exe, "--nocapture", "--exact", "snapshot_layout")
+                rows = re.findall(r"width=(\d+) size=(\d+) align=(\d+)", output)
+                if rows != [(str(n), str((n + 3) * 8), "8") for n in range(1, 20)]:
+                    raise ValueError((target, tag, "unexpected layout", output))
+                print(tag, len(rows), "layouts checked, width/size/alignment:", rows[11])
             asm = run(dump, "-drt", obj)
             # Mach-O can print the section label instead of the first global.
             first = re.search(r"(?m)^0+ g\s+F __TEXT,__text (\S+)$", asm)
             if first:
                 asm = asm.replace("<ltmp0>:", f"<{first[1]}>:")
             (folder / "dump.txt").write_text(asm, encoding="utf8")
-            for symbol in ["snapshot_read", "snapshot_write", "snapshot_observe"]:
+            for symbol in ["snapshot_read", "snapshot_write", "snapshot_observe", "snapshot_pair", "snapshot_retry"]:
                 match = re.search(rf"(?m)^[0-9a-f]+ <[^>]*{symbol}[^>]*>:\n((?:[ \t].*\n)+)", asm)
                 if not match:
                     raise ValueError((target, tag, symbol))

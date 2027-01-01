@@ -62,7 +62,10 @@ To exercise a caller's ordinary `observe()` line, configure a dedicated
 fixture before sharing it. All plain observers of that fixture can call
 the function. Select the desired point inside the function. Do not
 recursively observe the same slot. An explicit `observe_with` uses only
-its argument. The fixture field exists only with `test-hooks`.
+its argument. On supported 64-bit targets, `test-hooks` adds one
+eight-byte word to each snapshot and can move the control words.
+For example, `Snapshot<12>` grows from 120 to 128 bytes. Gate size
+assertions on the feature, including those for enclosing structures.
 
 ~~~rust
 #[cfg(feature = "test-hooks")]

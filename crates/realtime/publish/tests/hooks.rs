@@ -52,6 +52,23 @@ fn plain_observe_can_be_overtaken_at_either_point() {
 }
 
 #[test]
+fn two_configured_slots_keep_their_own_ordered_callbacks() {
+    thread_local! { static LOG: std::cell::RefCell<Vec<(u8, ReadPoint)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    let mut a = Snapshot::<1>::new().unwrap();
+    let mut b = Snapshot::<1>::new().unwrap();
+    a.set_observe_hook(Some(|point| LOG.with_borrow_mut(|log| log.push((1, point)))));
+    b.set_observe_hook(Some(|point| LOG.with_borrow_mut(|log| log.push((2, point)))));
+    Snapshot::writer(&b).unwrap().publish(&[5]).unwrap();
+    assert_eq!(a.observe(), Observation::Empty(0));
+    assert_eq!(b.observe(), Observation::Value([5], 2));
+    a.set_observe_hook(None);
+    assert_eq!(a.observe(), Observation::Empty(0));
+    assert_eq!(b.observe(), Observation::Value([5], 2));
+    use ReadPoint::{AfterEven, BeforeValidation};
+    assert_eq!(LOG.take(), [(1, AfterEven), (1, BeforeValidation), (2, AfterEven), (2, BeforeValidation), (2, AfterEven), (2, BeforeValidation)]);
+}
+
+#[test]
 fn fixture_hook_is_local_and_exclusive_to_plain_even_observations() {
     let mut slot = const { Snapshot::<1>::new().unwrap() };
     let other = Snapshot::<1>::new().unwrap();

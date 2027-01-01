@@ -14,6 +14,8 @@ The plain observer tests arm each point separately on a dedicated
 reader thread. A second thread completes sixteen real publications.
 Test both fixture isolation and recovery after a reader hook unwinds.
 The schedule test checks both offsets for empty and populated slots.
+Two independently configured slots also check the point names in order
+and removing one callback while the other remains armed.
 Consumer pause counts and mutation of the actual adapter call remain
 separate downstream checks.
 
@@ -30,8 +32,10 @@ Install `rustup component add llvm-tools-preview` and run
 root with full Git history. The script compares optimized native code
 to 2063838e with the same compiler, for default and arc builds. Both
 revisions must meet identical size and alignment assertions for widths
-1 through 19. Compare the same twelve-word observe and read probes
-and two-word writer. Reject instruction differences including branch
+1 through 19. On native targets also execute the layout probe and check
+every reported width. Compare two- and twelve-word plain observations,
+twelve-word reads with one and runtime attempt counts, and a two-word
+writer. Reject instruction differences including branch
 targets. Inspect the dumps under target/publication-lowering. A target argument
 is for cross-inspection only and cannot qualify native execution.
 
