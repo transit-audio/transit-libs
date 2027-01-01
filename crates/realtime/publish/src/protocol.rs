@@ -177,6 +177,8 @@ impl<const N: usize, H: Handle<Target = Snapshot<N>>> Writer<N, H> {
         )
     }
     /// Test only. None publishes absence. Discard the slot if the hook unwinds.
+    /// The sequence stays odd and subsequent writes return `Err(Exhausted)`,
+    /// the same error as sequence exhaustion.
     #[cfg(feature = "test-hooks")]
     pub fn publish_with(&mut self, words: Option<&[u64; N]>, hook: impl FnMut(WritePoint)) -> Result<u64, Exhausted> {
         self.write(words, hook)

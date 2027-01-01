@@ -38,6 +38,10 @@ what the writer is doing now. Both map to a failed attempt in `read`.
 Enable `test-hooks` only in separate test builds to force collisions.
 Use `observe_with` and `publish_with` on disposable fixtures. Keep
 callbacks off realtime threads and discard the slot after a panic.
+With the feature enabled, even ordinary `publish` and `publish_empty`
+check for a slot left odd by a panicking writer hook. Further writes
+return `Err(Exhausted)`. Run tests without the feature as well to
+exercise the shipping code.
 
 ~~~rust
 #[cfg(feature = "test-hooks")]
@@ -58,3 +62,11 @@ Check the shipping graph with the release package, target and feature
 selection using `cargo tree --locked -e normal,build --no-dedupe --prefix none -f "{p}|{f}"`.
 Reject any transit-realtime-publish row listing `test-hooks`. Check each
 shipping command separately. Never ship an all-features or test build.
+
+Keep `test-hooks` out of dev-dependencies. Forward it through a
+non-default feature of the consumer and enable it only in a separate
+test invocation. Cargo can unify features during workspace tests or
+all-targets builds even when the normal and build dependency check
+passes. Such a release build can overwrite a shipping executable.
+Package only the output of a dedicated shipping build in a separate
+target directory.

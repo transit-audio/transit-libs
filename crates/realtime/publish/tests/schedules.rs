@@ -137,6 +137,60 @@ fn snapshot_interleavings() {
 }
 
 #[test]
+fn ordinary_observation_during_publication() {
+    explore(2, |actor| {
+        let s = snapshot();
+        if actor == 0 {
+            let Some(mut writer) = Snapshot::writer(&s) else { return false };
+            return writer.publish(&[1, 2]) == Ok(2) && writer.publish(&[3, 4]) == Ok(4) && writer.publish_empty() == Ok(6);
+        }
+
+        // Judge the call by its own sequence samples. The writer may
+        // have advanced again by the time we inspect the result.
+        let result = s.observe();
+        VM.with_borrow(|r| {
+            let expected = match r.past.as_slice() {
+                [odd] if odd & 1 != 0 => Observation::Busy,
+                [first, _, .., last] if first & 1 == 0 && last & 1 != 0 => Observation::Busy,
+                [first, _, .., last] if first & 1 == 0 && last > first => Observation::Changed,
+                [0, 0, 0] => Observation::Empty(0),
+                [2, 1, 1, 2, 2] => Observation::Value([1, 2], 2),
+                [4, 1, 3, 4, 4] => Observation::Value([3, 4], 4),
+                [6, 0, 6] => Observation::Empty(6),
+                _ => return false,
+            };
+            result == expected
+        })
+    });
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
+fn stop_points_bracket_exactly_the_presence_and_payload_accesses() {
+    for words in [None, Some([41, 42])] {
+        explore(1, |_| {
+            let s = snapshot();
+            let Some(mut writer) = Snapshot::writer(&s) else { return false };
+            let position = || VM.with_borrow(|r| r.at);
+            let start = position();
+            let mut writes = Vec::new();
+            let published = writer.publish_with(words.as_ref(), |point| writes.push((point, position() - start)));
+            let start = position();
+            let mut reads = Vec::new();
+            let observed = s.observe_with(|point| reads.push((point, position() - start)));
+
+            // Writer loads the sequence and stores odd. Reader loads even.
+            // Each then touches presence and, for a value, both words.
+            let copied = if words.is_some() { 3 } else { 1 };
+            published == Ok(2)
+                && writes == [(WritePoint::AfterOdd, 2), (WritePoint::BeforeEven, 2 + copied)]
+                && reads == [(ReadPoint::AfterEven, 1), (ReadPoint::BeforeValidation, 1 + copied)]
+                && observed == words.map_or(Observation::Empty(2), |v| Observation::Value(v, 2))
+        });
+    }
+}
+
+#[test]
 fn consecutive_payloads() {
     explore(2, |actor| {
         let s = snapshot();

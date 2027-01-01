@@ -245,14 +245,39 @@ def markdown_encoding(path, text):
         raise ValueError(f"{path}:{line}: suspected double-encoded UTF-8")
 
 
-def negative_cases():
+def reject_hooks(*args):
     try:
-        shipping_features("--features", PUBLISH + "/arc," + PUBLISH + "/test-hooks")
+        shipping_features(*args)
     except ValueError as error:
         if str(error) != "test-hooks in shipping graph":
             raise
     else:
         raise ValueError("accepted test-hooks in shipping graph")
+
+
+def negative_cases():
+    reject_hooks("--features", PUBLISH + "/arc," + PUBLISH + "/test-hooks")
+    # Exercise feature forwarding through a real consumer dependency.
+    with tempfile.TemporaryDirectory() as temp:
+        manifest = Path(temp) / "Cargo.toml"
+        manifest.with_name("lib.rs").touch()
+        manifest.write_text(f"""[workspace]
+[package]
+name = "snapshot-consumer"
+version = "0.0.0"
+edition = "2024"
+[lib]
+path = "lib.rs"
+[dependencies]
+{PUBLISH} = {{ path = {json.dumps(PACKAGES[PUBLISH].resolve().as_posix(), ensure_ascii=False)} }}
+[features]
+collisions = ["{PUBLISH}/test-hooks"]
+""", encoding="utf8")
+        args = ["--manifest-path", str(manifest)]
+        subprocess.run(["cargo", "generate-lockfile", "--offline", *args], check=True)
+        shipping_features(*args)
+        reject_hooks(*args, "--features", "collisions")
+
     markdown_encoding("valid.md", "\u00c2ge \u00b7 JSON")
     try:
         markdown_encoding("nested/bad.md", "graph\n\u00c2\u00b7 JSON")
