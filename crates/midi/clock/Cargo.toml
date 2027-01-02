@@ -10,3 +10,7 @@ readme = "README.md"
 
 [lints]
 workspace = true
+
+[[example]]
+name = "source_trace"
+test = true

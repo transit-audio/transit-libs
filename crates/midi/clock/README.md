@@ -98,3 +98,10 @@ assert_eq!(view.period_choice(500_000_001),
 ~~~
 
 See [receipt ordering and period selection](docs/adr/0002-receipts.md).
+
+## Replay a source trace
+
+Use the [versioned text format](docs/trace.md) to record ordered receipts,
+pulse stamps, controls, losses and polls. The offline example prints the
+facts and snapshot after each input. See the [measurements](docs/characterization.md)
+for timestamp batching, tempo changes, omitted Clocks and silence.
