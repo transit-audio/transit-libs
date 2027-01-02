@@ -47,7 +47,10 @@ let mut writer = Writer::new(
 let planned = writer.fit(1).expect("one stereo frame fits");
 writer.begin().unwrap();
 let frame = [Sample::Signed(-500), Sample::Signed(500)];
-writer.append(2, 1, &frame, &mut [0; 6]).unwrap();
+// Retry the same frame with enough scratch space.
+assert!(writer.append(2, 1, &frame, &mut [0; 5]).is_err());
+assert!(writer.finish().is_err());
+writer.retry_append(0, 2, 1, &frame, &mut [0; 6]).unwrap();
 let size = writer.finish().unwrap();
 assert_eq!(planned, size);
 let buffer = writer.into_inner();

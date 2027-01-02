@@ -120,6 +120,13 @@ pub struct WriteSpace<'a> {
     pub points: &'a mut [Point],
 }
 
+/// Salvaged audio, distinct from completion of the intended export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prefix {
+    /// Final metadata for the accepted samples only.
+    pub summary: Summary,
+}
+
 /// Report returned after confirmation of the final total-sample rewrite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
@@ -221,6 +228,7 @@ pub struct Writer<'a> {
     state: State,
     cost: WriteCost,
     limit: Option<WriteLimit>,
+    refused: Option<(Fault, Option<WriteLimit>)>,
     first: u64,
     end: u64,
     frames: u64,
@@ -265,6 +273,7 @@ impl<'a> Writer<'a> {
             state: State::Fresh,
             cost: WriteCost::default(),
             limit: None,
+            refused: None,
             first: 0,
             end: 0,
             frames: 0,
@@ -397,6 +406,43 @@ impl<'a> Writer<'a> {
     /// with the configured channel count is legal. No write seeks backwards.
     pub fn append<'w>(&'w mut self, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
         self.enter(State::Ready)?;
+        self.check_refusal()?;
+        self.submit(planes)
+    }
+
+    /// Resolve a refused or unstarted submission at [Self::samples].
+    /// Drive the operation to completion. Track any split remainder.
+    pub fn retry_append<'w>(&'w mut self, offset: u64, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
+        self.enter(State::Ready)?;
+        if self.refused.is_none() || offset != self.samples || (planes.len() == usize::from(self.f.channels) && planes.iter().all(|p| p.is_empty())) {
+            return Err(fault("W.State", self.end, 0));
+        }
+        self.submit(planes)
+    }
+
+    fn check_refusal(&mut self) -> Result<(), Fault> {
+        if let Some((first, limit)) = self.refused {
+            self.limit = limit;
+            return Err(first);
+        }
+        Ok(())
+    }
+
+    fn submit<'w>(&'w mut self, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
+        self.preflight(planes).inspect_err(|&e| {
+            self.refused.get_or_insert((e, self.limit));
+        })?;
+        // An operation may be forgotten without taking even its first step.
+        if !planes[0].is_empty() && self.refused.is_none() {
+            self.refused = Some((fault("W.Unfinished", self.end, 0), None));
+        }
+        Ok(Operation::new(self, Action::Append { planes, pos: 0 }, |w| {
+            w.refused = None;
+            w.state = State::Ready;
+        }))
+    }
+
+    fn preflight(&mut self, planes: &[&[i32]]) -> Result<(), Fault> {
         if planes.len() != usize::from(self.f.channels) {
             return Err(detail("W.Range", self.end, self.f.channels.into(), planes.len() as u64));
         }
@@ -422,33 +468,45 @@ impl<'a> Writer<'a> {
         }
         let (audio, mut plan) = self.reserve(self.pending as u64 + n as u64);
         plan.work += cells;
-        self.fit(self.end + audio, plan)?;
-        Ok(Operation::new(self, Action::Append { planes, pos: 0 }, |w| w.state = State::Ready))
+        self.fit(self.end + audio, plan)
     }
 
     /// Drain pending samples and patch the front of the stream. Empty audio
     /// returns W.Empty with the writer still ready to accept samples.
     pub fn finish(&mut self) -> Result<Operation<'_, 'a, Summary>, Fault> {
         self.enter(State::Ready)?;
+        self.check_refusal()?;
+        self.close(Self::summary)
+    }
+
+    /// Finalize only the accepted samples, including any buffered tail.
+    pub fn finish_prefix(&mut self) -> Result<Operation<'_, 'a, Prefix>, Fault> {
+        self.enter(State::Ready)?;
+        self.close(|w| Prefix { summary: w.summary() })
+    }
+
+    fn close<T>(&mut self, complete: fn(&mut Self) -> T) -> Result<Operation<'_, 'a, T>, Fault> {
         if self.samples == 0 {
             return Err(fault("W.Empty", self.end, 0));
         }
-        Ok(Operation::new(self, Action::Finish { cursor: 0 }, |w| {
-            w.state = State::Closed;
-            Summary {
-                samples: w.samples,
-                frames: w.frames,
-                end: w.end,
-                min_frame: w.min,
-                max_frame: w.max,
-                digest: w.digest,
-                stride: w.stride,
-                points: w.used,
-                thinnings: w.thinnings,
-                tail_gap: w.samples - w.space.points[w.used - 1].sample,
-                subset: w.f.mask.is_none() && frame::rate(w.f.rate) != 0,
-            }
-        }))
+        Ok(Operation::new(self, Action::Finish { cursor: 0 }, complete))
+    }
+
+    fn summary(&mut self) -> Summary {
+        self.state = State::Closed;
+        Summary {
+            samples: self.samples,
+            frames: self.frames,
+            end: self.end,
+            min_frame: self.min,
+            max_frame: self.max,
+            digest: self.digest,
+            stride: self.stride,
+            points: self.used,
+            thinnings: self.thinnings,
+            tail_gap: self.samples - self.space.points[self.used - 1].sample,
+            subset: self.f.mask.is_none() && frame::rate(self.f.rate) != 0,
+        }
     }
 
     // Pack through the shared checked PCM path, before reusing the same
@@ -639,8 +697,8 @@ enum Ack {
     Patch,
 }
 
-/// Borrowing operation. Dropping before the first step leaves the writer
-/// usable. Abandoning any outstanding write permanently poisons it.
+/// A nonempty append dropped before its first step requires explicit recovery.
+/// Abandoning any outstanding write permanently poisons the writer.
 #[must_use]
 pub struct Operation<'w, 'a, T> {
     writer: &'w mut Writer<'a>,

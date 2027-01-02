@@ -53,16 +53,32 @@ pub struct Size {
     pub unsigned_required: bool,
 }
 
+/// Salvaged audio, distinct from completion of the intended export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prefix {
+    /// Final extent and accepted frame count.
+    pub size: Size,
+}
+
 /// Sink failures include the failing absolute position. Short writes include
 /// the actual count for that call. Both leave the writer permanently closed.
 #[derive(Debug)]
 pub enum WriteError<E> {
+    /// No unresolved submission at the requested frame offset.
+    Retry,
     Fit(FitError),
     Input(Error),
     OutOfWidth(Location),
     Nonfinite(Location),
-    Short { offset: u64, expected: usize, actual: usize },
-    Io { offset: u64, cause: E },
+    Short {
+        offset: u64,
+        expected: usize,
+        actual: usize,
+    },
+    Io {
+        offset: u64,
+        cause: E,
+    },
 }
 
 impl<E> From<Error> for WriteError<E> {
@@ -76,6 +92,32 @@ enum State {
     Ready,
     Active,
     Closed,
+}
+
+// A sink failure closes the writer and never needs to be copied.
+#[derive(Clone, Copy)]
+enum Refusal {
+    Fit(FitError),
+    Input(Error),
+    OutOfWidth(Location),
+    Nonfinite(Location),
+}
+
+impl From<Error> for Refusal {
+    fn from(value: Error) -> Self {
+        Self::Input(value)
+    }
+}
+
+impl<E> From<Refusal> for WriteError<E> {
+    fn from(value: Refusal) -> Self {
+        match value {
+            Refusal::Fit(e) => Self::Fit(e),
+            Refusal::Input(e) => Self::Input(e),
+            Refusal::OutOfWidth(at) => Self::OutOfWidth(at),
+            Refusal::Nonfinite(at) => Self::Nonfinite(at),
+        }
+    }
 }
 
 enum Invalid {
@@ -137,12 +179,13 @@ pub struct Writer<S> {
     meter: Meter,
     frames: u32,
     state: State,
+    refused: Option<Refusal>,
 }
 
 impl<S: Sink> Writer<S> {
     /// No destination calls until begin. The sink must initially be empty.
     pub fn new(sink: S, format: Format, channels: u16, hz: NonZeroU32, mode: SizeMode, limits: Limits) -> Self {
-        Self { sink, format, channels, hz, mode, meter: Meter::new(limits), frames: 0, state: State::Ready }
+        Self { sink, format, channels, hz, mode, meter: Meter::new(limits), frames: 0, state: State::Ready, refused: None }
     }
     pub fn usage(&self) -> Resources {
         self.meter.used
@@ -256,10 +299,46 @@ impl<S: Sink> Writer<S> {
         if self.state != State::Active {
             return Err(Error::Closed.into());
         }
+        if let Some(first) = self.refused {
+            return Err(first.into());
+        }
+        self.submit(channels, frames, samples, scratch)
+    }
+
+    /// Replace a refused submission at [Self::accepted]. A split retry
+    /// commits only the supplied frames. The caller owns the remainder.
+    pub fn retry_append(
+        &mut self,
+        offset: u32,
+        channels: u16,
+        frames: u32,
+        samples: &[Sample],
+        scratch: &mut [u8],
+    ) -> core::result::Result<(), WriteError<S::Failure>> {
+        if self.state != State::Active {
+            return Err(Error::Closed.into());
+        }
+        if self.refused.is_none() || offset != self.frames {
+            return Err(WriteError::Retry);
+        }
+        self.submit(channels, frames, samples, scratch)
+    }
+
+    fn submit(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(), WriteError<S::Failure>> {
+        let (size, len) = self.prepare(channels, frames, samples, scratch).inspect_err(|&cause| {
+            self.refused.get_or_insert(cause);
+        })?;
+        self.send(self.position(), &scratch[..len])?;
+        self.frames = size.frames;
+        self.refused = None;
+        Ok(())
+    }
+
+    fn prepare(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(Size, usize), Refusal> {
         if channels != self.channels || frames == 0 || samples.len() as u64 != u64::from(channels) * u64::from(frames) {
             return Err(Error::Shape.into());
         }
-        let size = self.fit(frames.into()).map_err(WriteError::Fit)?;
+        let size = self.fit(frames.into()).map_err(Refusal::Fit)?;
         let required = u64::from(frames) * self.stride();
         if (scratch.len() as u64) < required {
             return Err(Error::Capacity { required }.into());
@@ -286,8 +365,8 @@ impl<S: Sink> Writer<S> {
         if let Some((i, kind)) = error {
             let loc = Location { frame: self.frames + (i / usize::from(channels)) as u32, channel: (i % usize::from(channels)) as u16 };
             return Err(match kind {
-                Invalid::Width => WriteError::OutOfWidth(loc),
-                Invalid::Nonfinite => WriteError::Nonfinite(loc),
+                Invalid::Width => Refusal::OutOfWidth(loc),
+                Invalid::Nonfinite => Refusal::Nonfinite(loc),
                 Invalid::Shape => Error::Shape.into(),
             });
         }
@@ -297,13 +376,25 @@ impl<S: Sink> Writer<S> {
         }
         self.meter.frames(size.frames.into())?;
         self.meter.extent(size.bytes)?;
-        self.send(position, packed)?;
-        self.frames = size.frames;
-        Ok(())
+        Ok((size, packed.len()))
     }
 
     /// Pad the payload and patch frame count, SSND length and FORM length.
     pub fn finish(&mut self) -> core::result::Result<Size, WriteError<S::Failure>> {
+        if self.state == State::Active
+            && let Some(first) = self.refused
+        {
+            return Err(first.into());
+        }
+        self.close()
+    }
+
+    /// Deliberately finalize only the accepted frames, even after refusal.
+    pub fn finish_prefix(&mut self) -> core::result::Result<Prefix, WriteError<S::Failure>> {
+        self.close().map(|size| Prefix { size })
+    }
+
+    fn close(&mut self) -> core::result::Result<Size, WriteError<S::Failure>> {
         if self.state != State::Active {
             return Err(Error::Closed.into());
         }

@@ -50,7 +50,10 @@ let mut writer = Writer::new(format, limits, WriteSpace {
 }).unwrap();
 let mut file = Vec::new();
 drive(writer.open(None, &[("TITLE", "Example")]).unwrap(), &mut file);
-drive(writer.append(&[&[0, -1, 8_388_607]]).unwrap(), &mut file);
+// Reject an out-of-range code, then submit the corrected block.
+assert!(writer.append(&[&[0, -1, 8_388_608]]).is_err());
+assert!(writer.finish().is_err());
+drive(writer.retry_append(0, &[&[0, -1, 8_388_607]]).unwrap(), &mut file);
 let result = drive(writer.finish().unwrap(), &mut file);
 assert_eq!(result.end, file.len() as u64);
 assert_eq!(prefix42(&file).unwrap().total(), Some(3));
@@ -101,7 +104,7 @@ cannot tell whether the writer finished. See the
 | `B.Storage` | A required buffer is short or there are no seek slots. |
 | `U.Mask` | Invalid channel count for mask interpretation, invalid or conflicting masks, or a reserved mask key supplied as a tag. |
 | `W.Fit` | A limit would be exceeded. Read `Writer::refusal()` before the next operation for the resource. Compare `declared` (limit) with `observed` (required). |
-| `W.State` | Call out of sequence, operation already complete or acknowledgment before a write. |
+| `W.State` | Call out of sequence, invalid retry, operation already complete or acknowledgment before a write. |
 | `W.Unfinished` | A nonempty append was returned but never completed. Retry at the same offset or salvage the accepted prefix. |
 | `W.Empty` | No audio to finalize. |
 | `I.Write` | Missing or negative acknowledgment at the requested offset, or reuse of a poisoned writer. Discard the incomplete output. |
