@@ -108,3 +108,6 @@ controls. Count pulse diagnostics only on Clock rows. The words are an
 observation, not enough to restore a running estimator.
 
 See [synthetic cases and findings](characterization.md).
+
+See [capture scoring](capture.md) for delivery groups, optional
+reference times, diagnostics and comparison across profiles.
