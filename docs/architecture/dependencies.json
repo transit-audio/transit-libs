@@ -232,7 +232,9 @@
       "name": "transit-midi-clock",
       "version": "0.1.0",
       "workspace": true,
-      "features": [],
+      "features": [
+        "test-support"
+      ],
       "production": true,
       "tier": 0
     },
