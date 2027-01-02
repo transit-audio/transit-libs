@@ -111,9 +111,18 @@ four native replies in scorer order. Each stream uses LF and an eight-byte
 big-endian byte length prefix. The second covers the complete library-only
 `capture.score` report as default ASCII JSON in insertion order plus LF.
 Each aggregate hashes the concatenated raw digest bytes for its column.
-External readings and machine-specific run metadata are outside this gate.
+The [paired check](truth_gate.py) then drives the comparison with the
+synthetic identity readings from `check.py`. The [paired pins](paired.csv)
+cover all 160 rows, including the 52 with truth files. Each row identifies
+the case, epoch and profile and hashes the default ASCII JSON encoding of
+the ordered CSV field names and literal values. Exclude only the two
+revision labels and the executable and driver hashes. This checks scoring
+against fixed inputs. It cannot qualify an external adapter or its readings.
 
 Native DSP runs the same pins on every scheduled host and compiler.
+Full qualification and main pushes with code changes run all eight jobs.
+Pull requests defer macOS on Rust 1.90 to qualification. Prose-only
+changes can skip the matrix under [0022](../../docs/adr/0022-macos-capacity.md).
 Estimator periods use integer arithmetic. Display BPM constructs binary64
 bits directly. The Python report also includes floating conversions and
 square roots. Check both layers even when all integer replies agree.

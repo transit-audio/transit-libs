@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from compare import HERE, capture, cases
+import truth_gate
 
 PINS = HERE / "identity.csv"
 REPORT = "0da985bd610cd4506bc55f6da13e64f18ddb4a0646746bb592825563deeceb2b"
@@ -94,3 +95,4 @@ if __name__ == "__main__":
     with PINS.open(encoding="ascii", newline="") as file:
         pins = list(csv.reader(file))
     verify(inputs(), pins, lambda data: measure(exe, data), Path("target/s1-difference"))
+    truth_gate.check(exe, Path("target/s1-difference"))
