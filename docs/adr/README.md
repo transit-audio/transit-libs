@@ -35,8 +35,8 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0030 · Played history](0030-played-history.md)
 - [0031 · Native FLAC](0031-flac.md)
 - [0032 · FLAC access and verification](0032-flac-verification.md)
-
-See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
 - [0033 · Native FLAC output](0033-flac-output.md)
 - [0035 · WAVE output and process-failure recovery](0035-wave-output.md)
 - [0036 · WAVE process-failure recovery records](0036-wave-binding.md)
+
+See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).

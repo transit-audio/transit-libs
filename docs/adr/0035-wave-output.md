@@ -146,8 +146,9 @@ damaged.
 
 The caller supplies system continuity through installation. With all
 other checks passing, established continuity permits certification.
-If not established, return a reconstructed prefix with certification
-false, flag the unverified tail and keep the originals. Contradicted
+A known system restart alone leaves continuity unestablished. Without
+established continuity return the reconstructed prefix with certification
+false, flag all audio as unverified and keep the originals. Contradicted
 continuity requires refusal and retention. Never infer continuity from
 the file itself.
 
