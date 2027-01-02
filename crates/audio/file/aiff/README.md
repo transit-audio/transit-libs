@@ -101,6 +101,20 @@ source. A successful seek discards the partial frame.
 
 ## Check frame access and measure refills
 
+Keep the source revision with the layout. The reader cannot tell if the
+file changed. For an all-or-nothing editor fetch, stage the requested
+bytes and check the revision and length before seeking. A short window
+is valid incremental input and can advance the reader.
+
+The [editor tests](tests/editor.rs) compare seeks with sequential decoding.
+For each complete window tested, one read costs one request and one work
+unit plus the bytes inspected. A seek costs one more work unit. Its travel
+counts separately as skipped bytes. Seeking past the end costs one work
+unit and leaves the frame position unchanged.
+
+Run the separate 8-bit sweep over all channel counts with
+`cargo test --release -p transit-audio-file-aiff --test editor -- --ignored`.
+
 The [playback example](examples/playback.rs) checks exact sample words and
 positions before timing reads from memory. Run in release mode. The final
 argument sets the number of timed passes per case.

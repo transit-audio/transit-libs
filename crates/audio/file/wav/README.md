@@ -59,5 +59,16 @@ Continue at the previous required byte offset on the same immutable
 source. A successful seek discards the partial frame. If the bytes have
 changed, assign a new revision and inspect again.
 
+For an all-or-nothing editor fetch, verify the revision and stage the
+entire requested byte range before moving the cursor. A short window is
+valid input and can advance it. In the [editor tests](tests/editor.rs),
+each consumed byte, submitted window and successful seek costs one work
+unit each. Seeking past the end costs zero. `Dimension::Offered` records
+the largest individual window. Sum consumed lengths for total byte traffic.
+The RF64 test crosses the 4 GiB offset without allocating the recording.
+
+Run the separate 8-bit sweep over all channel counts with
+`cargo test --release -p transit-audio-file-wav --test editor -- --ignored`.
+
 See [scope and provenance](docs/adr/0001-contract.md) for supported
 representations, limits and the distinction between findings and fields.
