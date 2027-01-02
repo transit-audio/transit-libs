@@ -310,6 +310,7 @@ fn tied_loss_expires_first_and_rejections_are_atomic() {
     let unknown = Loss::PossibleTransport;
     assert_eq!(s.ingest_untimed_loss(2, 3, LATER, unknown), Err(Reject::Foreign));
     assert_eq!(s.ingest_untimed_loss(1, 2, LATER, unknown), Err(Reject::InputOrder));
+    assert_eq!(s.poll(1, 0), Ok(None));
     let (at, loss) = s.ingest_untimed_loss(1, 3, EDGE, unknown).unwrap();
     assert_eq!(at, EDGE);
     assert_eq!(loss.prior_stall, Some(Stall { instant_ns: EDGE, identity: 2 }));
@@ -369,4 +370,50 @@ fn period_choice_uses_only_admitted_history() {
     assert_eq!(v.period_choice(25 * t), Some(Current(v.period(25 * t).unwrap())));
     s.reopen(2, 25 * t).unwrap();
     assert_eq!(s.cadence().period_choice(0), None);
+}
+
+#[test]
+fn accepted_changes_set_the_loss_floor() {
+    let mut s = source();
+    s.ingest(1, 1, 9, clock(1, 3)).unwrap();
+    let lost = Loss::PulsesOnly;
+    assert_eq!(s.ingest_untimed_loss(1, 2, 0, lost).unwrap().0, 9);
+    assert_eq!(s.ingest_untimed_loss(1, 3, 14, lost).unwrap().0, 14);
+    assert_eq!(s.ingest_untimed_loss(1, 4, 9, lost).unwrap().0, 14);
+
+    let mut s = running();
+    let change = s.ingest(1, 3, LATER, ctrl(Message::Stop, 1)).unwrap();
+    assert_eq!(change.prior_stall.unwrap().instant_ns, EDGE);
+    assert_eq!(s.ingest_untimed_loss(1, 4, 0, lost).unwrap().0, LATER);
+}
+
+#[test]
+fn period_choice_distinguishes_diagnostics_loss_and_recovery() {
+    use transit_midi_clock::PeriodChoice::{Current, Held};
+    let mut s = running();
+    let t = 2_500_000;
+    s.ingest(1, 3, t, clock(2, t)).unwrap();
+    let period = s.cadence().period(t).unwrap();
+    let held = Some(Held { period, admitted_ns: t });
+    assert_eq!(s.cadence().period_choice(0), Some(Current(period)));
+
+    // The 1.5 ms interval passes the delivery floor, but the fit is out of range.
+    s.ingest(1, 4, 4_000_000, clock(3, 4_000_000)).unwrap();
+    let v = s.cadence();
+    assert!(v.events().out_of_range);
+    assert_ne!(v.diagnostic_fit().unwrap(), period);
+    assert_eq!(v.period_choice(4_000_000), held);
+
+    let late = 4_000_000 + 24 * t + 1;
+    s.ingest(1, 5, late, clock(4, late)).unwrap();
+    let v = s.cadence();
+    assert!(v.lost(late) && v.recovering());
+    assert_eq!(v.period_choice(late), held);
+
+    let mut s = running();
+    s.ingest(1, 3, t, clock(2, t)).unwrap();
+    s.ingest_untimed_loss(1, 4, t, Loss::PulsesOnly).unwrap();
+    let v = s.cadence();
+    assert!(!v.lost(t) && v.recovering());
+    assert_eq!(v.period_choice(t), held);
 }

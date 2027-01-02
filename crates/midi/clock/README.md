@@ -53,10 +53,16 @@ assert_eq!(source.active().unwrap().offset(), Some(2));
 
 Use `ingest` with the actual monotonic receipt for a timed loss. For a
 loss known only by order, pass the preceding producer receipt to
-`ingest_untimed_loss` (zero before the first input). It returns the
-effective receipt and the ordinary change. A stall already emitted
-sets a lower bound at the stall instant. A poll without output cannot
-advance that bound. Drain timed messages before polling through them.
+`ingest_untimed_loss`. Passing the next message's stamp can silently
+create a stall that depends on batching. On a new zero-based timeline
+use zero before the first input. After reopening on a continuous timeline
+use the reopen instant for the first anchor.
+
+Every accepted input sets the floor for the next loss. A poll advances
+that floor only when it emits a stall, at the stall instant. The method
+returns the effective receipt and change. Only untimed losses get this
+exception. A timed message before an earlier empty poll is still refused.
+Drain timed messages before polling through them.
 
 ~~~rust
 use transit_midi_clock::{Settings, source::{Input, Loss, Source}};
