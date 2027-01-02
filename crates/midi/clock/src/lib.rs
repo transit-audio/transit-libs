@@ -308,3 +308,6 @@ pub struct Events {
     pub short: bool,
     pub inconsistent: bool,
 }
+
+#[cfg(feature = "test-support")]
+pub mod checks;

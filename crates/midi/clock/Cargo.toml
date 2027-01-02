@@ -14,3 +14,11 @@ workspace = true
 [[example]]
 name = "source_trace"
 test = true
+
+[features]
+test-support = []
+
+[[example]]
+name = "adapter"
+required-features = ["test-support"]
+test = true
