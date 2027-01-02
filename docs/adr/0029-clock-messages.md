@@ -41,8 +41,8 @@ Freshness beyond the current generation is a caller obligation.
 Use one combined transition. Validate both inputs first. Process any
 due expiry, reduce the message, then feed each accepted Clock once
 to [0027](0027-clock-cadence.md) with the same generation and serial.
-Unknown loss breaks cadence too. Reopen resets both. Only an effective
-Continue matching a silent Stop breaks the fit as specified in the
+Unknown loss breaks cadence too. Reopen resets both. A Start or an
+effective Continue matching a silent Stop breaks the fit as specified in the
 [0027 amendment](0027-clock-cadence.md). Count placement and expiry
 ordering stay unchanged. The deadline follows the newly admitted period,
 using the last admission while withheld or 12 seconds before any admission.

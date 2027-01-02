@@ -21,7 +21,11 @@ impl Replay {
         let change = self.source.ingest(1, self.ordinal, now, input).unwrap();
         assert!(change.prior_stall.is_none());
         let view = self.source.cadence();
-        assert_eq!(Snapshot::from_words(view.words()), Some(view));
+        let words = self.source.words();
+        assert_eq!(Snapshot::from_words(words[..12].try_into().unwrap()), Some(view));
+        assert_eq!(words[12], self.ordinal);
+        assert_eq!(words[18] & 256 != 0, self.source.pending().is_some());
+        assert_eq!(words[18] & 8 != 0, self.source.active().is_some());
         change.action
     }
     fn control(&mut self, now: u64, message: Message) -> Action {
@@ -182,7 +186,7 @@ fn pause_cannot_bypass_quarantine() {
 }
 
 #[test]
-fn intervening_activity_and_start_cancel_the_match() {
+fn intervening_activity_cancels_the_match_and_start_consumes_it() {
     let mut r = Replay::new(false);
     r.prime(true);
     let initial = r.source.cadence();
@@ -193,8 +197,104 @@ fn intervening_activity_and_start_cancel_the_match() {
     assert_eq!(r.source.cadence(), initial);
     r.control(81 * MS, Message::Stop);
     r.control(82 * MS, Message::Start);
+    let cut = r.source.cadence();
+    assert_eq!(cut.points(), 0);
+    assert_eq!(cut.last_admission(), initial.last_admission());
     assert_eq!(r.control(83 * MS, Message::Continue), Action::IgnoredContinue);
-    assert_eq!(r.source.cadence(), initial);
+    assert_eq!(r.source.cadence(), cut);
+}
+
+#[test]
+fn silent_start_rebuilds_the_line_at_and_below_expiry() {
+    for trigger in [false, true] {
+        for gap in [375 * MS, 480 * MS] {
+            let mut r = Replay::new(trigger);
+            r.control(0, Message::Start);
+            for i in 1..=32 {
+                r.clock(i * 20 * MS);
+            }
+            let before = r.source.cadence();
+            let first = 640 * MS + gap;
+            assert_eq!(r.control(641 * MS, Message::Stop), Action::Stopped);
+            assert_eq!(r.source.cadence(), before);
+            r.control(first - MS, Message::Start);
+            let cut = r.source.cadence();
+            assert_eq!(cut.generation(), before.generation());
+            assert_eq!(cut.last_admission(), before.last_admission());
+            assert!(!cut.events().unknown_loss && !cut.lost(first));
+            assert_eq!(cut.retained_intervals(), 0);
+            assert_eq!(cut.period(first), None);
+            for i in 0..14u64 {
+                let now = first + i * 20 * MS;
+                let action = r.clock(now);
+                let s = r.source.cadence();
+                if i == 0 {
+                    let Action::Opened { count, .. } = action else { panic!() };
+                    assert_eq!(count.intent.kind, Kind::Start);
+                    assert_eq!(count.offset(), Some(0));
+                    assert_eq!(s.period(now), None);
+                    assert_eq!(s.current_support(now), None);
+                    continue;
+                }
+                // Each pair d serials apart contributes d² to the denominator
+                // and d² times the exact spacing to the numerator.
+                let n = i.min(12);
+                let q = (1..=n).map(|d| (n + 1 - d) * d * d).sum::<u64>();
+                let period = s.period(now).unwrap();
+                assert_eq!((period.p, period.q), (u128::from(q * 20 * MS), q));
+                let support = s.current_support(now).unwrap();
+                assert_eq!((support.intervals, support.window, support.bridged), (n as u8, 12, false));
+            }
+        }
+    }
+}
+
+#[test]
+fn continuous_or_unpaired_start_keeps_cadence() {
+    for trigger in [false, true] {
+        for stopped in [false, true] {
+            let mut r = Replay::new(trigger);
+            r.prime(true);
+            if stopped {
+                r.control(61 * MS, Message::Stop);
+            }
+            r.clock(80 * MS);
+            r.clock(100 * MS);
+            let before = r.source.cadence();
+            r.control(101 * MS, Message::Start);
+            assert_eq!(r.source.cadence(), before);
+            r.clock(120 * MS);
+            assert_eq!(r.source.cadence().current_support(120 * MS).unwrap().intervals, 6);
+        }
+    }
+}
+
+#[test]
+fn repeated_starts_and_loss_between_controls() {
+    for loss in [None, Some(Loss::PulsesOnly), Some(Loss::PossibleTransport)] {
+        let mut r = Replay::new(false);
+        r.prime(true);
+        let held = r.source.cadence().last_admission();
+        r.control(61 * MS, Message::Stop);
+        if let Some(scope) = loss {
+            r.send(62 * MS, Input::UnknownLoss(scope));
+        }
+        let before = r.source.cadence();
+        r.control(63 * MS, Message::Start);
+        if loss.is_some() {
+            assert_eq!(r.source.cadence(), before);
+            assert!(before.events().unknown_loss);
+        }
+        assert_eq!(r.source.cadence().points(), 0);
+        r.control(64 * MS, Message::Stop);
+        r.control(65 * MS, Message::Start);
+        assert_eq!(r.source.cadence().last_admission(), held);
+        let Action::Opened { count, .. } = r.clock(80 * MS) else { panic!() };
+        assert_eq!(count.intent.ordinal, r.ordinal - 1);
+        assert_eq!(r.source.cadence().period(80 * MS), None);
+        r.clock(100 * MS);
+        assert_eq!(r.source.cadence().bpm(100 * MS), Some(125.0));
+    }
 }
 
 #[test]

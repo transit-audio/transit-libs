@@ -330,16 +330,36 @@ fn omissions_straddle_controls_without_inventing_a_fit() {
     let stop = s.ingest(1, 4, 100_000_000, ctrl(Message::Stop, 6)).unwrap();
     assert_eq!(stop.retired.unwrap().total(), Some(6));
     assert_eq!(s.ingest(1, 5, LATER, ctrl(Message::Start, 5)), Err(Reject::Watermark));
-    s.ingest(1, 5, 100_000_000, ctrl(Message::Start, 6)).unwrap();
     assert_eq!(s.cadence(), fit);
+    // Omissions through serial six preceded Stop. Start at that same
+    // watermark still cuts the line, preserving phase and admission.
+    s.ingest(1, 5, 100_000_000, ctrl(Message::Start, 6)).unwrap();
+    assert_eq!(s.cadence().points(), 0);
+    assert_eq!(s.cadence().last_admission(), fit.last_admission());
     assert_eq!(s.phase_point(), Some((4, 60_000_000)));
     assert_eq!(s.ingest(1, 6, LATER, clock(6, LATER)), Err(Reject::Watermark));
     let next = s.ingest(1, 6, 140_000_000, clock(8, 140_000_000)).unwrap();
     assert_eq!(next.gap, 3);
     assert_eq!(s.active().unwrap().offset(), Some(1));
+    assert_eq!(s.cadence().period(140_000_000), None);
+    s.ingest(1, 7, 160_000_000, clock(9, 160_000_000)).unwrap();
+    assert_eq!(s.cadence().bpm(160_000_000), Some(125.0));
+    s.ingest(1, 8, LATER, ctrl(Message::Stop, u64::MAX)).unwrap();
+    assert_eq!(s.ingest(1, 9, LATER, clock(u64::MAX, LATER)), Err(Reject::Exhausted));
+}
+
+#[test]
+fn advancing_start_watermark_proves_activity_after_stop() {
+    let mut s = running();
+    s.ingest(1, 3, 60_000_000, clock(4, 60_000_000)).unwrap();
+    let fit = s.cadence();
+    s.ingest(1, 4, 100_000_000, ctrl(Message::Stop, 6)).unwrap();
+    s.ingest(1, 5, 120_000_000, ctrl(Message::Start, 7)).unwrap();
+    assert_eq!(s.cadence(), fit);
+    let next = s.ingest(1, 6, 140_000_000, clock(8, 140_000_000)).unwrap();
+    assert_eq!(next.gap, 3);
+    assert_eq!(s.active().unwrap().offset(), Some(0));
     assert_eq!(s.cadence().bpm(140_000_000), Some(125.0));
-    s.ingest(1, 7, LATER, ctrl(Message::Stop, u64::MAX)).unwrap();
-    assert_eq!(s.ingest(1, 8, LATER, clock(u64::MAX, LATER)), Err(Reject::Exhausted));
 }
 
 #[test]

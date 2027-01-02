@@ -345,7 +345,7 @@ impl Source {
                     }
                     Message::Continue if self.active.is_some() || self.pending.is_some_and(|p| p.kind == Kind::Start) => Action::IgnoredContinue,
                     Message::Start | Message::Continue => {
-                        if self.silent_stop && message == Message::Continue {
+                        if self.silent_stop {
                             // Keep admission, timeout and transport evidence across the cut.
                             self.clock.clear();
                             self.clock.sync();

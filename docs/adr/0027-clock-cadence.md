@@ -6,7 +6,7 @@ window or admission tuning selected.
 ## Amendment · Silent stopped intervals
 
 For the ordered [message source](0029-clock-messages.md), remember a
-Stop even if already stopped. At an effective Continue after that Stop,
+Stop even if already stopped. At Start or an effective Continue after that Stop,
 with no intervening Clock, clear the line, raw fit and pending step
 immediately. Withdraw the current reading. The first eligible returning
 Clock seeds a fresh line. Require a new admissible interval before
@@ -16,9 +16,9 @@ current reading. Preserve the arrival and serial watermarks, expiry latch,
 recovery state, phase pair and any quarantine. Restart the quarantine
 interval count at zero as for other breaks. Do not report loss.
 
-Consume the remembered Stop on that Continue, Start, any accepted Clock
+Consume the remembered Stop on that Start or Continue, any accepted Clock
 (including rollback), unknown loss or reopen. A known watermark increase
-after Stop also proves intervening Clock activity, including at Continue.
+after Stop also proves intervening Clock activity, including at Start or Continue.
 An unknown watermark alone supplies no evidence of activity. Position
 alone, polling and rejected inputs do not cancel the match. Repeated Stop
 starts a new observation span.
@@ -31,6 +31,15 @@ one interval when both controls fit between ordinary pulses. It retains
 the fit if even one stopped Clock precedes silence. Revisit if device
 traces establish that mixed behavior. Replay these cases before changing
 consumer pins. No new tuning, allocation or snapshot fields.
+
+This extends the former Continue-only rule. At 125 BPM, a 375 ms
+gap between consecutive Clocks across Stop and Start drove the
+12-interval line to about 41 BPM on returning Clocks six and seven,
+with full support. Expiry alone cannot protect intervals up to and
+including 480 ms. Match at the control so the consumer needs no
+second transport tracker. Preserve the fit on an unpaired Start.
+Replay both boundaries and continuously clocked controls before
+adoption. The remembered Stop remains private to the ordered source.
 
 ## Decision
 

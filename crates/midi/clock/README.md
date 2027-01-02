@@ -28,10 +28,11 @@ use `Loss::PossibleTransport`. A marked count may have no absolute offset.
 Repeat pulse-loss reports while loss continues. Each covers only pulses
 before its own ordinal.
 
-After Stop and Continue without intervening Clock activity, the source
+After Stop followed by Start or Continue without intervening Clock activity, the source
 waits for a fresh interval before reporting tempo. During that wait,
 `source.cadence().last_admission()` still provides the historical period
-and timestamp. Clock activity while stopped preserves the fit.
+and timestamp. Clock activity while stopped or a Start without a
+matching Stop preserves the fit. Keep the same source and serial sequence.
 After a silent pause or unknown loss, the first returning Clock still
 faces the interval floor against the previous arrival. A tied or short
 return within the 255-interval span requires 24 clean intervals.
