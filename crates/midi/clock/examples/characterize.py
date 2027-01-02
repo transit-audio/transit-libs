@@ -43,8 +43,8 @@ def cases():
         yield 100, "known-gap", ns
 
 
-def noise(mode):
-    rng = Random(20270102)
+def noise(mode, seed=20270102):
+    rng = Random(seed)
     scale = D(1 << 52)
 
     def uniform():

@@ -6,6 +6,11 @@ batch messages. Keep a regressing pulse stamp as observed. Never sort by
 stamp. Map device time into this epoch before recording. The example does
 no clock synchronization. Keep captures private unless cleared for sharing.
 
+The recorder should check that a loss anchor identifies the intended
+preceding receipt and flag future-dated stamps beyond known quantization
+and clock mapping uncertainty. A valid record can still contain either
+problem. Replay preserves the supplied values.
+
 From the workspace root, run this offline tool with a file on standard
 input. The older `replay` example takes estimator probes only.
 

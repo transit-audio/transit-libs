@@ -231,9 +231,9 @@ impl Source {
     }
 
     /// Place an ordered loss without a timestamp after its left neighbor.
-    /// Supply that receipt in nanoseconds, or zero before the first input.
-    /// Returns the effective instant and change. A previously emitted stall
-    /// can move the instant forward. An empty poll cannot.
+    /// Supply that receipt in ns, or zero at timeline start. On a continuous
+    /// reopen use the reopen instant. Every accepted input and emitted stall
+    /// sets a lower bound. Empty polls do not. Returns the instant and change.
     pub fn ingest_untimed_loss(&mut self, generation: u64, ordinal: u64, left_ns: u64, loss: Loss) -> Result<(u64, Change), Reject> {
         let input = Input::UnknownLoss(loss);
         self.check(generation, ordinal, None, input)?;

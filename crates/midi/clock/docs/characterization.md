@@ -33,13 +33,14 @@ Clock had no current period. The next one restored it 25 ms later.
 Without evidence of omissions, a pause and missing messages can look
 the same. Do not infer a missing count from elapsed time alone.
 
-**Faster reaction has a cost.** At 120 BPM with Gaussian stamp noise of
-5 ms standard deviation, the trigger withdrew validity 170 times,
-including a gap of 539 ms. It reported 13 truncations on a constant
-master. Of 768 Clocks, 339 lacked a current estimate versus one with
-the line alone. Even without the trigger, the worst next-pulse error
-including startup was 20.63 ms, almost one pulse. No playback policy
-for a held estimate is assumed.
+**Availability depends on the seed.** At 120 BPM with 5 ms Gaussian
+jitter, the original line run lost just the startup Clock. Only 65 of
+500 more runs did that well. Unavailable Clocks out of 768 were:
+
+| Profile | Mean | Median | 95th percentile | Worst total | Longest gap in Clocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Line | 48.038 | 49 | 108 | 169 | 48 |
+| Trigger | 369.498 | 370 | 439 | 501 | 65 |
 
 ## Which stamp to use
 
@@ -63,8 +64,8 @@ settled RMS period error in ppm. Both profiles gave the same results.
 
 These stamps suffice for continuous acquisition on these traces. A
 tighter position requirement than half a millisecond for rounding or
-one millisecond for truncation needs better evidence. At 120 BPM,
-rounding improved phase but increased RMS period error. With delivery
+one millisecond for truncation needs better evidence. The RMS ordering depends
+on alignment, including whether nearest-even ties occur. With delivery
 alone at that tempo, 0.1 ms Gaussian noise gave 369 ppm RMS and 1 ms
 gave 3,690 ppm on the line profile. The better source depends on the
 path. Do not average the stamps blindly. For batched or variably delayed
@@ -201,3 +202,81 @@ defines exact comparisons, admission and recovery. The
 counts and stall ordering. Observed errors and delays above are specific
 to these traces. Run the broader qualification in the cadence contract
 before choosing settings for hardware.
+
+## Admission, accuracy and missing messages
+
+Run from the workspace root with Python 3.10 or later. Add `--write` to
+replace tables instead of checking them.
+
+```sh
+cargo build --release --locked -p transit-midi-clock --examples
+python -B crates/midi/clock/examples/followup.py target/release/examples
+```
+
+* [Jitter](../examples/jitter-results.csv) repeats all 200 profile and
+  jitter combinations with seeds 0 through 499. Both examples use the
+  public source. For bulk replay round normalized draws to billionths
+  before scaling to ns. Quantiles use nearest rank. Worst is the largest
+  unavailable total, worst run is consecutive, never counts seeds without
+  admission, startup only means one missing Clock. Bad period counts
+  readings over 1% absolute period error across all 384,000 pulses per
+  cell. Indexed columns count current readings and give their absolute
+  period errors in parts per billion, rounded half up.
+* [Stamp comparisons](../examples/stamp-results.csv) use 192 deliveries.
+  Clock 49 introduces the disturbance. First is the first current Clock,
+  missing includes startup. Bad counts current readings over 1% **tempo**
+  error from Clock 49 onward. Bad ms is their total in ideal periods,
+  excluding withdrawals. Recovery counts pulses before four consecutive
+  accurate readings. Behind is the final count deficit in Clocks, also
+  converted to ideal ns. Minimum BPM and maximum absolute phase stamp
+  error span the run. RMS uses current readings in the last 64. Indexed
+  ppm columns give absolute period error at the named Clock.
+* [Alignment](../examples/alignment-results.csv) shifts the master by
+  0 through 96 multiples of 1/97 ms rounded to ns, over 96 deliveries
+  each. The line could be current at Clock two with 40,000 ppm period
+  error at 120 BPM or 80,000 ppm at 300. At Clock 48 these maxima were
+  879.121 ppm. Neither constitutes a convergence guarantee.
+
+At 120 BPM unreported omissions of one, two and three messages drove
+the line down to 107.59, 97.50 and 89.14 BPM. Each spent 250 ms outside
+1%. The count stayed behind by 20.83, 41.67 and 62.50 ms respectively.
+With 23 hidden omissions the count stayed 479.17 ms behind even after
+stall and resumption. Advancing the serial across the same gaps kept
+all current readings within 1% and the final count exact. The original
+missing and repeated cases both use known omissions.
+
+One pair sharing the second stamp cost the line 24 additional missing
+readings at 120 BPM. Pairs every 6 or 24 prevented recovery. Tie amount
+zero means one pair, otherwise it is the recurrence in Clocks. Batch
+amount is group size. Callback uses the receipt grid as the event time,
+accurate preserves individual stamps.
+
+### Time domains and limits
+
+Guaranteed by construction for an ideal ms quantizer at **any**
+alignment, truncation loses less than 1 ms and nearest rounding differs
+by at most 0.5 ms. These bounds apply to the stamp alone. For floor
+and nearest, amount is callback spacing in ms, zero means exact delivery
+rounded to ns. Event uses event time for both inputs, delivery uses
+receipt for both, split preserves each. Midpoint averages the two
+times rounding down for cadence. Project clips delivery to the event
+cell (closed half-ms limits for nearest, through 999,999 ns after a
+truncated stamp). Projection preserves the cell and recovers exact
+deliveries within it. With 10 ms batches and rounded stamps at 120 BPM,
+line RMS was 908 ppm split, 1,010 projected, 6,588 midpoint and 13,661
+delivery. The latter two also lost the half-ms position bound.
+
+Late delays one receipt by the stated ms and queues following events
+behind it. The reducer expires strictly after 24 admitted periods from
+the previous receipt (12 s before admission). The period query separately
+ages the latest cadence stamp. At 120 BPM the split replay saw no stall
+at 100 or 300 ms and one stall and resume each at 510 and 1,000 ms
+despite perfect stamps. Event-only replay avoided both by advancing
+on event time. That requires a complete ordered timeline including
+polls. A live caller that has already polled past expiry cannot undo
+it with a late stamp. Use original ordered receipt times when replaying
+a downstream backlog. A genuine delivery gap cannot establish whether
+the master stopped. All counts and errors here are measurements.
+
+See the [admission experiments](admission.md) for paired comparisons
+of three alternatives on development and reserved seeds.
