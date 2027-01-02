@@ -3,8 +3,9 @@
 **Under qualification.** Inspect RIFF/WAVE, RF64 and BW64 without
 loading the recording. Select complete encoded frames by their original
 frame positions. The library uses caller storage, safe Rust and no
-dependencies. It does not open files, convert samples or repair input.
-This package has no writer. A clean inspection establishes structural
+dependencies. The plain writer exports RIFF/WAVE and RF64 to a
+caller-owned sink. There is no crash recovery or automatic installation.
+A clean inspection establishes structural
 eligibility for reading. It cannot establish that a recording finished.
 
 ## Start an inspection
@@ -139,3 +140,60 @@ Run the separate 8-bit sweep over all channel counts with
 
 See [scope and provenance](docs/adr/0001-contract.md) for supported
 representations, limits and the distinction between findings and fields.
+
+## Export a block
+
+Pass one through eight planes in file order. Use signed 16-bit input
+for PCM16, signed 32-bit input for PCM24 or PCM32, and f32 for float.
+PCM24 takes unshifted codes. Float preserves all bits including NaNs.
+Choose a mask only when the plane order matches the speaker positions.
+The writer does not route channels, sanitize, quantize or dither.
+
+~~~rust
+use transit_audio_file_wav::writer::{Encoding, Format, Limits, Planes, Sink, Writer};
+
+struct Buffer([u8; 88]);
+impl Sink for Buffer {
+    type Failure = ();
+    fn write_at(&mut self, at: u64, bytes: &[u8]) -> Result<usize, ()> {
+        let start = usize::try_from(at).map_err(|_| ())?;
+        let target = self.0.get_mut(start..).and_then(|s| s.get_mut(..bytes.len())).ok_or(())?;
+        target.copy_from_slice(bytes);
+        Ok(bytes.len())
+    }
+}
+
+let format = Format { rate: 48_000, channels: 2, encoding: Encoding::Pcm16, mask: None };
+let limits = Limits { frames: 2, block_frames: 2, extent: 88, samples: 4,
+                      requests: 4, bytes: 100, work: 108 };
+let mut writer = Writer::new(Buffer([0; 88]), format, Some(2), limits);
+writer.begin().unwrap();
+let channels: &[&[i16]] = &[&[10, 20], &[-10, -20]];
+writer.append(Planes::I16(channels), &mut [0; 8]).unwrap();
+let size = writer.finish().unwrap();
+assert_eq!((size.frames, size.bytes), (2, 88));
+assert_eq!(&writer.into_inner().0[..4], b"RIFF");
+~~~
+
+Use `None` for an unknown frame count. Provide a fresh seekable
+destination and scratch for one entire interleaved submission.
+The initial header describes zero frames. Finish may change it to
+RF64 without moving audio. Enforce the reported final byte length.
+An incomplete declared export can accept more frames.
+
+While the writer is open, every refused call carrying audio holds
+the first error, whether submitted by `append` or `retry_append`.
+Empty calls never create or clear a hold. Only a successful nonempty
+retry at the accepted offset clears it. After a split retry succeeds,
+send the remainder through ordinary `append`.
+Use `accepted()` as the frame offset. Only a full successful submission
+advances it. Use `finish_prefix` to salvage the accepted frames and
+inspect `prefix.size.frames`. A failed transfer forbids both finishes.
+
+Stage output privately. Resolve every intended submission, compare
+the reported frames or samples per channel with the independently
+planned length, and require successful completion and close before
+renaming. Never publish a salvaged prefix as the complete export.
+
+See the [writer decision](../../../../docs/adr/0035-wave-output.md)
+and [qualification evidence](docs/output.md).

@@ -25,7 +25,7 @@ in progress. **Development** means available for evaluation. We reserve
 | [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file/aiff/README.md) | AIFF inspection, exact samples and fresh export | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-delay](crates/audio/delay/README.md) | Single-channel integer and fractional delay taps | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-file-flac](crates/audio/file/flac/README.md) | Native FLAC reading, verification and writing | Under qualification |
-| [Audio](crates/audio/README.md) | [transit-audio-file-wav](crates/audio/file/wav/README.md) | WAVE inspection and encoded frame access | Under qualification |
+| [Audio](crates/audio/README.md) | [transit-audio-file-wav](crates/audio/file/wav/README.md) | WAVE inspection, encoded frame access and RIFF/RF64 export | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples | In use |
 | [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-smoothing](crates/audio/smoothing/README.md) | Single-sample smoothing with caller-supplied decay | Development |

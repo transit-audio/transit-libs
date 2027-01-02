@@ -1,11 +1,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-//! Structural WAVE inspection and explicit encoded-frame access.
+//! Structural WAVE inspection, encoded-frame access and plain [writer] output.
 //!
 //! All byte positions are absolute, unsigned and exclusive at the upper
 //! endpoint. Frame numbers remain relative to the original data payload.
-//! No operation owns the input or interprets encoded sample values.
+//! The reader borrows input and leaves sample decoding to the caller.
 //!
 //! Inspection borrows caller-provided descriptor, table and finding arrays.
 //! Submitted input windows are borrowed only during the submission.
@@ -29,10 +29,12 @@
 mod access;
 mod budget;
 mod inspect;
+mod model;
+pub mod writer;
+
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
-mod reader_guide {}
-mod model;
+mod guide {}
 
 pub use access::*;
 pub use budget::*;
