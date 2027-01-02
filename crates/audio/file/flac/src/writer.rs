@@ -414,7 +414,12 @@ impl<'a> Writer<'a> {
     /// Drive the operation to completion. Track any split remainder.
     pub fn retry_append<'w>(&'w mut self, offset: u64, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
         self.enter(State::Ready)?;
-        if self.refused.is_none() || offset != self.samples || (planes.len() == usize::from(self.f.channels) && planes.iter().all(|p| p.is_empty())) {
+        if self.refused.is_none() {
+            let error = fault("W.State", self.end, 0);
+            self.remember(planes, error);
+            return Err(error);
+        }
+        if offset != self.samples || self.empty(planes) {
             return Err(fault("W.State", self.end, 0));
         }
         self.submit(planes)
@@ -428,10 +433,18 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    fn empty(&self, planes: &[&[i32]]) -> bool {
+        planes.len() == usize::from(self.f.channels) && planes.iter().all(|p| p.is_empty())
+    }
+
+    fn remember(&mut self, planes: &[&[i32]], error: Fault) {
+        if self.refused.is_none() && !self.empty(planes) {
+            self.refused = Some((error, self.limit));
+        }
+    }
+
     fn submit<'w>(&'w mut self, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
-        self.preflight(planes).inspect_err(|&e| {
-            self.refused.get_or_insert((e, self.limit));
-        })?;
+        self.preflight(planes).inspect_err(|&e| self.remember(planes, e))?;
         // An operation may be forgotten without taking even its first step.
         if !planes[0].is_empty() && self.refused.is_none() {
             self.refused = Some((fault("W.Unfinished", self.end, 0), None));

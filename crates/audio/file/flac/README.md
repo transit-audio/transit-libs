@@ -76,11 +76,17 @@ still append audio and try again. The header alone is an unfinished
 prefix. The reader requires at least one audio frame, as specified in
 [RFC 9639 section 9](https://www.rfc-editor.org/rfc/rfc9639.html#section-9).
 
-A refused append charges inspection work. Ordinary append and finish
-repeat the first error. Use `retry_append` with the accepted sample
-offset per channel and corrected planes. Drive the nonempty retry to
-completion. Track the remainder if you split a block. To salvage only
-accepted audio, drive `finish_prefix` and inspect `prefix.summary.samples`.
+A refused append charges inspection work. Only the configured number
+of planes with zero samples in every plane counts as empty.
+While the writer is open, every refused call carrying audio holds
+the first error, whether submitted by `append` or `retry_append`.
+Empty calls never create or clear a hold. Only a successful nonempty
+retry at the accepted offset clears it. After a split retry succeeds,
+send the remainder through ordinary `append`.
+While held, ordinary append and finish repeat the first error.
+Use `samples()` as the offset per channel. Drive the retry to completion.
+To salvage only accepted audio, drive `finish_prefix` and inspect
+`prefix.summary.samples`.
 A failed or abandoned outstanding write poisons the writer. See [recovery](docs/adr/0004-recovery.md).
 
 Stage output privately. Resolve every intended submission, compare

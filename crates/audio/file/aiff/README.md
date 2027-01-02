@@ -63,10 +63,14 @@ It charges the full encoded payload to inspection and work, plus one
 operation step to work. The first bad sample determines the error.
 A validation failure writes nothing and leaves accepted frames intact.
 Check fit again before retrying. Each retry needs its own full budget.
-After refusal, ordinary append and finish repeat the first error.
-Use `retry_append` with the accepted frame offset and a corrected block.
-Only a successful nonempty retry clears the error. Track the remainder
-if you split the block. To salvage only the accepted audio, call
+Skip empty blocks. Zero frames with no samples return a shape error.
+While the writer is open, every refused call carrying audio holds
+the first error, whether submitted by `append` or `retry_append`.
+Empty calls never create or clear a hold. Only a successful nonempty
+retry at the accepted offset clears it. After a split retry succeeds,
+send the remainder through ordinary `append`.
+While held, ordinary append and finish repeat the first error.
+Use `accepted()` as the frame offset. To salvage only the accepted audio, call
 `finish_prefix` and inspect `prefix.size.frames`. See [recovery](docs/adr/0006-recovery.md).
 A sink failure closes the writer. See [writer accounting](docs/adr/0003-block-accounting.md).
 

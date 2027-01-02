@@ -97,6 +97,7 @@ enum State {
 // A sink failure closes the writer and never needs to be copied.
 #[derive(Clone, Copy)]
 enum Refusal {
+    Retry,
     Fit(FitError),
     Input(Error),
     OutOfWidth(Location),
@@ -112,6 +113,7 @@ impl From<Error> for Refusal {
 impl<E> From<Refusal> for WriteError<E> {
     fn from(value: Refusal) -> Self {
         match value {
+            Refusal::Retry => Self::Retry,
             Refusal::Fit(e) => Self::Fit(e),
             Refusal::Input(e) => Self::Input(e),
             Refusal::OutOfWidth(at) => Self::OutOfWidth(at),
@@ -319,6 +321,9 @@ impl<S: Sink> Writer<S> {
             return Err(Error::Closed.into());
         }
         if self.refused.is_none() || offset != self.frames {
+            if frames != 0 || !samples.is_empty() {
+                self.refused.get_or_insert(Refusal::Retry);
+            }
             return Err(WriteError::Retry);
         }
         self.submit(channels, frames, samples, scratch)
@@ -326,7 +331,9 @@ impl<S: Sink> Writer<S> {
 
     fn submit(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(), WriteError<S::Failure>> {
         let (size, len) = self.prepare(channels, frames, samples, scratch).inspect_err(|&cause| {
-            self.refused.get_or_insert(cause);
+            if frames != 0 || !samples.is_empty() {
+                self.refused.get_or_insert(cause);
+            }
         })?;
         self.send(self.position(), &scratch[..len])?;
         self.frames = size.frames;

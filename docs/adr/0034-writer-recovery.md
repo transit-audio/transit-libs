@@ -8,8 +8,15 @@ Make an unresolved submission block ordinary completion.
 
 ## Contract
 
-On the first pre-write append refusal in an open writer remember its
-diagnostic and accepted length. No borrowed sample data or heap storage.
+While the writer is open, every refused call carrying audio holds
+the first error, whether submitted by `append` or `retry_append`.
+Empty calls never create or clear a hold. Only a successful nonempty
+retry at the accepted offset clears it. After a split retry succeeds,
+send the remainder through ordinary `append`.
+
+Remember the diagnostic and accepted length without retaining borrowed
+sample data or using heap storage. This includes a mistaken retry when
+there was no outstanding refusal.
 An ordinary append or finish repeats that cause without validation,
 writes or further charges. Preserve the existing charge for work already
 performed and the reservation to close the accepted prefix.
@@ -20,9 +27,8 @@ accepted frame offset per channel. A separate call keeps intent visible
 at the recovery site. A mode argument on every normal submission would
 let a general append loop inadvertently opt into recovery.
 Charge each actual retry as a new attempt. Return its own error on
-failure but keep the first cause for blocked calls. Only successful
-nonempty resubmission clears the hold. A smaller corrected block can
-start a split retry. The caller must track any unsubmitted remainder.
+failure but keep the first cause for blocked calls. The caller must
+track any unsubmitted remainder.
 
 Ordinary finish still returns the original report on success.
 `finish_prefix` explicitly salvages accepted audio and returns a
