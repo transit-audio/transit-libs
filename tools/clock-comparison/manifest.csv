@@ -1,0 +1,39 @@
+name,family,seed,sha256,truth_sha256,budget
+steady-60,steady,,3fb4fb630367b10d3de4d30e354c59b031f21b7a285948fe0d97772e75b17612,,
+steady-120,steady,,9c6a0d7c536d9927bba602116333c9d07e92484c018dd1d607407c916b8a2fca,,
+steady-174,steady,,8f57acd8c4c1fd28bbb1074603a1e3a24b311060db66b19e919e58a17203fdd0,,
+steady-300,steady,,f42699c37921633b0217204c186a29a2f91f1335759e95db5f331a827d165f19,,
+gaussian-500us,gaussian,20270102,355e866b8eb9518dcad4d0c235f0272e5720f2b826fa869d3ee3fc1d3954af1e,,
+gaussian-1000us,gaussian,20270102,f1ad4f0cb154cd2c65bddd7295277eeeda8e596f224d59680aec271589eedbfd,,
+gaussian-2000us,gaussian,20270102,664acee198d4e6c75faa3b60a396a438fb420ec5f9eb8b61dc6f374f502cad80,,
+gaussian-5000us,gaussian,20270102,065e78c5689166005c110a4a36808242911bd020845565f6caf702ef01eb82c9,,
+millisecond,floor,,1561f9627ef381842f3017c5923e019727ccbdad0bac76abc65041bdaa720215,,
+step-120-60,step,,9d13a1ccac8146244c6aa9c9decafd1f465f290ed7c5025b305356da3acc12a9,4bdb2bc8abe3c1175a132498c725b33ab1e8675d24ac27bf9e2f0aae5f9c88ac,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-96,step,,70d591ef8bc2b46a99a7a77b19785fb5090b2b20bec1601d872e3f52f91646ac,d6b7bf208affef14e8b0ce6526a8b0a8f2293d5872ebed8c3074c1c8581c0960,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-114,step,,4563b7ab48ce3a6397ba5c4f8a17eb9f1e446ec3d543e4eae58e497f7a2ef12a,d51113bb8dacb56e6bff4d0369332756ee74a9ce6717044b720d193ce7df5622,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-126,step,,56883e5ad9ef83b22f9f2eececd35cb77ce136ada177e2be29f5dec35ed65020,8bbea63bc0e9a2773988d5a3f1a8a368b9aa3e23e87770b066e9b9302905263d,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-144,step,,7ebffdbca735096bbb7108947138ffaa30a6e2c33ec9ba6178f3cbafee625c9d,c507d5d2a8b80347fa8f35cb09a0352dd0a927ef10a121fb94697dd0ca31bd87,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-180,step,,185e71ceaf955113a49bdded9817e03fbab25a3a98d72e9b2a863ba29a4e3846,31414a8d617d4f503ed745c6f0158dba0d3fcdcc6833365497687d62ce7eb472,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-30-300,step,,7a3e8de3e3a8c0b3565a4e7099862ea659c1d6e546f4542ac34cc37f30d8578a,ff46fd363ee96fbbb5ca7a1fc75a3aecbde270697e7e17ecaac0dfdad1ca4012,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-300-30,step,,b76a20621d1a4d3ca103b84b3a5b8728767ae42b0cde4a60ac321d17ff50781a,6e2628e8b85861ba6610797990689fefe16b2fe5ac9b5c58dc281c703e8e66d1,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-96-1000us,step,20270102,e60fafac11e8763d339d96b2920c31ff52910fb519a834f6a3293d3ec07486f7,b545d161880bdb5bace294ef44e76723eb25c8d02509db0a6ef08adb7780315b,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+step-120-144-1000us,step,20270102,55e20f1fa381118d5b52d40f5536a09e44085434bc9362829996f268f370a2ce,ef721c6a28af71b9c6826093d8242b5e69f0f13d1b05c4d4c070de9eb561a4e7,"Fixed reporting indices: half 3/6/12 (label 12), sustained 1% 12/24"
+ramp-120-to-100,ramp,,e6f359f4e2d17d748087f173b3c0292cd9c96f28db762365f7190354b2b51512,c70596337c240b007e40cf810e5001ea2883d9a46508883578295741f02016af,Two seconds at signed slope; peak ppm and lag only
+ramp-120-to-140,ramp,,9d52f8bb7350c1b80b8556fe6a981d1d7dda1cece62843f5164491c29a8242a7,b08c064ff2f9604efb0a10b374ddfd0aa626b926a1d52998bcb799b53eef5a56,Two seconds at signed slope; peak ppm and lag only
+continuous-start-375ms,continuous,,4c2d55f057a9d5bbfdad6ebc52cfdb58b319673b48692d56e629065a8754df4c,,
+continuous-start-1000ms,continuous,,d3eac352edf1614c6d8f76e7a3aca15ba807059a458724c48476c3e33c79b132,,
+silent-start-375ms,silent,,85fe12c2b81c7093d3bbccc52cde75de7aaff73e97b7c297170bf32c8d1e0232,,
+silent-start-1000ms,silent,,1e66f1cdd4ac39e8c72f393249fad7a8d141241bcb07995d9018b46a34e5cb76,,
+continuous-continue-375ms,continuous,,799bdf5d2078411473c1f8da39cbb21a75eb05df188b566b173cc7ea6715aceb,,
+continuous-continue-1000ms,continuous,,1fac247e6ac23adb03c87711c98df1a257ba5f0042c760d8dfc92d724e0cf173,,
+silent-continue-375ms,silent,,130651a2dd3194e2b7933fe8609df560156f9a8aa74943464ef29462deb57802,,
+silent-continue-1000ms,silent,,55e7cf4d5e5d511def4423b84dd447ccb7d7df1f24375a3edf9ef18c3b555a16,,
+dropout,dropout,,7b2239688016e208b51e62e941d68bc402da47968cd991ef0e286c1e899e748e,75adac292468a7a106e64208b3927ac37f133131f5de8873c8bf10cfb7e6cdbc,25 periods since previous receipt: revealing Clock 1 plus one
+declared,declared,,cda5fc15ece5665edc0df04fb210c997d31f787342867b4f9332fd34dcaa7325,,
+undeclared,undeclared,,6c391d28dd314abae187759a6aa6f0d0ccbaa3d69b5d15d6f555256f0afbdbb1,,
+duplicate,duplicate,,42cfc2caefebca093e26cfdb0120ed9e094e3b490aa6464b290551a03b600447,,
+tied,tied,,9d42b60c483e4d0727bdb8af8a679e184bb5c66e58285bb3814d7eef5e0ee06f,,
+reopen-continuous,reopen-continuous,,64c74e6ae63e993f1032b086fa20be95d90aece4956d18e22b6664408f3916ae,,
+reopen-reset,reopen-reset,,cdb35a231a5e59ae9149e3a6ee261098e12fd1c31a52ea3c9c91ec452e5e5de9,,
+gap-100ms,gap-100ms,,56da3054bdbea9f673bee6d944f1deffaa2b327301d1f149a737f6a160b317b8,,
+grid-180,grid,,6d1d74717b35266f6a2d2d61edc64159cdb54d4836e68aff8f9b3192af6433df,,
