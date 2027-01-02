@@ -1,6 +1,6 @@
 # 0035 · WAVE output and process-failure recovery
 
-Proposed for review. This extends [WAVE inspection](0025-wav.md).
+Accepted for plain writer implementation. This extends [WAVE inspection](0025-wav.md).
 Existing reader behavior, dependencies, target support and pins stay
 unchanged. Review the plain writer first and process-failure recovery
 separately. Neither is available from this decision alone.
@@ -69,21 +69,26 @@ template at open. Recheck on each append. Promote only at finish.
 Write the pad if needed, then ds64 if promoting, then the data size,
 then fact count for float, then bytes [0,8) in one last request.
 A valid zero-frame file is permitted. Remove any stale trailer before
-installation. Never truncate below W.
+installation. The writer reports W. The caller must enforce that
+length, never truncating below W. Open emits one header request.
+Each nonempty submission emits one contiguous payload request from
+caller scratch. Each listed finish field or chunk is one request.
 
 ## Refusals and sink failures
 
 Route append and retry through one admission path. Exactly one place
 arms the hold for every rejected audio submission and only the complete
-commit clears it. Use frame offsets by name or type. Each retry commits
-the whole supplied block or leaves the accepted offset and existing hold
-unchanged, even across multiple writes. Partial sink bytes may remain.
+commit clears it. Use frame offsets by name or type. Each append or
+retry commits the whole supplied block or leaves the accepted offset
+unchanged and preserves any existing hold. Partial sink bytes may remain.
 
 Validate state and shape, reserve capacity and work, then check sample
 values before the first payload request. Report the first bad absolute
 frame and channel in frame-major order. Bound frames per call, cumulative
 frames, span, examined samples, work, requests and bytes. Charge examined
-work even on rejection. A full scan charges the entire block. Preserve
+work even on rejection. Charge each sample once for every encoding
+when packing, including those without range checks. A full scan
+charges the entire block. Preserve
 the budget to finish the accepted prefix, including padding and patches.
 
 Every refused append or retry carrying audio holds the first error.
@@ -153,6 +158,8 @@ may see inconsistent sizes. Recover from verified records into separate
 storage, reconstruct sizes from the immutable template, copy the proved
 frames, pad, validate and install. Report unproved suffix bytes, whole
 frames and remainder separately. Never certify extra audio by file length.
+Preserve the originals, including any unproved suffix, until the caller
+explicitly retires them.
 During finish and recovery retain [H,E), template, binding and selected
 record until verified installation. After an interrupted recovery
 discard the incomplete copy and restart from the originals. Keep
@@ -191,9 +198,9 @@ From the first cut, drive a seeded model from exhaustive public error
 classification and input shape tables. Compare every call, including
 mistaken retries, partial attempts, refused samples, sink failure at
 each request, accepted counts and exact final bytes. Check allocation-free
-append, interrupt plain finish at every request and test against false
-certification after system restart. Inject faults.
-For recovery independently compare selectors, interrupt every transition,
+append and interrupt plain finish at every request. Inject faults.
+For recovery test against false certification after system restart,
+independently compare selectors, interrupt every transition,
 exercise process termination, corrupted records and acknowledgment
 boundaries, and compare all recovered frames. Require native qualification
 and independent review for each implementation before adoption.
