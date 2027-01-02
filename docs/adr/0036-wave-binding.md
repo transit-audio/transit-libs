@@ -210,6 +210,49 @@ originals. Record and verify retirement independently before explicit
 cleanup. Interrupted installation or retirement must neither duplicate a
 take nor report a retired take lost.
 
+## Unverified prefix after failed certification
+
+The selection rules above remain the only path to certification. A strict
+refusal alone used to leave callers without a readable copy even when
+part of the take survived. Retrying with less evidence hides damage.
+Instead, on the three discrepancies below, automatically attempt a
+separate reconstruction from the same stable observations. No second
+call or change of evidence is necessary. Never turn a failed selection
+into a certified fallback. The version, checksum, bytes and write
+protocol are unchanged.
+
+1. If a delivered count exceeds the supported frame count, report
+   **loss of acknowledged audio**. Report the difference in frames as
+   exact for an exact receipt or as a minimum for a lower bound. This
+   exceeds the normal pending-block guarantee. Retain the original
+   evidence and do not use it to extend the output.
+2. A damaged published body (magic, version, length or CRC) cannot
+   establish a count. Report its slot and fault and use the other
+   independently valid current record. Never infer the damaged
+   sequence or certify the surviving slot. A short mandatory read is
+   still a read failure. A valid but foreign identity is a contradiction.
+3. Validate recorded ends independently of source length. If audio
+   falls short, take the greatest complete frame prefix bounded by
+   both the selected record and available bytes. Report the claimed
+   count and missing frames including a partial final frame. Preserve
+   the remaining bytes, including fragments, in the original.
+
+Combine these facts when applicable. Keep the original strict issue,
+the supporting slot, the reconstructed count, continuity and each
+discrepancy separate. No normal pending-loss bound applies to this
+unverified copy. Apply all ordinary destination, reconstruction and
+inspection checks. Never install it automatically. Preserve all inputs.
+This applies even if continuity was asserted. Broken evidence defeats
+the guarantee regardless of the host report.
+
+Without a valid current publication there is no supported extent.
+Without the complete header region even a zero-frame source has no
+proved starting boundary. Preserve the specific refusal in either case.
+An intact header region and a proved zero-length prefix permit an empty
+copy with the same warnings. Unrelated failures such as conflicting
+valid records, impossible pending evidence, or untrusted bindings remain
+refusals. Reopen this rule before extending salvage to other failures.
+
 ## Reopening and qualification
 
 Reopen before changing the failure model, storage assumptions or wire
