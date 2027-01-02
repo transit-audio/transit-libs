@@ -56,18 +56,40 @@ assert_eq!(result.end, file.len() as u64);
 assert_eq!(prefix42(&file).unwrap().total(), Some(3));
 ~~~
 
-The writer buffers up to 4,096 sample frames. Fast searches independent
-channels. Balanced also considers higher fixed predictors, partitions and
-stereo decorrelation. Both preserve the same samples. Use `DEFAULT_POINTS`
-for a 4,096-slot table. When full, the retained grid becomes coarser.
-An explicit channel mask describes the supplied order and never rearranges
-samples.
+The writer accepts signed 16-, 20-, 24- and 32-bit samples. It uses
+fixed blocks of 4,096 samples per channel, except for a shorter final
+block. Fast encodes channels independently. Balanced also tries higher
+fixed predictor orders, partitioning and stereo decorrelation. Neither
+mode uses linear predictive coding (LPC), escape partitions or wasted-bit
+detection. The files are valid and lossless but can be larger than those
+from a general-purpose encoder.
+
+Use `DEFAULT_POINTS` for a 4,096-slot table. When full, the retained grid
+becomes coarser. An explicit mask describes the supplied channel order.
+The writer never rearranges samples.
+
+Calling `finish` before accepting any samples returns `W.Empty`. You can
+still append audio and try again. The header alone is an unfinished
+prefix. The reader requires at least one audio frame, as specified in
+[RFC 9639 section 9](https://www.rfc-editor.org/rfc/rfc9639.html#section-9).
 
 A refused append charges inspection work and preserves the ability to
 finish earlier audio. A failed or abandoned outstanding write poisons
 the writer. Keep the file private until finish succeeds. Patching the
 table, byte bounds, digest and total is not atomic. See the
 [writer contract](docs/adr/0003-writer.md).
+
+### Writer diagnostics
+
+| Rule | Meaning |
+| --- | --- |
+| `W.Range` | Unsupported format, too many seek slots, invalid tag name, plane shape or sample code. For unequal lengths and invalid codes, check `channel`. |
+| `B.Storage` | A required buffer is short or there are no seek slots. |
+| `U.Mask` | Invalid channel count for mask interpretation, invalid or conflicting masks, or a reserved mask key supplied as a tag. |
+| `W.Fit` | A limit would be exceeded. Read `Writer::refusal()` before the next operation for the resource. Compare `declared` (limit) with `observed` (required). |
+| `W.State` | Call out of sequence, operation already complete or acknowledgment before a write. |
+| `W.Empty` | No audio to finalize. |
+| `I.Write` | Missing or negative acknowledgment at the requested offset, or reuse of a poisoned writer. Discard the incomplete output. |
 
 ## Read the first 42 bytes
 

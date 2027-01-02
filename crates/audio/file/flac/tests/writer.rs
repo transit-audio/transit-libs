@@ -167,9 +167,14 @@ fn header(frame: &[u8], f: Format, b: usize, ordinal: usize) -> usize {
     if f.channels != 2 || f.effort == Effort::Fast {
         assert_eq!(frame[3] >> 4, f.channels - 1);
     }
-    assert!(ordinal < 128);
-    assert_eq!(frame[4] as usize, ordinal);
-    let mut i = 5;
+    let mut i = if ordinal < 128 {
+        assert_eq!(frame[4] as usize, ordinal);
+        5
+    } else {
+        assert!(ordinal < 2048);
+        assert_eq!(&frame[4..6], &[0xc0 | (ordinal >> 6) as u8, 0x80 | (ordinal & 63) as u8]);
+        6
+    };
     if bc == 6 || bc == 7 {
         let len = (bc - 5) as usize;
         assert_eq!(be(&frame[i..i + len]), b as u64 - 1);
@@ -841,4 +846,337 @@ fn cross_native_writer_signatures() {
         }
     }
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn negative_odd_mid_side() {
+    let f = Format { channels: 2, bits: 32, effort: Effort::Balanced, ..mono() };
+    // Each pair sums to -1. Mid must round down and side needs 33 bits.
+    let left: Vec<_> = (0..65).map(|i| if i % 2 == 0 { i32::MIN } else { i32::MAX }).collect();
+    let right: Vec<_> = left.iter().map(|&x| !x).collect();
+    let (assignment, choices) = oracle(f, &[&left, &right]);
+    assert_eq!(assignment, 10);
+    assert_eq!(choices[0].kind, 0);
+}
+
+#[test]
+fn frame_number_expands_in_mono_and_stereo() {
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    for ordinal in 0..130 {
+        left.extend(std::iter::repeat_n(ordinal + 1, B));
+        right.extend(std::iter::repeat_n(-ordinal - 1, B));
+    }
+    for channels in [1, 2] {
+        let f = Format { channels, rate: 4096, ..mono() };
+        let planes = [left.as_slice(), right.as_slice()];
+        // verify checks every header, including c2 80 and c2 81.
+        let (_, summary, _) = encode(f, 5, &planes[..channels as usize], 3 * B - 1);
+        assert_eq!(summary.frames, 130);
+    }
+}
+
+#[test]
+fn fixed_residual_limits() {
+    let f = Format { bits: 32, ..mono() };
+    for sign in [-1, 1] {
+        for outside in [false, true] {
+            // One step between two flat runs. Both first and second
+            // differences hit magnitude 2^31 when the step grows by one.
+            let mut x = [-sign * (1 << 30); 128];
+            x[64..].fill(sign * ((1 << 30) - i32::from(!outside)));
+            let (_, choices) = oracle(f, &[&x]);
+            assert_eq!(choices[0].kind, if outside { 1 } else { 9 });
+        }
+    }
+}
+
+#[test]
+fn first_partition_requires_a_residual() {
+    let f = Format { bits: 32, effort: Effort::Balanced, ..mono() };
+    // Second differences alternate loud and silent pairs. Two samples
+    // per partition would save bits but leave only warm-ups in the first.
+    let mut x = vec![900_000_000, 901_000_000];
+    for i in 2..64 {
+        let delta = match i % 4 {
+            2 => 16384,
+            3 => -16384,
+            _ => 0,
+        };
+        x.push(2 * x[i - 1] - x[i - 2] + delta);
+    }
+    let (_, choices) = oracle(f, &[&x]);
+    assert_eq!(choices[0].kind, 10);
+    assert!(choices[0].partition < 5);
+}
+
+#[test]
+fn reused_dirty_workspace() {
+    let f = Format { channels: 2, effort: Effort::Balanced, ..mono() };
+    let mut mem = Storage::new(f, 1);
+    mem.pending.fill(i32::MIN);
+    mem.encoded.fill(0xff);
+    mem.scratch.fill(i64::MAX);
+    mem.points.fill(Point { sample: u64::MAX, offset: u64::MAX, block: u16::MAX });
+    let left: Vec<_> = (0..B + 23).map(|i| i as i32 - 100).collect();
+    let right: Vec<_> = left.iter().map(|&v| !v).collect();
+    for planes in [[left.as_slice(), right.as_slice()], [&right[..37], &left[..37]]] {
+        let mut sink = Sink::default();
+        let mut w = Writer::new(f, unlimited(), mem.space()).unwrap();
+        drain!(sink, w.open(None, &[]));
+        let start = sink.data.len();
+        drain!(sink, w.append(&planes));
+        let summary = drain!(sink, w.finish());
+        verify(&sink.data, start, f, &planes, summary, 1);
+        assert_eq!(sink.data, encode(f, 1, &planes, B).0.data);
+    }
+}
+
+#[test]
+fn rate_field_transitions() {
+    for (rate, code) in [
+        (999, 13),
+        (1000, 12),
+        (1001, 13),
+        (47999, 13),
+        (48000, 10),
+        (48001, 13),
+        (65000, 12),
+        (65534, 13),
+        (65535, 13),
+        (65536, 0),
+        (65537, 0),
+        (65540, 14),
+        (95990, 14),
+        (96000, 11),
+        (96010, 14),
+        (254990, 14),
+        (254999, 0),
+        (255000, 12),
+        (255001, 0),
+        (255010, 14),
+        (255999, 0),
+        (256000, 14),
+        (256001, 0),
+        (655340, 14),
+        (655349, 0),
+        (655350, 14),
+        (655351, 0),
+        (655360, 0),
+        (1048575, 0),
+    ] {
+        let (sink, _, start) = encode(Format { rate, ..mono() }, 1, &[&[-1, 2, 0]], 3);
+        assert_eq!(sink.data[start + 2] & 15, code, "rate {rate}");
+    }
+}
+
+#[test]
+fn exact_append_and_close_budget() {
+    // Frame 0 is already on disk, with 13 samples towards frame 1.
+    // Frames 1 and 2 are completed by this append. Frame 3 is a short tail.
+    let prior = B + 13;
+    let n = 3 * B + 3;
+    let audio = vec![27; n];
+    for (channels, effort, signals, capacity, retained, thins) in [(1, Effort::Fast, 1u64, 1usize, 1u64, 2u64), (2, Effort::Balanced, 4, 3, 2, 1)] {
+        let f = Format { rate: 4096, channels, bits: 20, effort, mask: None };
+        let prefix = vec![&audio[..prior]; channels as usize];
+        let rest = vec![&audio[prior..]; channels as usize];
+        let before = {
+            let mut mem = Storage::new(f, capacity);
+            let mut w = Writer::new(f, unlimited(), mem.space()).unwrap();
+            let mut sink = Sink::default();
+            drain!(sink, w.open(None, &[]));
+            drain!(sink, w.append(&prefix));
+            w.cost()
+        };
+        let c = u64::from(channels);
+        let bound = |len: u64| 17 + c + (len * c * 20).div_ceil(8);
+        let frames = 2 * bound(B as u64) + bound(3);
+        let requests = 3 + retained + 3;
+        let bytes = frames + 18 * retained + 27;
+        let work = c + 2 * c * (n - prior) as u64 + 3 * signals * 155 * B as u64 + thins * capacity as u64 + requests + bytes;
+        let exact = WriteLimits {
+            samples: n as u64,
+            extent: before.bytes + frames,
+            requests: before.requests + requests,
+            bytes: before.bytes + bytes,
+            work: before.work + work,
+            ..unlimited()
+        };
+        for short in 0..=5 {
+            let mut lim = exact;
+            match short {
+                0 => (),
+                1 => lim.samples -= 1,
+                2 => lim.extent -= 1,
+                3 => lim.requests -= 1,
+                4 => lim.bytes -= 1,
+                _ => lim.work -= 1,
+            }
+            let mut mem = Storage::new(f, capacity);
+            let mut w = Writer::new(f, lim, mem.space()).unwrap();
+            let mut sink = Sink::default();
+            drain!(sink, w.open(None, &[]));
+            let start = sink.data.len();
+            drain!(sink, w.append(&prefix));
+            let expected = if short == 0 {
+                drain!(sink, w.append(&rest));
+                n
+            } else {
+                rule(w.append(&rest), "W.Fit");
+                assert_eq!(
+                    w.refusal(),
+                    Some(match short {
+                        1 => WriteLimit::Samples,
+                        2 => WriteLimit::Extent,
+                        3 => WriteLimit::Requests,
+                        4 => WriteLimit::Bytes,
+                        _ => WriteLimit::Work,
+                    })
+                );
+                sink.check(w.cost());
+                assert_eq!(w.cost().bytes, before.bytes);
+                assert!(w.cost().work > before.work);
+                prior
+            };
+            assert_eq!(w.samples(), expected as u64);
+            let s = drain!(sink, w.finish());
+            assert_eq!(s.samples, expected as u64);
+            if short == 0 {
+                assert_eq!(w.cost().requests, exact.requests);
+                // Count both submissions from scratch, including deferred tail work.
+                let inspection = VENDOR.len() as u64 + 2 * c + n as u64 * c;
+                let ingest = n as u64 * c;
+                let coding = 4 * signals * 155 * B as u64;
+                let compaction = thins * capacity as u64;
+                let output = sink.total + sink.writes.len() as u64;
+                assert_eq!(w.cost().work, inspection + ingest + coding + compaction + output);
+                assert_eq!((s.points as u64, s.thinnings), (retained, thins));
+            }
+            assert!(s.end <= lim.extent);
+            assert!(w.cost().bytes <= lim.bytes && w.cost().work <= lim.work);
+            let input = vec![&audio[..expected]; channels as usize];
+            verify(&sink.data, start, f, &input, s, capacity);
+        }
+    }
+}
+
+#[test]
+fn refused_scans_leave_only_patch_work() {
+    let f = mono();
+    let mut mem = Storage::new(f, 1);
+    let mut sink = Sink::default();
+    let audio = vec![7; B];
+    let lim = WriteLimits { work: 700_000, ..unlimited() };
+    let mut w = Writer::new(f, lim, mem.space()).unwrap();
+    drain!(sink, w.open(None, &[]));
+    drain!(sink, w.append(&[&audio]));
+    let patch = 18 + 27 + 4;
+    let slack = lim.work - w.cost().work - patch;
+    // Split the available inspection work across two rejected scans.
+    for budget in [slack / 2, slack - slack / 2] {
+        let bad = vec![32768; budget as usize - 1];
+        let before = w.cost().work;
+        rule(w.append(&[&bad]), "W.Range");
+        assert_eq!(w.cost().work, before + budget);
+    }
+    for _ in 0..3 {
+        rule(w.append(&[&[0]]), "W.Fit");
+        assert_eq!(w.cost().work, lim.work - patch);
+        assert_eq!(w.samples(), B as u64);
+        sink.check(w.cost());
+    }
+    drain!(sink, w.finish());
+    assert_eq!(w.cost().work, lim.work);
+    assert_eq!(sink.data, encode(f, 1, &[&audio], B).0.data);
+}
+#[test]
+fn masked_open_reserves_one_extra_write() {
+    let tags = [("A", "δ"), ("BB", "")];
+    let f = Format { mask: Some(0x20000), ..mono() };
+    let payload = comments("λ", &["A=δ", "BB=", &format!("{MASK}=0x20000")]);
+    let bytes = metadata(2, &payload) as u64;
+    // Fixed writes, slots, vendor, two tag lengths and separators,
+    // two keys, one nonempty value, and the generated mask.
+    let requests = 3 + 2 + 1 + 4 + 2 + 1 + 1;
+    let work = bytes + requests + 2 + 2 + 1 + 2 + 2;
+    let exact = WriteLimits { metadata: bytes, bytes, extent: bytes, requests, work, ..unlimited() };
+    for short in
+        [None, Some(WriteLimit::Metadata), Some(WriteLimit::Bytes), Some(WriteLimit::Extent), Some(WriteLimit::Requests), Some(WriteLimit::Work)]
+    {
+        let mut lim = exact;
+        match short {
+            None => (),
+            Some(WriteLimit::Metadata) => lim.metadata -= 1,
+            Some(WriteLimit::Extent) => lim.extent -= 1,
+            Some(WriteLimit::Requests) => lim.requests -= 1,
+            Some(WriteLimit::Bytes) => lim.bytes -= 1,
+            Some(WriteLimit::Work) => lim.work -= 1,
+            _ => unreachable!(),
+        }
+        let mut mem = Storage::new(f, 2);
+        let mut w = Writer::new(f, lim, mem.space()).unwrap();
+        let mut sink = Sink::default();
+        if short.is_some() {
+            rule(w.open(Some("λ"), &tags), "W.Fit");
+            assert_eq!(w.refusal(), short);
+            sink.check(w.cost());
+        } else {
+            drain!(sink, w.open(Some("λ"), &tags));
+            opening(&sink.data, f, 2, &payload);
+            assert_eq!(w.cost().requests, requests);
+            assert_eq!(w.cost().work, work);
+        }
+    }
+}
+
+#[test]
+fn table_and_comment_overflow_rejected_before_output() {
+    let f = mono();
+    for (p, expected) in [(0, "B.Storage"), (932068, "W.Range")] {
+        let mut mem = Storage::new(f, p);
+        rule(Writer::new(f, unlimited(), mem.space()), expected);
+    }
+    let mut mem = Storage::new(f, 1);
+    let mut w = Writer::new(f, unlimited(), mem.space()).unwrap();
+    let vendor = "v".repeat((1 << 24) - 8);
+    rule(w.open(Some(&vendor), &[]), "W.Fit");
+    assert_eq!(w.refusal(), Some(WriteLimit::Comment));
+    assert_eq!(w.cost().requests, 0);
+    assert_eq!(w.cost().bytes, 0);
+}
+
+#[test]
+fn bad_shape_and_stale_refusal() {
+    let payload = comments("", &["WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x0"]);
+    for count in [0, 9, u8::MAX] {
+        rule(channel_mask(Tags::new(&payload).unwrap(), count), "U.Mask");
+    }
+    let f = Format { channels: 2, ..mono() };
+    let mut mem = Storage::new(f, 1);
+    let mut w = Writer::new(f, WriteLimits { samples: 3, ..unlimited() }, mem.space()).unwrap();
+    let mut sink = Sink::default();
+    {
+        let mut op = w.open(None, &[]).unwrap();
+        rule(op.step(Some(true)), "W.State");
+    }
+    assert!(!w.poisoned());
+    sink.check(w.cost());
+    drain!(sink, w.open(None, &[]));
+    rule(w.finish(), "W.Empty");
+    rule(w.append(&[&[1; 4], &[2; 4]]), "W.Fit");
+    assert_eq!(w.refusal(), Some(WriteLimit::Samples));
+    rule(w.append(&[&[0], &[0], &[0]]), "W.Range");
+    assert_eq!(w.refusal(), None);
+    rule(w.append(&[&[0], &[0, 0]]), "W.Range");
+    let before = w.cost().work;
+    rule(w.append(&[&[-32769, 0, 0], &[0; 3]]), "W.Range");
+    assert_eq!(w.cost().work, before + 2 + 6);
+    assert_eq!(w.samples(), 0);
+    sink.check(w.cost());
+    let valid: &[&[i32]] = &[&[-32768, 1, 2], &[32767, 0, -1]];
+    drain!(sink, w.append(valid));
+    let s = drain!(sink, w.finish());
+    assert_eq!(s.samples, 3);
+    assert_eq!(sink.data, encode(f, 1, valid, 3).0.data);
 }

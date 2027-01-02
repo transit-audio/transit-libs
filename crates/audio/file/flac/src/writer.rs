@@ -744,3 +744,48 @@ impl<T> core::fmt::Debug for Operation<'_, '_, T> {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synthetic_total_patch_and_sample_ceiling() {
+        const MAX: u64 = (1 << 36) - 1;
+        let format = Format { rate: 44100, channels: 1, bits: 20, effort: Effort::Fast, mask: None };
+        let limits = WriteLimits { samples: u64::MAX, extent: u64::MAX, requests: u64::MAX, bytes: u64::MAX, work: u64::MAX, metadata: u64::MAX };
+        let mut pending = [0; B];
+        let mut encoded = [0; 3 * B];
+        let mut scratch = [0; B + 32];
+        let mut points = [Point::default()];
+        let mut w =
+            Writer::new(format, limits, WriteSpace { pending: &mut pending, encoded: &mut encoded, scratch: &mut scratch, points: &mut points })
+                .unwrap();
+        {
+            let mut open = w.open(None, &[]).unwrap();
+            let mut reply = None;
+            while let WriteStep::Write { .. } = open.step(reply).unwrap() {
+                reply = Some(true);
+            }
+        }
+
+        // Exercise only the packed field and admission counter. No matching
+        // frame history exists, so this writer must never be finalized.
+        for total in [(1 << 32) - 1, 1 << 32, (1 << 32) + 1, MAX - 1, MAX] {
+            w.samples = total;
+            assert_eq!(w.patch(2), Some((21, 5)));
+            let packed = ((19_u64 & 15) << 36) | total;
+            assert_eq!(&w.space.encoded[..5], &packed.to_be_bytes()[3..]);
+        }
+        w.samples = MAX - 1;
+        let planes: &[&[i32]] = &[&[17]];
+        assert!(matches!(w.append(planes).unwrap().step(None).unwrap(), WriteStep::Done(())));
+        assert_eq!(w.samples(), MAX);
+        let err = w.append(planes).expect_err("sample ceiling");
+        assert_eq!(err.rule, "W.Fit");
+        assert_eq!(w.refusal(), Some(WriteLimit::Samples));
+        assert_eq!(err.declared, Some(MAX));
+        assert_eq!(err.observed, Some(MAX + 1));
+        assert_eq!(w.samples(), MAX);
+    }
+}
