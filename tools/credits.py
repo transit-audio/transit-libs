@@ -21,6 +21,7 @@ CONTRACTS = {
     "transit-realtime-publish": "docs/adr/0001-contract.md",
     "transit-audio-delay": "docs/adr/0001-contract.md",
     "transit-audio-file-aiff": "docs/adr/0001-contract.md",
+    "transit-audio-file-flac": "docs/adr/0001-contract.md",
     "transit-audio-file-wav": "docs/adr/0001-contract.md",
     "transit-audio-peak": "docs/adr/0001-contract.md",
     "transit-midi-file": "docs/adr/0001-contract.md",

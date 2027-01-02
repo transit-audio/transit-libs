@@ -24,6 +24,7 @@ in progress. **Development** means available for evaluation. We reserve
 | [Audio](crates/audio/README.md) | [transit-audio-peak](crates/audio/peak/README.md) | Finite sample peak in linear amplitude | Development |
 | [Audio](crates/audio/README.md) | [transit-audio-file-aiff](crates/audio/file/aiff/README.md) | AIFF inspection, exact samples and fresh export | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-delay](crates/audio/delay/README.md) | Single-channel integer and fractional delay taps | Under qualification |
+| [Audio](crates/audio/README.md) | [transit-audio-file-flac](crates/audio/file/flac/README.md) | Native FLAC reading, verification and writing | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-file-wav](crates/audio/file/wav/README.md) | WAVE inspection and encoded frame access | Under qualification |
 | [Audio](crates/audio/README.md) | [transit-audio-pcm](crates/audio/pcm/README.md) | Signed little-endian PCM conversion for normalized f32 samples | In use |
 | [Audio](crates/audio/README.md) | [transit-audio-resample](crates/audio/resample/README.md) | Band-limited reads at fractional source positions | Development |
@@ -109,19 +110,21 @@ flowchart LR
     end
     subgraph tier1["Tier 1"]
         n16["transit-audio-file-aiff"]
-        n17["transit-audio-gain"]
-        n18["transit-audio-loudness"]
-        n19["transit-audio-pan"]
-        n20["transit-audio-resample"]
-        n21["transit-math-fft"]
+        n17["transit-audio-file-flac"]
+        n18["transit-audio-gain"]
+        n19["transit-audio-loudness"]
+        n20["transit-audio-pan"]
+        n21["transit-audio-resample"]
+        n22["transit-math-fft"]
     end
     n0 --> n7
     n4 --> n16
-    n7 --> n17
+    n4 --> n17
     n7 --> n18
     n7 --> n19
     n7 --> n20
     n7 --> n21
+    n7 --> n22
 ~~~
 <!-- dependencies:end -->
 

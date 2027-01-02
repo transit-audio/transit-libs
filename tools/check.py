@@ -28,6 +28,7 @@ SMF = "transit-midi-file"
 NOTES = "transit-midi-notes"
 PEAK = "transit-audio-peak"
 AIFF = "transit-audio-file-aiff"
+FLAC = "transit-audio-file-flac"
 WAV = "transit-audio-file-wav"
 DELAY = "transit-audio-delay"
 PUBLISH = "transit-realtime-publish"
@@ -37,6 +38,7 @@ PACKAGES = {PEAK: Path("crates/audio/peak"),
             AIFF: Path("crates/audio/file/aiff"),
             DELAY: Path("crates/audio/delay"),
             PUBLISH: Path("crates/realtime/publish"),
+            FLAC: Path("crates/audio/file/flac"),
             WAV: Path("crates/audio/file/wav"),
             CLOCK: Path("crates/midi/clock"),
             SMF: Path("crates/midi/file"),
@@ -101,7 +103,7 @@ def edges(pkg):
     if name in STANDALONE:
         require(not pkg["dependencies"], f"{name} must remain dependency-free")
         return
-    expected = "libm" if name == PORTABLE else PCM if name == AIFF else PORTABLE
+    expected = "libm" if name == PORTABLE else PCM if name in (AIFF, FLAC) else PORTABLE
     deps = pkg["dependencies"]
     dev = {d["name"]: d["req"] for d in deps if d["kind"] == "dev"}
     expected_dev = {"stats_alloc": "^0.1.10"} if name in (FFT, READER) else {}
@@ -173,7 +175,7 @@ def workspace():
         actual = {d["name"] for d in nodes[p["id"]]["deps"]
                   if any(k["kind"] != "dev" for k in d["dep_kinds"])}
         expected = set() if name in STANDALONE else {"libm" if name == PORTABLE else "transit_math_portable"}
-        if name == AIFF:
+        if name in (AIFF, FLAC):
             expected = {PCM.replace('-', '_')}
         require(actual == expected, actual)
         # A family groups packages without introducing a new decision scope.
@@ -321,7 +323,7 @@ collisions = ["{PUBLISH}/test-hooks"]
         raise ValueError(f"accepted {code}")
     dep = dict(name="libm", req="=0.2.16", source="registry+https://github.com/rust-lang/crates.io-index",
                kind=None, uses_default_features=True)
-    for name in STANDALONE | {AIFF}:
+    for name in STANDALONE | {AIFF, FLAC}:
         try:
             edges(dict(name=name, dependencies=[dep]))
         except ValueError:

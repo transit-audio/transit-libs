@@ -75,8 +75,12 @@ jobs:
       - run: cargo test --locked --release -p transit-time-device-clock
       - if: matrix.os == 'ubuntu-24.04-arm'
         run: |
+          cargo test --locked -p transit-audio-file-flac
+          cargo test --locked --release -p transit-audio-file-flac
           cargo test --locked -p transit-audio-file-wav
           cargo test --locked --release -p transit-audio-file-wav
+      - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        run: cargo test --locked --release -p transit-audio-file-flac --test pins cost::refill_cost -- --ignored --exact --nocapture
       - run: cargo test --locked -p transit-audio-delay
       - run: cargo test --locked --release -p transit-realtime-publish --features arc
       - run: cargo test --locked --release -p transit-realtime-publish --all-features --test hooks
