@@ -789,3 +789,76 @@ mod tests {
         assert_eq!(w.samples(), MAX);
     }
 }
+
+#[cfg(test)]
+mod placed_frames {
+    extern crate std;
+    use self::std::vec;
+    use self::std::vec::Vec;
+    use super::{Effort, Format, WriteLimits, WriteSpace, WriteStep, Writer, requirements};
+    use crate::{Decoder, Limits, Point, prefix42};
+
+    const BLOCK: usize = 4096;
+
+    // Collect sequential output only. Patches address the synthetic prefix,
+    // whose total, digest and seek entries cannot describe the absent frames.
+    macro_rules! collect {
+        ($data:ident, $operation:expr) => {{
+            let mut op = $operation.unwrap();
+            let mut reply = None;
+            while let WriteStep::Write { offset, bytes } = op.step(reply).unwrap() {
+                if offset == $data.len() as u64 {
+                    $data.extend_from_slice(bytes);
+                }
+                reply = Some(true);
+            }
+        }};
+    }
+
+    fn check_run(first: u64, numbers: &[&[u8]], length: usize) {
+        let format = Format { channels: 1, bits: 16, rate: 4096, mask: None, effort: Effort::Fast };
+        let limits = WriteLimits { samples: u64::MAX, requests: u64::MAX, bytes: u64::MAX, extent: u64::MAX, metadata: u64::MAX, work: u64::MAX };
+        let r = requirements(format).unwrap();
+        let mut pending = vec![0; r.pending];
+        let mut encoded = vec![0; r.encoded];
+        let mut scratch = vec![0; r.scratch];
+        let mut points = [Point::default(); 2];
+        let space = WriteSpace { pending: &mut pending, encoded: &mut encoded, scratch: &mut scratch, points: &mut points };
+        let mut writer = Writer::new(format, limits, space).unwrap();
+        let mut data = Vec::new();
+        collect!(data, writer.open(None, &[]));
+        let start = data.len();
+        let info = prefix42(&data[..42]).unwrap();
+        writer.frames = first;
+        writer.samples = first * BLOCK as u64;
+        let pcm: Vec<_> = (0..length * numbers.len()).map(|i| i as i32 - 4096).collect();
+        let planes = [pcm.as_slice()];
+        collect!(data, writer.append(&planes));
+        if length < BLOCK {
+            assert_eq!(start, data.len());
+            collect!(data, writer.finish());
+        }
+        let limits = Limits { metadata_bytes: u64::MAX, metadata_blocks: 100, frame_bytes: 1 << 20, work: u64::MAX };
+        let mut decoder = Decoder::new(info, start as u64, data.len() as u64, limits);
+        decoder.place_fixed_frame(first);
+        let mut decode_space = vec![0i64; BLOCK * 10];
+        let mut out = vec![0i32; BLOCK];
+        for (&number, input) in numbers.iter().zip(pcm.chunks_exact(length)) {
+            let frame = &data[decoder.offset() as usize..];
+            assert_eq!(&frame[..2], &[0xff, 0xf8]);
+            assert_eq!(&frame[4..4 + number.len()], number);
+            let decoded = decoder.decode(frame, &mut decode_space, &mut [&mut out]).unwrap();
+            assert_eq!(decoded.samples, length);
+            assert_eq!(&out[..length], input);
+        }
+    }
+
+    #[test]
+    fn fixed_frame_number_boundaries() {
+        // RFC 9639 Table 18. Split the ordinal into six-bit groups from
+        // the right and put the remaining high bits in the length prefix.
+        check_run(65535, &[&[0xef, 0xbf, 0xbf], &[0xf0, 0x90, 0x80, 0x80]], BLOCK);
+        check_run(2097151, &[&[0xf7, 0xbf, 0xbf, 0xbf], &[0xf8, 0x88, 0x80, 0x80, 0x80]], BLOCK);
+        check_run((1 << 24) - 1, &[&[0xf8, 0xbf, 0xbf, 0xbf, 0xbf]], BLOCK - 1);
+    }
+}

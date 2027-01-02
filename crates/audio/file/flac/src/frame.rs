@@ -451,3 +451,12 @@ impl Decoder {
 
 #[path = "operation.rs"]
 pub(crate) mod operation;
+
+#[cfg(test)]
+impl Decoder {
+    pub(crate) fn place_fixed_frame(&mut self, ordinal: u64) {
+        self.frames = ordinal;
+        self.samples = ordinal * 4096;
+        self.blocking = Blocking::Fixed;
+    }
+}

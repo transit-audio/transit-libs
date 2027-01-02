@@ -1180,3 +1180,97 @@ fn bad_shape_and_stale_refusal() {
     assert_eq!(s.samples, 3);
     assert_eq!(sink.data, encode(f, 1, valid, 3).0.data);
 }
+
+// Use one reusable source block and decode from the finished stream.
+// The ordinary header helper covers only one- and two-byte ordinals.
+fn numbered_blocks(last: usize) -> Vec<u8> {
+    let f = mono();
+    let mut storage = Storage::new(f, 5);
+    let mut w = Writer::new(f, unlimited(), storage.space()).unwrap();
+    let mut sink = Sink::default();
+    drain!(sink, w.open(None, &[]));
+    let start = sink.data.len();
+    let mut source = vec![0; B];
+    let value = |ordinal: usize| (ordinal % 32768) as i32 - 16384;
+    for ordinal in 0..=last {
+        source.fill(value(ordinal));
+        drain!(sink, w.append(&[&source]));
+    }
+    let summary = drain!(sink, w.finish());
+    assert_eq!(summary.frames, (last + 1) as u64);
+    assert_eq!(summary.samples, ((last + 1) * B) as u64);
+    assert_eq!(summary.end, sink.data.len() as u64);
+    let limits = Limits { metadata_bytes: u64::MAX, metadata_blocks: 100, frame_bytes: 1 << 20, work: u64::MAX };
+    let data = sink.data;
+    validate_metadata(&data[..start], limits).unwrap();
+    let info = prefix42(&data[..42]).unwrap();
+    let mut decoder = Decoder::new(info, start as u64, summary.end, limits);
+    let mut scratch = vec![0i64; B * 10];
+    let mut output = vec![0; B];
+    for ordinal in 0..=last {
+        let bytes = &data[decoder.offset() as usize..];
+        let number: &[u8] = match ordinal {
+            127 => &[0x7f],
+            128 => &[0xc2, 0x80],
+            2047 => &[0xdf, 0xbf],
+            2048 => &[0xe0, 0xa0, 0x80],
+            65535 => &[0xef, 0xbf, 0xbf],
+            65536 => &[0xf0, 0x90, 0x80, 0x80],
+            _ => &[],
+        };
+        assert!(bytes[4..].starts_with(number), "ordinal {ordinal}");
+        let got = decoder.decode(bytes, &mut scratch, &mut [&mut output]).unwrap();
+        assert_eq!(got.samples, B);
+        source.fill(value(ordinal));
+        assert_eq!(output, source, "ordinal {ordinal}");
+    }
+    assert_eq!(decoder.offset(), summary.end);
+    decoder.finish().unwrap();
+    data
+}
+
+#[test]
+fn first_three_byte_ordinal() {
+    numbered_blocks(2048);
+}
+
+#[test]
+fn residual_limit_at_partition_edges() {
+    let f = Format { bits: 32, effort: Effort::Balanced, ..mono() };
+    // Index 63 closes a partition and 64 starts the next for every
+    // nonzero legal partition order of this 128-sample fixed-one signal.
+    for edge in [63, 64] {
+        for sign in [-1, 1] {
+            let mut x = [-sign * (1 << 30); 128];
+            x[edge..].fill(sign * ((1 << 30) - 1));
+            let (_, c) = oracle(f, &[&x]);
+            assert_eq!(c[0].kind, 9);
+            assert!(c[0].partition > 0);
+            // One farther in the same direction invalidates every
+            // positive predictor order, even in the smallest partition.
+            x[edge..].fill(sign * (1 << 30));
+            assert_eq!(oracle(f, &[&x]).1[0].kind, 1);
+        }
+    }
+}
+
+#[test]
+fn first_and_last_fixed_residuals() {
+    let f = Format { bits: 32, effort: Effort::Fast, ..mono() };
+    // One large excursion from a flat signal puts the only nonzero
+    // first difference at index 1 or n - 1. A modest DC offset makes
+    // first-order prediction cheaper than coding the samples directly.
+    const N: usize = 257;
+    const DC: i32 = 1 << 26;
+    for endpoint in [0, N - 1] {
+        for sign in [-1, 1] {
+            let mut x = [sign * DC; N];
+            x[endpoint] = sign * (i32::MIN + DC + 1);
+            assert_eq!(oracle(f, &[&x]).1[0].kind, 9);
+            // One more unit makes the first and second differences
+            // unrepresentable at the affected end. Order zero still fits.
+            x[endpoint] -= sign;
+            assert_eq!(oracle(f, &[&x]).1[0].kind, 8);
+        }
+    }
+}
