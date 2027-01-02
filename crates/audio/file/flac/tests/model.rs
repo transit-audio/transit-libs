@@ -5,9 +5,14 @@ use transit_audio_file_flac::*;
 const CAP: u64 = 8192;
 const WORK: u64 = 1_000_000_000;
 
+const STEREO: Format = Format { rate: 48_000, channels: 2, bits: 16, effort: Effort::Fast, mask: None };
+const LIMITS: WriteLimits = WriteLimits { samples: CAP, extent: 100_000, requests: 256, bytes: 200_000, work: WORK, metadata: 4096 };
+
 fn session<T>(work: u64, run: impl FnOnce(&mut Writer<'_>) -> T) -> T {
-    let format = Format { rate: 48_000, channels: 2, bits: 16, effort: Effort::Fast, mask: None };
-    let limits = WriteLimits { samples: CAP, extent: 100_000, requests: 256, bytes: 200_000, work, metadata: 4096 };
+    configured(STEREO, WriteLimits { work, ..LIMITS }, run)
+}
+
+fn configured<T>(format: Format, limits: WriteLimits, run: impl FnOnce(&mut Writer<'_>) -> T) -> T {
     let need = requirements(format).unwrap();
     let mut pending = vec![0; need.pending];
     let mut encoded = vec![0; need.encoded];
@@ -76,10 +81,14 @@ fn drive<T>(mut op: Operation<'_, '_, T>, sink: &mut Vec<u8>, exit: Exit) -> Opt
 }
 
 fn reference(left: &[i32], right: &[i32]) -> Vec<u8> {
-    session(WORK, |w| {
+    encode(STEREO, LIMITS, &[left, right])
+}
+
+fn encode(format: Format, limits: WriteLimits, planes: &[&[i32]]) -> Vec<u8> {
+    configured(format, limits, |w| {
         let mut bytes = Vec::new();
         drive(w.open(None, &[]).unwrap(), &mut bytes, Complete).unwrap();
-        drive(w.append(&[left, right]).unwrap(), &mut bytes, Complete).unwrap();
+        drive(w.append(planes).unwrap(), &mut bytes, Complete).unwrap();
         drive(w.finish().unwrap(), &mut bytes, Complete).unwrap();
         bytes
     })
@@ -306,15 +315,26 @@ fn generated_recovery_traces() {
     }
 }
 
-#[test]
-fn refused_empty_does_not_hold_the_reserved_tail() {
-    // Locate the first budget admitting one sample per channel, including
-    // its finish reservation. Even inspecting two empty planes costs work.
+fn with_limit(limit: WriteLimit, value: u64) -> WriteLimits {
+    match limit {
+        WriteLimit::Samples => WriteLimits { samples: value, ..LIMITS },
+        WriteLimit::Extent => WriteLimits { extent: value, ..LIMITS },
+        WriteLimit::Requests => WriteLimits { requests: value, ..LIMITS },
+        WriteLimit::Bytes => WriteLimits { bytes: value, ..LIMITS },
+        WriteLimit::Work => WriteLimits { work: value, ..LIMITS },
+        WriteLimit::Metadata => WriteLimits { metadata: value, ..LIMITS },
+        WriteLimit::Comment => panic!("fixed by the format"),
+    }
+}
+
+// Use the admission boundary for an accepted tail, without assuming the
+// implementation's accounting formula for reserved patching or encoding.
+fn tail_budget(limit: WriteLimit) -> WriteLimits {
     let mut low = 0;
     let mut high = WORK;
     while low < high {
         let mid = (low + high) / 2;
-        let admitted = session(mid, |w| {
+        let admitted = configured(STEREO, with_limit(limit, mid), |w| {
             let Ok(op) = w.open(None, &[]) else {
                 return false;
             };
@@ -327,7 +347,12 @@ fn refused_empty_does_not_hold_the_reserved_tail() {
             low = mid + 1;
         }
     }
-    session(high, |w| {
+    with_limit(limit, high)
+}
+
+#[test]
+fn refused_empty_does_not_hold_the_reserved_tail() {
+    configured(STEREO, tail_budget(WriteLimit::Work), |w| {
         let mut m = Model::default();
         m.check(w, Open, Complete);
         m.check(w, Append(Audio(1)), Complete);
@@ -336,4 +361,200 @@ fn refused_empty_does_not_hold_the_reserved_tail() {
         assert_eq!(w.samples(), 1);
         m.check(w, Finish, Complete);
     });
+}
+
+#[test]
+fn append_budgets_preserve_the_prefix() {
+    use WriteLimit::*;
+    let block = vec![19; 8191];
+    let planes: &[&[i32]] = &[&block, &block];
+    for limit in [Samples, Extent, Requests, Bytes, Work] {
+        configured(STEREO, tail_budget(limit), |w| {
+            let mut sink = Vec::new();
+            drive(w.open(None, &[]).unwrap(), &mut sink, Complete).unwrap();
+            drive(w.append(&[&[1], &[-1]]).unwrap(), &mut sink, Complete).unwrap();
+            let first = w.append(planes).err().unwrap();
+            assert_eq!(first.rule, "W.Fit", "{limit:?}");
+            assert_eq!(w.refusal(), Some(limit));
+            assert_eq!(w.samples(), 1);
+            assert_eq!(w.retry_append(1, planes).err().unwrap().rule, "W.Fit");
+            assert_eq!(w.refusal(), Some(limit));
+            assert_eq!(w.samples(), 1);
+            assert_eq!(w.retry_append(0, planes).err().unwrap().rule, "W.State");
+            let cost = w.cost();
+            assert_eq!(w.finish().err().unwrap(), first);
+            assert_eq!(w.refusal(), Some(limit));
+            assert_eq!(w.cost(), cost);
+            let prefix = drive(w.finish_prefix().unwrap(), &mut sink, Complete).unwrap();
+            assert_eq!(prefix.summary.samples, 1);
+            assert_eq!(sink, reference(&[1], &[-1]));
+        });
+    }
+}
+
+#[test]
+fn opening_refusals_are_not_audio_holds() {
+    // Reuse one short value to exceed the 24-bit comment block length.
+    let value = "x".repeat(4096);
+    let oversized = vec![("TITLE", value.as_str()); 4096];
+    type Case<'a> = (&'a [(&'a str, &'a str)], &'a str, Option<WriteLimit>);
+    let cases: [Case<'_>; 4] = [
+        (&[("=", "")], "W.Range", None),
+        (&[("WAVEFORMATEXTENSIBLE_CHANNEL_MASK", "0x3")], "U.Mask", None),
+        (&[("TITLE", &value)], "W.Fit", Some(WriteLimit::Metadata)),
+        (&oversized, "W.Fit", Some(WriteLimit::Comment)),
+    ];
+    for (tags, rule, limit) in cases {
+        let limits =
+            if limit == Some(WriteLimit::Comment) { WriteLimits { metadata: 1 << 26, extent: 1 << 26, bytes: 1 << 26, ..LIMITS } } else { LIMITS };
+        configured(STEREO, limits, |w| {
+            assert_eq!(w.open(None, tags).err().unwrap().rule, rule);
+            assert_eq!(w.refusal(), limit);
+            assert!(!w.poisoned());
+            assert_eq!(w.samples(), 0);
+            let mut m = Model::default();
+            m.check(w, Open, Complete);
+            m.check(w, Append(Audio(3)), Complete);
+            m.check(w, Finish, Complete);
+        });
+    }
+}
+
+#[test]
+fn storage_and_format_refusals() {
+    for format in [Format { bits: 8, ..STEREO }, Format { channels: 0, ..STEREO }, Format { channels: 9, ..STEREO }, Format { rate: 0, ..STEREO }] {
+        assert_eq!(requirements(format).err().unwrap().rule, "W.Range");
+    }
+    let need = requirements(STEREO).unwrap();
+    for short in 0..4 {
+        let mut pending = vec![0; need.pending - usize::from(short == 0)];
+        let mut encoded = vec![0; need.encoded - usize::from(short == 1)];
+        let mut scratch = vec![0; need.scratch - usize::from(short == 2)];
+        let mut points = vec![Point::default(); usize::from(short != 3)];
+        let space = WriteSpace { pending: &mut pending, encoded: &mut encoded, scratch: &mut scratch, points: &mut points };
+        assert_eq!(Writer::new(STEREO, LIMITS, space).err().unwrap().rule, "B.Storage");
+    }
+}
+
+fn retry_trace(format: Format, n: usize) {
+    // Three frames are already accepted. Count positions in frames even
+    // for non-byte-aligned widths and when several encoded blocks follow.
+    let limits = WriteLimits { samples: (3 + n) as u64, ..LIMITS };
+    let max = i32::MAX >> (32 - format.bits);
+    let data: Vec<Vec<i32>> = (0..format.channels)
+        .map(|c| {
+            (0..3 + n)
+                .map(|i| match i % 4 {
+                    0 => max,
+                    1 => !max,
+                    _ => i as i32 - i32::from(c),
+                })
+                .collect()
+        })
+        .collect();
+    let head: Vec<_> = data.iter().map(|p| &p[..3]).collect();
+    let tail: Vec<_> = data.iter().map(|p| &p[3..]).collect();
+    let all: Vec<_> = data.iter().map(Vec::as_slice).collect();
+    configured(format, limits, |w| {
+        let mut sink = Vec::new();
+        drive(w.open(None, &[]).unwrap(), &mut sink, Complete).unwrap();
+        drive(w.append(&head).unwrap(), &mut sink, Complete).unwrap();
+        let cause = w.append(&all).err().unwrap();
+        assert_eq!(cause.rule, "W.Fit");
+        assert_eq!(w.refusal(), Some(WriteLimit::Samples));
+        for wrong in [0, 2, 4, 3 * u64::from(format.channels), u64::MAX] {
+            if wrong != 3 {
+                assert_eq!(w.retry_append(wrong, &tail).err().unwrap().rule, "W.State");
+                assert_eq!(w.samples(), 3);
+                assert_eq!(w.finish().err().unwrap(), cause);
+            }
+        }
+        assert_eq!(w.retry_append(3, &[]).err().unwrap().rule, "W.Range");
+        assert_eq!(w.samples(), 3);
+        assert_eq!(w.append(&head).err().unwrap(), cause);
+        assert_eq!(w.refusal(), Some(WriteLimit::Samples));
+        drive(w.retry_append(3, &tail).unwrap(), &mut sink, Complete).unwrap();
+        assert_eq!(w.samples(), limits.samples);
+        let report = drive(w.finish().unwrap(), &mut sink, Complete).unwrap();
+        assert_eq!(report.samples, limits.samples);
+        assert_eq!(report.frames, limits.samples.div_ceil(4096));
+        assert_eq!(sink, encode(format, limits, &all));
+    });
+}
+
+#[test]
+fn retry_units_and_block_boundaries() {
+    for bits in [16, 20, 24, 32] {
+        for channels in 1..=8 {
+            for effort in [Effort::Fast, Effort::Balanced] {
+                retry_trace(Format { bits, channels, effort, ..STEREO }, 13);
+            }
+        }
+    }
+    for n in [4092, 4093, 4094, 4095, 4096, 4097, 8192, 8209] {
+        retry_trace(STEREO, n);
+    }
+}
+
+#[test]
+fn poisoned_second_write_does_not_commit_part_of_a_retry() {
+    let audio = vec![4; 8191];
+    for exit in [DropWrite, ForgetWrite, Negative, Missing] {
+        session(WORK, |w| {
+            let mut m = Model::default();
+            m.check(w, Open, Complete);
+            m.check(w, Append(Audio(1)), Complete);
+            m.check(w, Append(BadCount), Complete);
+            {
+                let planes: &[&[i32]] = &[&audio, &audio];
+                let mut op = w.retry_append(1, planes).unwrap();
+                let WriteStep::Write { offset, bytes } = op.step(None).unwrap() else {
+                    panic!("missing first block");
+                };
+                assert_eq!(offset, m.sink.len() as u64);
+                m.sink.extend_from_slice(bytes);
+                assert!(matches!(op.step(Some(true)).unwrap(), WriteStep::Write { .. }));
+                match exit {
+                    DropWrite => {}
+                    ForgetWrite => {
+                        let _forgotten = ManuallyDrop::new(op);
+                    }
+                    _ => {
+                        let reply = matches!(exit, Negative).then_some(false);
+                        assert_eq!(op.step(reply).err().unwrap().rule, "I.Write");
+                    }
+                }
+            }
+            m.poisoned = true;
+            assert_eq!(w.samples(), 1);
+            for call in [Open, Append(Audio(1)), Retry(Audio(1), true), Finish, Salvage] {
+                m.check(w, call, Complete);
+            }
+        });
+    }
+}
+
+#[test]
+fn interruptions_at_open_and_both_finishes() {
+    for call in [Open, Finish, Salvage] {
+        for exit in [DropBefore, ForgetBefore, EarlyReply, DropWrite, ForgetWrite, Negative, Missing] {
+            session(WORK, |w| {
+                let mut m = Model::default();
+                if !matches!(call, Open) {
+                    m.check(w, Open, Complete);
+                    m.check(w, Append(Audio(2)), Complete);
+                    if matches!(call, Salvage) {
+                        m.check(w, Append(Ragged), Complete);
+                    }
+                }
+                m.check(w, call, exit);
+                m.check(w, call, Complete);
+                if matches!(call, Open) {
+                    m.check(w, Append(Audio(2)), Complete);
+                }
+                m.check(w, Finish, Complete);
+                m.check(w, Salvage, Complete);
+            });
+        }
+    }
 }

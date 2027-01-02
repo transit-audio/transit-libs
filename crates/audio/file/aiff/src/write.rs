@@ -1,6 +1,9 @@
 use super::*;
 use core::num::NonZeroU32;
 
+#[cfg(test)]
+mod capacity;
+
 /// A fresh, empty, seekable destination. Return the actual count on short
 /// writes. An error means no bytes of this call were confirmed written.
 pub trait Sink {
