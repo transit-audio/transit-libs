@@ -38,3 +38,4 @@ are tracked separately in the [import checklist](../math-import.md).
 
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
 - [0033 · Native FLAC output](0033-flac-output.md)
+- [0035 · WAVE output and process-failure recovery](0035-wave-output.md)
