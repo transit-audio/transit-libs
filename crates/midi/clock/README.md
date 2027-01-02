@@ -48,3 +48,47 @@ source.ingest(1, 1, 0, Input::Control { message, watermark: Some(0) }).unwrap();
 source.ingest(1, 2, 60_000_000, Input::Clock { serial: 3, stamp_ns: 60_000_000 }).unwrap();
 assert_eq!(source.active().unwrap().offset(), Some(2));
 ~~~
+
+## Place an untimed loss
+
+Use `ingest` with the actual monotonic receipt for a timed loss. For a
+loss known only by order, pass the preceding producer receipt to
+`ingest_untimed_loss` (zero before the first input). It returns the
+effective receipt and the ordinary change. A stall already emitted
+sets a lower bound at the stall instant. A poll without output cannot
+advance that bound. Drain timed messages before polling through them.
+
+~~~rust
+use transit_midi_clock::{Settings, source::{Input, Loss, Source}};
+let mut s = Source::new(7, Settings::new(4, 1_250_000, None).unwrap());
+s.ingest(7, 1, 10, Input::Clock { serial: 1, stamp_ns: 10 }).unwrap();
+assert_eq!(s.poll(7, 20), Ok(None));
+let (at, change) = s.ingest_untimed_loss(7, 2, 10, Loss::PossibleTransport).unwrap();
+assert_eq!(at, 10);
+assert_eq!(change.prior_stall, None);
+~~~
+
+For known omissions, number Clocks before queue admission. Capture the
+running total on each control. The next Clock's gap includes omissions
+already reflected by those watermarks. Never add the gap twice.
+
+## Choose a period
+
+Query the cadence snapshot in the Clock timestamp domain. `Held` retains
+the historical admission time. It does not renew the fit or establish
+phase. Before admission the caller supplies any provisional value.
+
+~~~rust
+use transit_midi_clock::{Estimator, PeriodChoice, Settings};
+let mut clock = Estimator::new(7, Settings::new(4, 1_250_000, None).unwrap());
+assert_eq!(clock.snapshot().period_choice(0), None);
+clock.pulse(7, 1, 0).unwrap();
+clock.pulse(7, 2, 20_000_000).unwrap();
+let view = clock.snapshot();
+let period = view.period(20_000_000).unwrap();
+assert_eq!(view.period_choice(500_000_000), Some(PeriodChoice::Current(period)));
+assert_eq!(view.period_choice(500_000_001),
+           Some(PeriodChoice::Held { period, admitted_ns: 20_000_000 }));
+~~~
+
+See [receipt ordering and period selection](docs/adr/0002-receipts.md).

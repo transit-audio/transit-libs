@@ -104,6 +104,7 @@ pub struct Source {
     clock: Estimator,
     ordinal: Option<u64>,
     receipt: u64,
+    fact_ns: u64,
     clock_receipt: Option<u64>,
     pending_unplaced: bool,
     watermark: u64,
@@ -121,6 +122,7 @@ impl Source {
             clock: Estimator::new(generation, settings),
             ordinal: None,
             receipt: 0,
+            fact_ns: 0,
             clock_receipt: None,
             pending_unplaced: false,
             watermark: 0,
@@ -169,7 +171,11 @@ impl Source {
             return Err(Reject::ReceiptOrder);
         }
         self.receipt = now;
-        Ok(self.expire(now))
+        let stall = self.expire(now);
+        if let Some(edge) = stall {
+            self.fact_ns = edge.instant_ns;
+        }
+        Ok(stall)
     }
     fn expire(&mut self, now: u64) -> Option<Stall> {
         let s = self.cadence();
@@ -187,7 +193,7 @@ impl Source {
         // The age test proves the first expired instant fits.
         Some(Stall { instant_ns: receipt + deadline + 1, identity: a.identity })
     }
-    fn check(&self, generation: u64, ordinal: u64, now: u64, input: Input) -> Result<(), Reject> {
+    fn check(&self, generation: u64, ordinal: u64, receipt: Option<u64>, input: Input) -> Result<(), Reject> {
         if generation != self.cadence().generation() {
             return Err(Reject::Foreign);
         }
@@ -197,7 +203,7 @@ impl Source {
         if self.ordinal.is_some_and(|x| ordinal <= x) {
             return Err(Reject::InputOrder);
         }
-        if now < self.receipt {
+        if receipt.is_some_and(|now| now < self.receipt) {
             return Err(Reject::ReceiptOrder);
         }
         match input {
@@ -220,9 +226,25 @@ impl Source {
     }
     /// One ordered receipt. Rejections cannot consume a due expiry.
     pub fn ingest(&mut self, generation: u64, ordinal: u64, now: u64, input: Input) -> Result<Change, Reject> {
-        self.check(generation, ordinal, now, input)?;
+        self.check(generation, ordinal, Some(now), input)?;
+        self.reduce(generation, ordinal, now, input)
+    }
+
+    /// Place an ordered loss without a timestamp after its left neighbor.
+    /// Supply that receipt in nanoseconds, or zero before the first input.
+    /// Returns the effective instant and change. A previously emitted stall
+    /// can move the instant forward. An empty poll cannot.
+    pub fn ingest_untimed_loss(&mut self, generation: u64, ordinal: u64, left_ns: u64, loss: Loss) -> Result<(u64, Change), Reject> {
+        let input = Input::UnknownLoss(loss);
+        self.check(generation, ordinal, None, input)?;
+        let at = left_ns.max(self.fact_ns);
+        Ok((at, self.reduce(generation, ordinal, at, input)?))
+    }
+
+    fn reduce(&mut self, generation: u64, ordinal: u64, now: u64, input: Input) -> Result<Change, Reject> {
         let prior_stall = self.expire(now);
-        self.receipt = now;
+        self.receipt = self.receipt.max(now);
+        self.fact_ns = now;
         self.ordinal = Some(ordinal);
         let mut retired = None;
         let mut gap = 0;

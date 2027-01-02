@@ -5,7 +5,7 @@
 pub mod source;
 mod view;
 pub mod wire;
-pub use view::{Period, Snapshot};
+pub use view::{Period, PeriodChoice, Snapshot};
 
 /// Optional step trigger. Fractions are in units of 1/65536.
 #[derive(Clone, Copy, Debug)]

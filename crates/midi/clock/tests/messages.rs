@@ -252,3 +252,121 @@ fn unplaced_and_rollback() {
     assert_eq!(s.cadence().generation(), 2);
     assert_eq!(s.phase_point(), None);
 }
+
+const EDGE: u64 = 12_000_000_001;
+const LATER: u64 = 13_000_000_000;
+
+fn running() -> Source {
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+    s.ingest(1, 2, 0, clock(1, 0)).unwrap();
+    s
+}
+
+#[test]
+fn loss_order_ignores_empty_polls() {
+    for scope in [Loss::PulsesOnly, Loss::PossibleTransport] {
+        let mut early = running();
+        let mut delayed = running();
+        let first = early.ingest_untimed_loss(1, 3, 0, scope).unwrap();
+        assert_eq!(first.0, 0);
+        assert_eq!(first.1.prior_stall, None);
+        assert_eq!(first.1.action, Action::Loss(scope));
+        assert_eq!(first.1.retired.is_some(), scope == Loss::PossibleTransport);
+        for at in [0, 1, EDGE - 1] {
+            assert_eq!(delayed.poll(1, at), Ok(None));
+        }
+        assert_eq!(delayed.ingest_untimed_loss(1, 3, 0, scope), Ok(first));
+        assert_eq!(early.words(), delayed.words());
+        assert_eq!(delayed.poll(1, 1), Err(Reject::ReceiptOrder));
+        assert_eq!(delayed.ingest(1, 4, 1, Input::UnknownLoss(scope)), Err(Reject::ReceiptOrder));
+        let start = ctrl(Message::Start, 1);
+        let next = early.ingest(1, 4, LATER, start).unwrap();
+        assert_eq!(next.prior_stall.is_some(), scope == Loss::PulsesOnly);
+        assert_eq!(delayed.ingest(1, 4, LATER, start), Ok(next));
+        assert_eq!(early.words(), delayed.words());
+    }
+}
+
+#[test]
+fn emitted_stall_is_a_floor_and_not_replayed() {
+    let mut s = running();
+    let edge = Stall { instant_ns: EDGE, identity: 2 };
+    assert_eq!(s.poll(1, LATER), Ok(Some(edge)));
+    assert_eq!(s.poll(1, LATER + 1), Ok(None));
+    let (at, loss) = s.ingest_untimed_loss(1, 3, 0, Loss::PulsesOnly).unwrap();
+    assert_eq!((at, loss.prior_stall), (EDGE, None));
+    let (at, loss) = s.ingest_untimed_loss(1, 4, 0, Loss::PossibleTransport).unwrap();
+    assert_eq!((at, loss.prior_stall), (EDGE, None));
+    assert!(loss.retired.unwrap().suspended);
+    assert_eq!(s.poll(1, LATER), Err(Reject::ReceiptOrder));
+    s.reopen(2, LATER + 1).unwrap();
+    assert_eq!(s.ingest_untimed_loss(2, 1, 0, Loss::PossibleTransport).unwrap().0, 0);
+}
+
+#[test]
+fn tied_loss_expires_first_and_rejections_are_atomic() {
+    let mut s = running();
+    let unknown = Loss::PossibleTransport;
+    assert_eq!(s.ingest_untimed_loss(2, 3, LATER, unknown), Err(Reject::Foreign));
+    assert_eq!(s.ingest_untimed_loss(1, 2, LATER, unknown), Err(Reject::InputOrder));
+    let (at, loss) = s.ingest_untimed_loss(1, 3, EDGE, unknown).unwrap();
+    assert_eq!(at, EDGE);
+    assert_eq!(loss.prior_stall, Some(Stall { instant_ns: EDGE, identity: 2 }));
+    assert!(loss.retired.unwrap().suspended);
+    assert_eq!(s.poll(1, EDGE - 1), Err(Reject::ReceiptOrder));
+    s.ingest(1, 4, LATER, ctrl(Message::Start, 1)).unwrap();
+    assert_eq!(s.ingest_untimed_loss(1, u64::MAX, 0, unknown).unwrap().0, LATER);
+    assert_eq!(s.ingest_untimed_loss(1, u64::MAX, LATER, unknown), Err(Reject::Exhausted));
+}
+
+#[test]
+fn omissions_straddle_controls_without_inventing_a_fit() {
+    let mut s = running();
+    s.ingest(1, 3, 60_000_000, clock(4, 60_000_000)).unwrap();
+    let fit = s.cadence();
+    assert!(fit.last_admission().is_some());
+    let stop = s.ingest(1, 4, 100_000_000, ctrl(Message::Stop, 6)).unwrap();
+    assert_eq!(stop.retired.unwrap().total(), Some(6));
+    assert_eq!(s.ingest(1, 5, LATER, ctrl(Message::Start, 5)), Err(Reject::Watermark));
+    s.ingest(1, 5, 100_000_000, ctrl(Message::Start, 6)).unwrap();
+    assert_eq!(s.cadence(), fit);
+    assert_eq!(s.phase_point(), Some((4, 60_000_000)));
+    assert_eq!(s.ingest(1, 6, LATER, clock(6, LATER)), Err(Reject::Watermark));
+    let next = s.ingest(1, 6, 140_000_000, clock(8, 140_000_000)).unwrap();
+    assert_eq!(next.gap, 3);
+    assert_eq!(s.active().unwrap().offset(), Some(1));
+    assert_eq!(s.cadence().bpm(140_000_000), Some(125.0));
+    s.ingest(1, 7, LATER, ctrl(Message::Stop, u64::MAX)).unwrap();
+    assert_eq!(s.ingest(1, 8, LATER, clock(u64::MAX, LATER)), Err(Reject::Exhausted));
+}
+
+#[test]
+fn period_choice_uses_only_admitted_history() {
+    use transit_midi_clock::PeriodChoice::{Current, Held};
+    let mut s = running();
+    assert_eq!(s.cadence().period_choice(0), None);
+    let t = 20_000_000;
+    s.ingest(1, 3, t, clock(2, t)).unwrap();
+    let p = s.cadence().period(t).unwrap();
+    let held = Some(Held { period: p, admitted_ns: t });
+    assert_eq!(s.cadence().period_choice(t * 25), Some(Current(p)));
+    assert_eq!(s.cadence().period_choice(t * 25 + 1), held);
+    s.ingest(1, 4, t, clock(3, t - 1)).unwrap();
+    assert!(s.cadence().events().rollback);
+    assert_eq!(s.cadence().period_choice(t), Some(Current(p)));
+    s.ingest(1, 5, t, ctrl(Message::Stop, 3)).unwrap();
+    s.ingest(1, 6, t, ctrl(Message::Continue, 3)).unwrap();
+    assert_eq!(s.cadence().period_choice(t), held);
+    s.ingest(1, 7, t, clock(4, t)).unwrap();
+    assert!(s.cadence().quarantine_count().is_some());
+    for i in 1..=24 {
+        let now = (i + 1) * t;
+        assert_eq!(s.cadence().period_choice(now), held);
+        s.ingest(1, 7 + i, now, clock(4 + i, now)).unwrap();
+    }
+    let v = s.cadence();
+    assert_eq!(v.period_choice(25 * t), Some(Current(v.period(25 * t).unwrap())));
+    s.reopen(2, 25 * t).unwrap();
+    assert_eq!(s.cadence().period_choice(0), None);
+}

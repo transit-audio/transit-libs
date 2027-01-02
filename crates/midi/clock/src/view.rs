@@ -7,6 +7,15 @@ pub struct Period {
     pub q: u64,
 }
 
+/// A historical period does not establish current tempo or phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeriodChoice {
+    /// The fit is usable at the queried instant.
+    Current(Period),
+    /// Last admitted fit and its arrival timestamp in nanoseconds.
+    Held { period: Period, admitted_ns: u64 },
+}
+
 /// Diagnostics and historical admission survive a withdrawal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Snapshot {
@@ -140,6 +149,16 @@ impl Snapshot {
     pub fn period(self, now: u64) -> Option<Period> {
         self.raw.filter(|_| self.current && !self.lost(now))
     }
+    /// Prefer the current fit, otherwise hold the last admission if any.
+    /// Use the same timestamp domain as [Self::period].
+    pub fn period_choice(self, now_ns: u64) -> Option<PeriodChoice> {
+        if let Some(period) = self.period(now_ns) {
+            return Some(PeriodChoice::Current(period));
+        }
+        let (period, admitted_ns) = self.last_admission()?;
+        Some(PeriodChoice::Held { period, admitted_ns })
+    }
+
     /// Display only. Normalize in integers before rounding the significand.
     pub fn bpm(self, now: u64) -> Option<f64> {
         let Period { p, q } = self.period(now)?;

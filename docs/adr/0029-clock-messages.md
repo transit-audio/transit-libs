@@ -152,3 +152,5 @@ Exhaust wire and inverse boundaries. Replay consumer tests with each
 deliberate difference listed (suspension, omission placement, intent
 precedence, application-owned positions and expiry order). Require
 recorded controls before migration. Reopen for new framing obligations.
+
+[MIDI Clock 0002](../../crates/midi/clock/docs/adr/0002-receipts.md) amends receipt ordering for explicitly untimed losses only.

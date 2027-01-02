@@ -8,3 +8,5 @@ Require all-pairs comparison and recorded hardware qualification before adoption
 
 [0029](../../../../../docs/adr/0029-clock-messages.md) adds the complete-message
 codec and ordered source count. The cadence estimator remains independently usable.
+
+[0002](0002-receipts.md) adds untimed loss positioning and period selection.
