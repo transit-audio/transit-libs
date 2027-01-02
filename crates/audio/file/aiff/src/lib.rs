@@ -14,6 +14,9 @@
 use core::ops::Range;
 
 mod inspect;
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod reader_guide {}
 mod read;
 mod write;
 pub use inspect::*;

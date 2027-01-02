@@ -329,11 +329,7 @@ fn preserve_partial_on_failure() {
     assert!(matches!(cursor.seek(REV, 129), Err(AccessError::PastEnd)));
     assert_eq!(position(&cursor), saved);
     let mut output = [0xab; 12];
-    // Reject a short source read before exposing it as a legitimate split window.
     let mut append = |revision, tail: &[u8]| -> Result<(), &'static str> {
-        if tail.len() != 9 {
-            return Err("short");
-        }
         let delivery = cursor.read(Window { revision, at: split, bytes: tail }, request(0, 2)).map_err(|error| match error {
             AccessError::Stale => "stale",
             _ => panic!("{error:?}"),
@@ -343,11 +339,60 @@ fn preserve_partial_on_failure() {
         Ok(())
     };
     assert_eq!(append(Revision(18), &bytes[3..]), Err("stale"));
-    assert_eq!(append(REV, &bytes[3..11]), Err("short"));
+
     assert_eq!(output, [0xab; 12]);
     assert_eq!(position(&cursor), saved);
     let delivery = cursor.read(Window { revision: REV, at: split, bytes: &bytes[3..] }, request(0, 2)).unwrap();
     assert_eq!(delivery.staged, &bytes[..6]);
     assert_eq!(delivery.direct, &bytes[6..]);
     assert_eq!(position(&cursor), (2, source.at(2), 0));
+}
+
+#[test]
+fn reuse_cached_block_for_continuation() {
+    let source = Recording::encode(1, 24, 2, 2048, false, Some(20));
+    let selection = source.select(0, source.frames);
+    let mut scratch = [0; 6];
+    let mut cursor = selection.cursor(REV, &mut scratch, Limits::UNLIMITED).unwrap();
+    let block = 4096;
+    let bytes = source.bytes(block, block + 4096);
+    let expected = sequential(&source, 800, 808);
+    assert!(block < source.at(800) && source.at(808) < block + 4096);
+    cursor.seek(REV, 800).unwrap();
+    for (frame, count) in [(800, 3), (803, 5)] {
+        let delivery = cursor.read(Window { revision: REV, at: block, bytes: &bytes }, request(frame, count)).unwrap();
+        let offset = ((frame - 800) * source.stride) as usize;
+        let length = (count * source.stride) as usize;
+        assert!(delivery.staged.is_empty());
+        assert_eq!(delivery.direct, &expected[offset..offset + length]);
+        assert_eq!(position(&cursor), (frame + count, source.at(frame + count), 0));
+    }
+}
+
+#[test]
+fn confirmed_short_storage_preserves_pending_frame() {
+    let source = Recording::encode(1, 24, 2, 2048, false, Some(20));
+    let selection = source.select(0, source.frames);
+    let mut scratch = [0; 6];
+    let mut cursor = selection.cursor(REV, &mut scratch, Limits::UNLIMITED).unwrap();
+    let expected = sequential(&source, 800, 802);
+    cursor.seek(REV, 800).unwrap();
+    let split = source.at(800) + 3;
+    let partial = cursor.read(Window { revision: REV, at: source.at(800), bytes: &expected[..3] }, request(800, 2)).unwrap();
+    assert!(partial.staged.is_empty() && partial.direct.is_empty());
+    let saved = position(&cursor);
+    assert_eq!(saved, (800, split, 3));
+    let mut output = [0xab; 12];
+    let read_tail = |cursor: &mut Cursor<'_>, output: &mut [u8; 12], tail: &[u8], end| {
+        let delivery = cursor.read(Window { revision: REV, at: split, bytes: tail }, Request { confirmed_end: Some(end), ..request(800, 2) })?;
+        output[..6].copy_from_slice(delivery.staged);
+        output[6..].copy_from_slice(delivery.direct);
+        Ok::<(), AccessError>(())
+    };
+    assert!(matches!(read_tail(&mut cursor, &mut output, &expected[3..5], split + 2), Err(AccessError::ShortStorage { .. })));
+    assert_eq!(output, [0xab; 12]);
+    assert_eq!(position(&cursor), saved);
+    read_tail(&mut cursor, &mut output, &expected[3..], source.at(source.frames)).unwrap();
+    assert_eq!(output.as_slice(), expected);
+    assert_eq!(position(&cursor), (802, source.at(802), 0));
 }

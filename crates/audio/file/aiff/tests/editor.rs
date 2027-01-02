@@ -72,7 +72,18 @@ fn synth(tag: Option<&[u8; 4]>, bits: u16, channels: u16, frames: u32) -> Vec<u8
     file
 }
 
-fn editor(layout: &Layout, file: &[u8]) {
+fn generated_sample(tag: Option<&[u8; 4]>, bits: u16, index: usize) -> Sample {
+    // Derive the code from the generator's sequence and the input parameters,
+    // independently of the reader's encoding classification and byte assembly.
+    let word = (index as u32).wrapping_mul(0x9e37_79b9) ^ 0x8100_0000;
+    match tag {
+        Some(b"fl32" | b"FL32") => Sample::Float32(word),
+        Some(b"fl64" | b"FL64") => Sample::Float64((u64::from(word) << 32) | u64::from(!word)),
+        _ => Sample::Signed((word as i32) >> (32 - bits)),
+    }
+}
+
+fn editor(layout: &Layout, file: &[u8], tag: Option<&[u8; 4]>, bits: u16) {
     let n = layout.frames;
     let channels = usize::from(layout.channels);
     let stride = layout.stride as usize;
@@ -83,6 +94,10 @@ fn editor(layout: &Layout, file: &[u8]) {
     let end = linear.read(start as u64, &file[start..], true, &mut reference).unwrap();
     assert_eq!(end.next_frame, n);
     assert_eq!(end.consumed, n as usize * stride);
+    assert_eq!(end.produced, n as usize);
+    for (i, sample) in reference.iter().enumerate() {
+        assert_eq!(*sample, generated_sample(tag, bits, i), "sample {i}");
+    }
     let mut reader = Reader::new(layout, Padding::Reject, limits(), &mut scratch).unwrap();
     let cases =
         [("small", 0, 1), ("continue", 1, 2), ("cross256", 254, 5), ("forward", n - 19, 7), ("backward", 2, 3), ("resume", 5, 1), ("last", n - 1, 1)];
@@ -97,6 +112,7 @@ fn editor(layout: &Layout, file: &[u8]) {
         let mut out = vec![Sample::Signed(0); count * channels];
         let p = reader.read(offset as u64, &file[offset..offset + bytes], false, &mut out).unwrap();
         assert_eq!(p.next_frame, index + count as u32);
+        assert_eq!(p.produced, count);
         assert_eq!(p.consumed, bytes);
         let first = index as usize * channels;
         assert_eq!(out, reference[first..first + out.len()]);
@@ -110,7 +126,7 @@ fn editor(layout: &Layout, file: &[u8]) {
         assert_eq!(work, inspected + 1 + u64::from(cursor != index));
         assert_eq!(skipped, u64::from(cursor.abs_diff(index)) * u64::from(layout.stride));
         println!(
-            "{:?}/{}/{channels} {pattern} source_requests=1 reader_requests={requests} bytes={inspected} skipped={skipped} work={work}",
+            "{:?}/{}/{channels} {pattern} reader_requests={requests} bytes={inspected} skipped={skipped} work={work}",
             layout.code, layout.precision
         );
     }
@@ -124,22 +140,11 @@ fn editor(layout: &Layout, file: &[u8]) {
     assert_eq!(after.skipped, before.skipped);
     assert_eq!(reader.progress().next_frame, n);
 
-    // Stage the whole source range before committing a seek. The source
-    // supplies the revision that accompanied the returned bytes.
     let sentinel = Sample::Signed(1234567);
     let mut out = vec![sentinel; channels];
-    let revision = 41;
-    for (observed, length) in [(42, stride), (41, stride - 1), (41, stride)] {
-        let staged = &file[start..start + length];
-        if observed == revision && staged.len() == stride {
-            reader.seek(0).unwrap();
-            reader.read(start as u64, staged, false, &mut out).unwrap();
-            assert_eq!(out, reference[..channels]);
-        } else {
-            assert_eq!(reader.progress().next_frame, n);
-            assert_eq!(out, vec![sentinel; channels]);
-        }
-    }
+    reader.seek(0).unwrap();
+    reader.read(start as u64, &file[start..start + stride], false, &mut out).unwrap();
+    assert_eq!(out, reference[..channels]);
     if stride > 1 {
         let offset = start + stride;
         let partial = reader.read(offset as u64, &file[offset..offset + 1], false, &mut out).unwrap();
@@ -156,6 +161,44 @@ fn editor(layout: &Layout, file: &[u8]) {
         reader.read(start as u64, &file[start..start + stride], false, &mut out).unwrap();
         assert_eq!(out, reference[..channels]);
     }
+    // Split the last four frames across two windows. A one-byte frame
+    // cannot be split, so that case ends the first window on a boundary.
+    reader.seek(n - 4).unwrap();
+    let offset = start + (n as usize - 4) * stride;
+    let split = offset + 2 * stride + stride / 2;
+    let mut window = vec![sentinel; 4 * channels];
+    let first = reader.read(offset as u64, &file[offset..split], false, &mut window).unwrap();
+    assert_eq!(first.consumed, split - offset);
+    assert_eq!(first.produced, 2);
+    assert_eq!(first.next_frame, n - 2);
+    assert_eq!(first.need.unwrap().offset, split as u64);
+    let tail = &reference[reference.len() - 4 * channels..];
+    assert_eq!(window[..2 * channels], tail[..2 * channels]);
+    assert!(window[2 * channels..].iter().all(|&x| x == sentinel));
+
+    let remaining = start + n as usize * stride - split;
+    let mut overshoot = file[split..].to_vec();
+    overshoot.resize(remaining + 2 * stride, 0xa5);
+    let mut resumed = vec![sentinel; 6 * channels];
+    resumed[..first.produced * channels].copy_from_slice(&window[..first.produced * channels]);
+    let last = reader.read(split as u64, &overshoot, true, &mut resumed[first.produced * channels..]).unwrap();
+    assert_eq!(last.consumed, remaining);
+    assert_eq!(last.produced, 2);
+    assert_eq!(last.next_frame, n);
+    assert!(last.need.is_none());
+    assert_eq!(&resumed[..4 * channels], tail);
+    assert!(resumed[4 * channels..].iter().all(|&x| x == sentinel));
+
+    // An unexpected physical end commits the two whole frames even on error.
+    reader.seek(n - 4).unwrap();
+    window.fill(sentinel);
+    assert!(matches!(
+        reader.read(offset as u64, &file[offset..split], true, &mut window),
+        Err(transit_audio_file_aiff::ReadError::Input(transit_audio_file_aiff::Error::Truncated(_)))
+    ));
+    assert_eq!(reader.progress().next_frame, n - 2);
+    assert_eq!(&window[..2 * channels], &tail[..2 * channels]);
+    assert!(window[2 * channels..].iter().all(|&x| x == sentinel));
 }
 
 fn check(tag: Option<&[u8; 4]>, bits: u16, channels: u16) {
@@ -170,7 +213,7 @@ fn check(tag: Option<&[u8; 4]>, bits: u16, channels: u16) {
                     assert_eq!(layout.frames, frames);
                     assert_eq!(layout.channels, channels);
                     assert_eq!(u16::from(layout.precision), bits);
-                    editor(layout, &file);
+                    editor(layout, &file, tag, bits);
                     return;
                 }
                 at = step.need.unwrap().offset;
