@@ -443,6 +443,26 @@ work, candidate count and addressable storage. Other faults carry no
 counter. Read fields directly or use a pattern with `..` to allow
 extension.
 
+### Replay editor reads
+
+Run the public adapter against 96 stereo blocks of 1,024 samples each.
+
+~~~sh
+cargo test --locked --release -p transit-audio-file-flac --test adapter -- --nocapture
+~~~
+
+Each read prints requests, bytes and work charged by the operation.
+The strict rows use a separately verified index with one point per frame.
+They exclude the cost of preparing it. A cold ordinary seek may walk
+from the origin or from a sparse table point. Reuse the cursor for
+continuations. A successful read alone cannot establish a digest match.
+
+Separate authors constructed the signals from RFC 9639 and the adapter
+from the public API and README. Their command logs were checked for
+access outside the assigned inputs. This was procedural isolation.
+All 12 generated streams also decoded to the expected integer planes
+with the external FLAC 1.5.0 command line decoder.
+
 ### Measure the read path
 
 Run the stereo sample checks and in-memory timing on a release build.
