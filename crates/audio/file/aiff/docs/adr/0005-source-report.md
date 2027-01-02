@@ -6,7 +6,8 @@ frames. Scanning output later would require an extra pass. The ordinary
 reader retains the [contiguous paths](0002-contiguous.md). Reporting uses
 the incremental path with the same padding and progress rules.
 
-Check record count before any changes. Reserve one work unit per channel
+After the [revision check](0007-revision.md), check record count before
+any changes. Reserve one work unit per channel
 for clearing before resetting progress. If either check fails both progress
 and reports remain unchanged. Otherwise overwrite reports even on failure.
 Charge the usual window and byte costs and reserve one extra work unit per
