@@ -322,7 +322,8 @@ that return to the old side before the end of the first 24. An early
 crossing can be noise.
 
 For a +20% change with Gaussian jitter on reserved seeds, the trigger
-usually reacted faster but its slowest responses suffered. The last
+crossed halfway earlier at the median for all three jitter levels.
+At p95 it crossed earlier at 0.5 ms and later at 1 and 2 ms. The last
 two columns cover the first 12,000 post-change observations per row.
 
 | Jitter ms | Profile | Half p50 / p95 in Clocks | Current | Over 1% wrong among current |

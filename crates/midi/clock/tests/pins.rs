@@ -181,6 +181,48 @@ fn rollback_watermark_and_failed_interval() {
     assert_eq!(c.snapshot().period(21_000_000), None);
 }
 
+// Sum pairwise slopes weighted by squared serial distance. This checks
+// both unreduced terms without using the estimator's moment formula.
+fn check_fit(s: Snapshot, now: u64, points: &[(u64, u64)]) {
+    let (mut p, mut q) = (0u128, 0u64);
+    for (k, &(i, t)) in points.iter().enumerate() {
+        for &(j, u) in &points[k + 1..] {
+            p += u128::from(j - i) * u128::from(u - t);
+            q += (j - i).pow(2);
+        }
+    }
+    let actual = s.period(now).unwrap();
+    assert_eq!((actual.p, actual.q), (p, q));
+}
+
+#[test]
+fn cancelled_step_bridges_a_delivered_pulse_until_the_anchor_ages_out() {
+    let trigger = Trigger { residual_ns: 3_000_000, fraction: 16_384, growth: 16_384, consistency: 16_384 };
+    for width in 4..=24 {
+        let mut c = Estimator::new(1, Settings::new(width, 1_250_000, Some(trigger)).unwrap());
+        let time = |i: u64| i * 20_000_000;
+        for i in [0, 251, 252, 253, 254] {
+            c.pulse(1, i, time(i)).unwrap();
+        }
+        c.pulse(1, 255, time(255) + 15_000_000).unwrap();
+        assert!(c.snapshot().pending_step());
+        for i in 256..=256 + u64::from(width) {
+            c.pulse(1, i, time(i)).unwrap();
+            let s = Snapshot::from_words(c.snapshot().words()).unwrap();
+            assert_eq!(s.events().span_cancelled, i == 256);
+            assert!(!s.events().known_gap);
+            assert_eq!(s.rollback_count(), 0);
+            // 0 aged out. 255 was delivered but never joined the fit.
+            let all: Vec<_> = (251..=254).chain(256..=i).map(|j| (j, time(j))).collect();
+            let points = &all[all.len().saturating_sub(usize::from(width) + 1)..];
+            check_fit(s, time(i), points);
+            let intervals = (points.len() - 1) as u8;
+            let bridged = i < 256 + u64::from(width);
+            assert_eq!(s.current_support(time(i)), Some(Support { intervals, window: width, bridged }));
+        }
+    }
+}
+
 #[test]
 fn step_or_single_outlier() {
     for (t, truncated) in [(80_000_000, true), (100_000_000, false)] {
@@ -195,6 +237,8 @@ fn step_or_single_outlier() {
         assert_eq!(pending.current_support(70_000_000), None);
         assert_eq!(c.snapshot().period(70_000_000), None);
         c.pulse(1, 5, t).unwrap();
+        let samples = [(0, 0), (1, 20_000_000), (2, 40_000_000), (3, 60_000_000), (4, 70_000_000), (5, t)];
+        check_fit(c.snapshot(), t, if truncated { &samples[3..] } else { &samples });
         assert_eq!(c.snapshot().events().truncated, truncated);
         assert_eq!(c.snapshot().points(), if truncated { 3 } else { 6 });
         assert_eq!(c.snapshot().window_intervals(), 12);

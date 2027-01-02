@@ -88,8 +88,9 @@ Use `current_support(now)` on the same snapshot at the same instant.
 Only a current period has support. Its window is full when `intervals`
 equals `window`. The raw retained count can stay full after expiry.
 `bridged` means the serial span exceeds the retained interval count.
-A timestamp rollback can cause this even when every
-pulse arrived. Neither count proves clean timing or reveals an unusually
+A timestamp rollback or cancellation of a pending step at the serial
+span limit can leave a hole even if every pulse in the retained span
+arrived. Neither count proves clean timing or reveals an unusually
 long spacing between consecutive serials.
 
 ~~~rust
