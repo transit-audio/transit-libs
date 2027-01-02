@@ -139,6 +139,7 @@ def verify(tmp):
                 shutil.copy(dest / "tests/report.rs", tests)
             if name in (AIFF, FLAC):
                 shutil.copy(dest / "tests/recovery.rs", tests)
+                shutil.copy(dest / "tests/model.rs", tests)
             if name in (AIFF, "transit-audio-file-wav"):
                 shutil.copy(dest / "tests/failure.rs", tests)
                 shutil.copy(dest / "tests/editor.rs", tests)
