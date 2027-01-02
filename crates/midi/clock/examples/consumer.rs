@@ -105,11 +105,15 @@ fn replay(input: impl BufRead, mut output: impl Write) -> io::Result<()> {
         let words = source.words();
         let live = source.cadence();
         let first = reading(live, now);
-        if clocks >= 48 {
+        let subscribed = if clocks >= 48 {
             assert_eq!(subscriber(live.words(), now), first);
             assert_eq!(source.words(), words);
             assert_eq!(source.cadence().words(), live.words());
-        }
+            1
+        } else {
+            0
+        };
+        write!(output, "{subscribed} ")?;
         for word in words {
             write!(output, "{word} ")?;
         }
@@ -149,8 +153,8 @@ mod tests {
         let output = run(trace);
         let rows: Vec<_> = output.lines().collect();
         assert_eq!(rows.len(), 11);
-        assert!(rows.iter().all(|r| r.split_whitespace().count() == 21));
-        let fraction = rows[2].split_whitespace().nth(19).unwrap();
+        assert!(rows.iter().all(|r| r.split_whitespace().count() == 22));
+        let fraction = rows[2].split_whitespace().nth(20).unwrap();
         let (p, q) = fraction.split_once('/').unwrap();
         assert_eq!(p.parse::<u128>().unwrap(), 20_000_000 * u128::from(number(q)));
         assert!(rows[2].ends_with(" 1/12/0"));
@@ -168,6 +172,8 @@ mod tests {
         trace.push_str("1500000001 - poll\n1600000000 - reopen 2\n");
         let output = run(&trace);
         let rows: Vec<_> = output.lines().collect();
+        assert!(rows[46].starts_with("0 "));
+        assert!(rows[47..].iter().all(|row| row.starts_with("1 ")));
         assert!(rows[47].ends_with(" 12/12/0"));
         assert!(rows[50].ends_with("@1000000000 -"));
         assert!(rows[51].ends_with(" - -"));

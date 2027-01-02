@@ -48,8 +48,10 @@ def check(exe, consumer, name, data):
             actual = result.stdout.decode("ascii").splitlines()
             if len(actual) != len(items):
                 raise ValueError(f"{label}: {len(actual)} outputs for {len(items)} inputs")
+            clocks = 0
             for item, report, line in zip(items, reports, actual, strict=True):
-                wanted = expected(report)
+                clocks += item.kind == "clock"
+                wanted = [str(int(clocks >= 48))] + expected(report)
                 if line.split() != wanted:
                     raise ValueError(f"{label} line {item.line}: expected {wanted}, got {line}")
                 stats[report["choice"].split(",")[0]] += 1
@@ -78,6 +80,23 @@ LOSS = b"""midi-clock 1 7 12 1250000
 """
 
 
+# Omitted Clocks make the reported control boundary differ from the last
+# delivered serial. A missing mark would change the resulting count or fit.
+MARKS = b"""midi-clock 1 7 12 1250000
+0 - clock 1 1
+21000000 - start 2 2
+40000000 - clock 3 3
+60000000 - clock 4 4
+81000000 - stop 5 5
+101000000 - continue 6 6
+120000000 - clock 7 7
+140000000 - clock 8 8
+161000000 - stop 9 9
+162000000 - start 10 9
+180000000 - clock 11 10
+"""
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scorer", type=Path)
@@ -89,3 +108,4 @@ if __name__ == "__main__":
         counts.update(check(*pair, name, data))
     print("S1:", dict(counts))
     print("Separate loss and reopen control:", dict(check(*pair, "loss", LOSS)))
+    print("Separate watermark control:", dict(check(*pair, "marks", MARKS)))

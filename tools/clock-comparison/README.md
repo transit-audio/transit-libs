@@ -94,6 +94,8 @@ python -B tools/clock-comparison/consumer.py target/release/examples/source_trac
 
 The driver checks all 19 words, exact period choice and current support
 after each input for both profiles and stamp policies. A subscriber
-joins at the 48th delivered Clock. Explicit loss records and a poll
-are exercised separately from S1. Both paths use the same estimator.
+joins at the 48th delivered Clock. The first output field records whether
+that subscriber read this observation. Separate controls exercise explicit
+loss records, a poll and omitted Clocks before transport watermarks.
+Both paths use the same estimator.
 Agreement checks application wiring and snapshot interpretation only.
