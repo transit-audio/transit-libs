@@ -27,10 +27,9 @@ Accept one to eight equal-length planes in file order. Eight covers
 7.1 and bounds the interleaved frame at 32 bytes. Use full-width signed
 PCM16, PCM24 in signed 32-bit input, PCM32 or IEEE binary32. Emit exact
 little-endian codes. Refuse PCM24 outside −8,388,608 through 8,388,607.
-Plain export preserves every float bit including negative zero, infinities
-and NaN payloads. Recoverable recording requires finite input and
-preserves every admitted bit. Reject the first nonfinite value before
-admission. Quantization, dither, gain, routing and sanitization belong
+Both modes preserve every float bit including negative zero, infinities
+and NaN payloads. Recovery checks the bytes regardless of sample value.
+Quantization, dither, gain, routing and sanitization belong
 upstream. No application chunks, cues, loops, broadcast metadata, BW64
 or preview. Keep existing writers for consumers requiring those features.
 
@@ -65,11 +64,20 @@ For a declared frame count preflight the final layout at open and
 reject excess frames before writing. Require an exact match for ordinary
 finish. If too few frames arrived, leave the writer open for more. An
 explicit prefix close uses the actual count and a distinct report.
-For unknown length begin with the zero-frame template, recheck on
-each append and promote only at finish. A valid zero-frame file is
-permitted. Disallow stale trailing storage at installation.
+For both declared and unknown lengths write the zero-frame RIFF
+template at open. Recheck on each append. Promote only at finish.
+Write the pad if needed, then ds64 if promoting, then the data size,
+then fact count for float, then bytes [0,8) in one last request.
+A valid zero-frame file is permitted. Remove any stale trailer before
+installation. Never truncate below W.
 
 ## Refusals and sink failures
+
+Route append and retry through one admission path. Exactly one place
+arms the hold for every rejected audio submission and only the complete
+commit clears it. Use frame offsets by name or type. Each retry commits
+the whole supplied block or leaves the accepted offset and existing hold
+unchanged, even across multiple writes. Partial sink bytes may remain.
 
 Validate state and shape, reserve capacity and work, then check sample
 values before the first payload request. Report the first bad absolute
@@ -87,7 +95,10 @@ nonempty retry_append at the accepted frame offset clears the hold.
 A failed retry returns its own diagnostic and retains the original
 cause. Charge retries as fresh attempts. After a split retry submit
 the remainder explicitly. Use finish_prefix to salvage accepted frames.
-Its report cannot be confused with ordinary success.
+Allow this explicit finish with or without a hold. Its report cannot
+be confused with ordinary success. The writer cannot detect a call the
+caller omitted. Compare the reported frames to the independently
+planned count before installing a complete export.
 
 A short, failed or uncertain transfer poisons the writer and forbids
 both finishes. Keep temporary output private. Install only after the
@@ -96,8 +107,14 @@ file does not prove completion.
 
 ## Second cut · recovery after an application failure
 
+Continue the 28 December consolidated recovery proposal, revision 2.
+Add PCM32, omit private chunks and periodic header refreshes, and
+remove finite-only admission and readback. Require a separate accepted
+record for binding, wire layout and selectors before recovery code.
+
 Use a separate binding for one take, fresh generation, exact zero-frame
-template and its digest, source and record identities, nonzero maximum
+template and its digest, source and record identities, slot placement,
+nonzero maximum
 append size and limits. Verify creation before accepting audio. Require
 exclusive serialized access and a surviving coherent local system with
 completed logical bytes still visible. Do not rely on a path or a
@@ -114,18 +131,32 @@ body, then publish its marker before acknowledging. Check exact replies
 at every stage. Allow only one pending
 append. No partial pending transaction may enter the proved prefix.
 A published pending append can precede its acknowledgment. Distinguish
-publication from acknowledgment in the report. Never approve an
-unexplained rollback. Check sequence, adjacent count increase against the
+publication from acknowledgment in the report. Refuse a selected count
+below a known acknowledgment as contradictory. Check sequence, adjacent count increase against the
 append bound, identity, extent and integrity before trusting a record.
-Specify the complete wire and selection tests before the second cut.
+Under the stated conditions recover every acknowledged frame plus the
+entire pending append if and only if published. Refusal never counts
+as success. On sink failure stop admission, quiesce outstanding work
+and use this same procedure and guarantee unless retained bytes were
+damaged.
+
+The caller supplies system continuity through installation. With all
+other checks passing, established continuity permits certification.
+If not established, return a reconstructed prefix with certification
+false, flag the unverified tail and keep the originals. Contradicted
+continuity requires refusal and retention. Never infer continuity from
+the file itself.
 
 Until finish the zero-length header can make the reader report a trailer.
 A strict reader may reject it or show no audio. During final patches it
 may see inconsistent sizes. Recover from verified records into separate
 storage, reconstruct sizes from the immutable template, copy the proved
-frames, pad, validate and install. Report any unproved suffix separately
-and preserve the originals. Never certify extra audio by file length.
-Keep recovery retryable on resource refusal.
+frames, pad, validate and install. Report unproved suffix bytes, whole
+frames and remainder separately. Never certify extra audio by file length.
+During finish and recovery retain [H,E), template, binding and selected
+record until verified installation. After an interrupted recovery
+discard the incomplete copy and restart from the originals. Keep
+recovery retryable on resource refusal.
 
 **Guide wording.** Recovery covers an application failure while the
 operating system and local storage keep running. After power loss, a
@@ -156,9 +187,12 @@ only as a black-box WAVE/RF64 input cross-check where supported. Record
 the binary digest, commands and actual coverage. Report any unsupported
 profiles separately. Require the independent oracle and reader for all.
 
-From the first cut, compare every call to a seeded model, including
+From the first cut, drive a seeded model from exhaustive public error
+classification and input shape tables. Compare every call, including
 mistaken retries, partial attempts, refused samples, sink failure at
-each request, accepted counts and exact final bytes. Inject faults.
+each request, accepted counts and exact final bytes. Check allocation-free
+append, interrupt plain finish at every request and test against false
+certification after system restart. Inject faults.
 For recovery independently compare selectors, interrupt every transition,
 exercise process termination, corrupted records and acknowledgment
 boundaries, and compare all recovered frames. Require native qualification
