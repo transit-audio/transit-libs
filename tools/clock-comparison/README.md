@@ -8,6 +8,9 @@ the manifest. Keep private traces, readings and reports outside the checkout.
 ## Run from the repository root
 
 Use Python 3.10+ and append .exe to source_trace on Windows.
+Build and score from the same clean Git checkout. Both revision columns
+identify that checkout's HEAD. The executable and driver hashes identify
+the actual files used. The driver cannot infer how an executable was built.
 
 ```sh
 cargo build --locked --release -p transit-midi-clock --example source_trace
@@ -52,6 +55,13 @@ advances the serial. The undeclared case leaves a long interval against
 one serial increment. Reference periods follow the reported serial distance.
 The 100 ms gap is an unlabeled disturbance. Only the 25-period dropout
 plants a stall. The signed two-second ramps report peak error and lag.
+
+The [scoring manifest](reference-manifest.csv) supplements the frozen
+input manifest. On the 100 ms gap, dropout and undeclared omission, the
+summary uses the planted tempo for Clock 98 on both sides when computing
+all reference grades, including no_worse. The raw per-file scorer still
+describes the observed reference interval there. Use the summary for the
+tempo verdict. Pairwise differences, timestamps and labels are unchanged.
 
 Expect 160 CSV rows, one per generation and profile (line or trigger,
 event or receipt). The four availability counts partition observed Clocks.

@@ -6,12 +6,19 @@ import json
 from hashlib import sha256
 from pathlib import Path
 import sys
+import subprocess
+from fractions import Fraction
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "crates/midi/clock/examples"))
 import capture
 
 FROZEN = "443957629cdf9da9db2ae45db4d89ce6e0a0da440ee42063385729a5d4b19f95"
+
+# Scoring supplement to the immutable input manifest (one-based Clock, BPM).
+with (HERE/"reference-manifest.csv").open(encoding="ascii") as file:
+    DISTURBANCES = {row["family"]: (int(row["clock"]), int(row["bpm"]))
+                    for row in csv.DictReader(file)}
 
 
 def cases(private):
@@ -61,8 +68,8 @@ def budgets(seq, old, new):
     return result
 
 
-def step_sequences(data, external, exe):
-    # S1 steps each have one epoch and one label through EOF. Replay to retain
+def exact_sequences(data, external, exe):
+    # Steps and planted disturbances each have one epoch. Replay to retain
     # rational periods rather than deriving boundary decisions from JSON floats.
     _, gen, items, shift = capture.parse(data, exe)
     keys = ((gen.encode(), r.fields[4].encode()) for r in items if r.kind == "clock")
@@ -74,15 +81,23 @@ def step_sequences(data, external, exe):
             periods = []
             capture.series(items, capture.replay(exe, header, items, shift, receipt), periods)
             sequences[name+("_receipt" if receipt else "_event")] = periods
-    return sequences
+    return sequences, list(capture.paired.reference_periods(items))
 
 
-def summarize(name, family, report, sequences):
+def summarize(name, family, report, sequences, refs, revisions):
     for index, epoch in enumerate(report["epochs"], 1):
         for profile, pair in epoch["paired"].items():
             dist = pair["relative"]
             record = dict(family=family, name=name, epoch=index, generation=epoch["generation"],
                           profile=profile, clocks=epoch["observed"]["clocks"], **pair["availability"])
+            record.update(revisions)
+            record["reference_override"] = ""
+            if family in DISTURBANCES:
+                clock, bpm = DISTURBANCES[family]
+                refs[clock-1] = Fraction(2_500_000_000, bpm)
+                record["reference_override"] = f"Clock {clock} planted {bpm} BPM"
+                pair = dict(pair, reference=capture.paired.reference_scores(
+                    sequences[profile], sequences["external"], refs))
             for threshold in (1000, 10000, 50000):
                 key = f"over_{threshold}_ppm"
                 record[key] = dist[key]
@@ -92,7 +107,7 @@ def summarize(name, family, report, sequences):
                 record[key+"_sha256"] = report["metadata"]["sha256"].get(key)
             for side, source in (("library", profile), ("external", "external")):
                 fields = dict.fromkeys(budgets([], 1, 2))
-                if sequences:
+                if family == "step":
                     label, = pair["labels"]
                     old, new, _ = label["parameters"]
                     fields = budgets(sequences[source][-label["clocks"]:], old, new)
@@ -103,6 +118,11 @@ def summarize(name, family, report, sequences):
 
 
 def run(exe, readings, private):
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    revisions = dict(library_revision=revision, scorer_revision=revision,
+                     reference_manifest_sha256=sha256((HERE/"reference-manifest.csv").read_bytes()).hexdigest(),
+                     executable_sha256=sha256(exe.read_bytes()).hexdigest(),
+                     driver_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
     buf = io.StringIO()
     writer = None
     for name, family, data, truth in cases(private):
@@ -111,8 +131,10 @@ def run(exe, readings, private):
             result = capture.score(data, exe, external, truth)
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
-        sequences = step_sequences(data, external, exe) if family == "step" else None
-        for record in summarize(name, family, result, sequences):
+        sequences = refs = None
+        if family == "step" or family in DISTURBANCES:
+            sequences, refs = exact_sequences(data, external, exe)
+        for record in summarize(name, family, result, sequences, refs, revisions):
             if writer is None:
                 writer = csv.DictWriter(buf, fieldnames=list(record), lineterminator="\n")
                 writer.writeheader()
