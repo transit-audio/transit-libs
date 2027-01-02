@@ -75,3 +75,6 @@ pub use decode::{ByteOrder, ChannelReport, DecodeError, Encoding, decode_interle
 
 mod boundary;
 pub use boundary::{SanitizeCounts, SanitizeError, sanitize_interleaved, sanitize_planar};
+
+mod codes;
+pub use codes::{CodeError, SignedWidth};

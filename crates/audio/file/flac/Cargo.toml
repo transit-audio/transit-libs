@@ -1,0 +1,15 @@
+[package]
+name = "transit-audio-file-flac"
+version = "0.1.0"
+description = "Bounded native FLAC inspection, seeking, verification and lossless writing"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[dependencies]
+transit-audio-pcm.workspace = true
+
+[lints]
+workspace = true

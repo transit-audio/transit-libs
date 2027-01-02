@@ -33,5 +33,8 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0028 · Bounded publication of fixed words](0028-bounded-publication.md)
 - [0029 · Clock messages](0029-clock-messages.md)
 - [0030 · Played history](0030-played-history.md)
+- [0031 · Native FLAC](0031-flac.md)
+- [0032 · FLAC access and verification](0032-flac-verification.md)
 
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
+- [0033 · Native FLAC output](0033-flac-output.md)

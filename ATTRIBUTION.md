@@ -56,6 +56,12 @@ files are separate qualification inputs and are excluded from the archive.
 
 [Realtime publication](crates/realtime/publish/README.md) uses independent Rust and synthetic schedules. See its [source record](crates/realtime/publish/docs/adr/0001-contract.md).
 
+[Native FLAC](crates/audio/file/flac/README.md) uses independently
+authored Rust and synthetic tests based on the
+[reader contract](crates/audio/file/flac/docs/adr/0001-contract.md).
+See [access and verification](crates/audio/file/flac/docs/adr/0002-access.md)
+for the private audio checksum and independent conformance checks.
+
 [WAVE inspection](crates/audio/file/wav/README.md) uses independently
 authored Rust and synthetic tests. Its [source record](crates/audio/file/wav/docs/adr/0001-contract.md)
 identifies the field references and the separation between implementation
