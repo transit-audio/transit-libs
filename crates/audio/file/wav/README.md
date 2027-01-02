@@ -243,7 +243,11 @@ unproved suffix for explicit salvage. Never install that result automatically.
 
 Run `recover` on stable originals with a separate destination. Check
 `certified`, the acknowledgment and pending evidence, and `exposure`.
-A verified copy can still be missing an unpublished append. Explicitly
+A verified copy can still be missing an unpublished append. When the
+receipt log is ahead of the surviving audio, show the reported loss of
+acknowledged frames. A damaged published body or a short file can also
+yield a shorter, unverified copy. Inspect `salvage` for the discrepancy.
+Do not discard history to obtain a copy. Explicitly
 confirm installation and retirement before cleanup. See the
 [adapter requirements](../../../../docs/adr/0036-wave-binding.md) and
 [costs and qualification](docs/recovery.md).

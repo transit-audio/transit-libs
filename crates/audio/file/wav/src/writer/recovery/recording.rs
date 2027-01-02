@@ -1,6 +1,6 @@
 use super::records::{self, Key, Record};
 use super::{Binding, Continuity, Creation, Failure, Object, Stage, Store, validate};
-use crate::writer::{Cost, Limits, Planes, Sink, Size, Writer};
+use crate::writer::{Cost, Hold, Limits, Planes, Sink, Size, State, Writer};
 
 /// Serial recorder for one fresh binding. Keep both objects private, exclusive
 /// and continuously available. Keep each submitted block and its frame offset
@@ -137,12 +137,18 @@ impl<S: Store> Recording<S> {
         self.writer.fit(additional_frames).map_err(Failure::Write)
     }
 
-    fn ready(&self) -> Result<(), Failure> {
-        if self.outstanding { Err(Failure::Refused(Stage::State)) } else { Ok(()) }
+    fn ready(&self, retry: bool) -> Result<(), Failure> {
+        let receipt_hold = self.writer.state == State::Active && matches!(self.writer.held, Some(Hold::Receipt));
+        if self.outstanding || (!retry && receipt_hold) {
+            return Err(Failure::Refused(Stage::State));
+        }
+        Ok(())
     }
 
     /// Submit one complete block with packing space for the entire payload.
     /// A nonempty success requires acknowledgment before the next submission.
+    /// Audio refused while awaiting that receipt requires an explicit retry
+    /// after acknowledgment, even if the block would otherwise fit.
     pub fn append(&mut self, planes: Planes<'_>, scratch: &mut [u8]) -> Result<(), Failure> {
         self.submit(None, planes, scratch)
     }
@@ -154,7 +160,10 @@ impl<S: Store> Recording<S> {
     }
 
     fn submit(&mut self, retry: Option<u64>, planes: Planes<'_>, scratch: &mut [u8]) -> Result<(), Failure> {
-        self.ready()?;
+        if let Err(failure) = self.ready(retry.is_some()) {
+            self.writer.hold(Hold::Receipt, planes);
+            return Err(failure);
+        }
         let before = self.accepted();
         self.writer.sink.submitting = true;
         // Writer closes before entering the bridge, including on unwind.
@@ -176,7 +185,7 @@ impl<S: Store> Recording<S> {
     /// Finalize after all receipts. Enforce the reported file length and
     /// close storage successfully before installation.
     pub fn finish(&mut self) -> Result<Size, Failure> {
-        self.ready()?;
+        self.ready(false)?;
         self.writer.sink.submitting = false;
         self.writer.finish().map_err(Failure::Write)
     }

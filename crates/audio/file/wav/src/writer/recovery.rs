@@ -7,7 +7,7 @@ mod recording;
 mod records;
 
 pub use recording::Recording;
-pub use records::{Ack, Exposure, Fault, History, Issue, Pending};
+pub use records::{Ack, AcknowledgedLoss, Exposure, Fault, History, Issue, Pending, Salvage};
 
 use super::{Error, Format, Limits, Sink, Writer};
 use records::{Key, Slot};
@@ -191,7 +191,7 @@ pub struct Report {
     pub end: u64,
     /// Original logical length.
     pub source_len: u64,
-    /// Unproved bytes after the selected end.
+    /// Unproved bytes after the reconstructed end.
     pub suffix_bytes: u64,
     /// Whole strides in the unproved suffix, possibly preallocation.
     pub suffix_frames: u64,
@@ -203,6 +203,9 @@ pub struct Report {
     pub history: History,
     /// Missing-frame bounds under the continuity assumption.
     pub exposure: Exposure,
+    /// Present only for an unverified prefix after strict selection failed.
+    /// Never install such a copy automatically, even with established continuity.
+    pub salvage: Option<Salvage>,
     /// Weakest continuity evidence observed.
     pub continuity: Continuity,
     /// True only with established continuity and all checks passing.
@@ -391,6 +394,7 @@ fn reconstruct(store: &mut impl Store, header: &[u8], end: u64, required: u64, s
 /// publication and original payload. Supply at least two scratch bytes.
 /// Retry incomplete work from the beginning against unchanged sources.
 /// Unknown continuity permits reconstruction only, never automatic replacement.
+/// Check the report for salvage and acknowledged loss before using the copy.
 pub fn recover(
     store: &mut impl Store,
     binding: Binding,
@@ -409,7 +413,13 @@ pub fn recover(
     let mut first = [0; 96];
     let mut second = [0; 96];
     let slots = [read_slot(store, key.bases[0], &mut first), read_slot(store, key.bases[1], &mut second)];
-    let selected = records::select(key, source_len, slots, history).map_err(Failure::Slot)?;
+    let (selected, salvage) = match records::select(key, source_len, slots, history) {
+        Ok(selected) => (selected, None),
+        Err(issue) => {
+            let (selected, evidence) = records::salvage(key, source_len, slots, history, issue).ok_or(Failure::Slot(issue))?;
+            (selected, Some(evidence))
+        }
+    };
     let records::Record { sequence, frames, end } = selected.record;
     let header = Header(binding.format.header(), key.header);
     let mut patches = Writer::new(header, binding.format, None, binding.limits);
@@ -436,6 +446,7 @@ pub fn recover(
         history,
         exposure: selected.exposure,
         continuity,
-        certified: continuity == Continuity::Established,
+        salvage,
+        certified: salvage.is_none() && continuity == Continuity::Established,
     })
 }
