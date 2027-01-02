@@ -2,7 +2,7 @@
 
 **Keep both existing profiles unchanged.** Three isolated experiments
 each produced new current tempo errors over 5% on identical inputs.
-None qualifies. Hardware confirmation is still needed before proposing
+None qualifies across both controls and jitter under either scoring rule. Hardware confirmation is still needed before proposing
 an admission change.
 
 ## What changed in the experiment
@@ -65,15 +65,17 @@ had **zero added lag** for every variant. The three 100 BPM stall
 probes straddle 600 ms by one ns. Count stalls and first stall at
 the Clock revealing expiry, including expiry during delayed delivery.
 
-At 120 BPM an isolated late tie cost the frozen line 24 missing Clocks
-after startup. Keep restored all 24 but raised readings outside 1%
-from one to ten. Remove kept that count at one. With a 20% step under
-the same tie, remove added nine readings outside 5%. With the trigger
-enabled the first member itself can arm a step, preventing exemption.
-An early tie under the same step added two severe errors for either
-trigger exemption. Third moved clean doubling detection from Clock two
-to three and added two severe errors. Every-sixth ties kept defeating
-recovery. Calling that input degraded is preferable to implying lock.
+**A duplicate message can look like a shared stamp.** With an extra
+serial at zero delay, both line exemptions reported 12 current readings
+over 1% wrong, including ten over 5%, at every rate. They missed only
+startup. The frozen line missed 25 including startup and had no such
+errors. The ordinal advances one pulse too far. An isolated late tie
+with the correct count is different. At 120 BPM keep raised the number
+outside 1% from one to ten. Remove kept it at one. Both restored 24
+readings. Under a +20% step at the tie, remove gave nine readings
+outside 5% versus none during the frozen line's withdrawal. Eight
+already occur on the ordinary untied step. Most of this is normal
+step lag. Every-sixth ties kept defeating recovery.
 
 ## Independent seed populations
 
@@ -86,11 +88,12 @@ missing totals and longest gaps. At 120 BPM, Gaussian 5 ms on the
 development line produced 1,016 intervals below the floor including
 566 ties. Disabling detection cannot undo these withdrawals.
 
-Reject a cell if more delivered Clocks have current tempo over 1%
+The original rule rejected a cell if more delivered Clocks have current tempo over 1%
 wrong than in its base, or **any** matched pulse newly exceeds 5%.
 At 120 BPM, Gaussian 5 ms on reserved seeds, third reduced missing
 readings from 185,555 to 24,922 of 384,000. It introduced 3,251 new
-severe errors. Summed across the entire grid:
+severe errors. Total severe errors nevertheless fell from 14,622
+to 6,408, a net decrease of 8,214. Summed across the entire grid:
 
 | Profile | Trial | Failed cells development / reserved | New severe errors reserved | Fewer missing reserved |
 | --- | --- | ---: | ---: | ---: |
@@ -121,3 +124,43 @@ Stall counts and detection indices matched on controls.
   master elapsed ns, zero if no windows. Individual periods round to
   nearest ns with half up and master instants to nearest ns. Allow
   13 ns for this metric's rounding. It does not measure audio latency.
+
+## Conditional accuracy and step deadlines
+
+[Re-scored cells](../examples/conditional.csv) retain the original
+rule and compare both error shares among **current** readings using
+exact cross products. Worsening either share fails. No current readings
+means undefined, marked with a dash. Report availability and both raw
+counts alongside. The table counts cells that failed either conditional
+comparison, with original failures in parentheses.
+
+| Trial | Controls / 208 | Development / 100 | Reserved / 100 |
+| --- | ---: | ---: | ---: |
+| Line keep | 43 (43) | 2 (5) | 2 (5) |
+| Line remove | 30 (30) | 0 (5) | 0 (5) |
+| Trigger keep | 12 (12) | 3 (5) | 3 (5) |
+| Trigger remove | 12 (12) | 1 (5) | 1 (5) |
+| Trigger third | 28 (28) | 28 (38) | 30 (40) |
+
+Line remove restored 115,335 reserved readings without a worse
+conditional share in any jitter cell. It still fails six duplicate,
+twelve periodic tie and twelve tied-step controls. This rules out
+unconditional deployment of this exemption. It does not settle
+whether an isolated tie on a stable line can be handled safely.
+
+Reject a current stale pre-step tempo beyond the response deadline
+regardless of average accuracy. Deadline is the matched base halfway
+index plus two for a 1% step and one otherwise. Late flags a missing
+or late crossing. A timely crossing alone cannot prove that an old
+value never reappeared. Third deliberately presents the old slope as
+current for two observations on large changes, including doubling.
+Its doubling crossing at three meets the deadline. Reject the old
+reading policy separately from crossing time. No trial passes even
+the conditional accuracy gate on all controls.
+
+After building the release examples, run this command to check both
+the rescoring and the noisy step table. Use `--write` to regenerate.
+
+~~~sh
+python -B crates/midi/clock/examples/response.py target/release/examples/steps
+~~~

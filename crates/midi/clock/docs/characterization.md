@@ -42,6 +42,11 @@ jitter, the original line run lost just the startup Clock. Only 65 of
 | Line | 48.038 | 49 | 108 | 169 | 48 |
 | Trigger | 369.498 | 370 | 439 | 501 | 65 |
 
+In the reserved 120 BPM, 5 ms Gaussian runs, the line was current on
+359,078 of 384,000 Clocks. Of those readings, 207,713 (57.85%) were
+over 1% wrong in tempo. The trigger had 198,445 current and 120,094
+(60.52%) over 1% wrong. Availability alone overstates tracking quality.
+
 ## Which stamp to use
 
 With one message per callback and an independently verified exact
@@ -264,7 +269,9 @@ cell (closed half-ms limits for nearest, through 999,999 ns after a
 truncated stamp). Projection preserves the cell and recovers exact
 deliveries within it. With 10 ms batches and rounded stamps at 120 BPM,
 line RMS was 908 ppm split, 1,010 projected, 6,588 midpoint and 13,661
-delivery. The latter two also lost the half-ms position bound.
+delivery. Projection, midpoint and delivery all lost the half-ms position bound.
+Projection reached 1.0 ms versus 0.5 ms split. The original instant and
+the projected time can lie at opposite ends of the same cell.
 
 Late delays one receipt by the stated ms and queues following events
 behind it. The reducer expires strictly after 24 admitted periods from
@@ -280,3 +287,49 @@ the master stopped. All counts and errors here are measurements.
 
 See the [admission experiments](admission.md) for paired comparisons
 of three alternatives on development and reserved seeds.
+
+### One delayed Clock
+
+After steady arrivals exactly one period P apart, with admitted period
+P, a pulse delivered D late leaves P + D since the prior receipt.
+A stall occurs for D **greater than** 23P. Equality is still timely.
+These are ideal bounds. On integer traces compare actual elapsed ns
+against the floor of 24 times the admitted rational period. Even ns
+rounding can matter at equality.
+
+| BPM | 23P in ms (approximate) |
+| ---: | ---: |
+| 30 | 1916.667 |
+| 60 | 958.333 |
+| 100 | 575.000 |
+| 120 | 479.167 |
+| 174 | 330.460 |
+| 300 | 191.667 |
+
+### Tempo changes under jitter
+
+[Step results](../examples/step-results.csv) use the jitter study draws
+with a 120 BPM start and a change just after slot 96. Both stamp and
+receipt move together. Each row covers 500 runs of 768 Clocks.
+First seed identifies development (0) or reserved (10000). See
+[admission scoring](admission.md) for reproduction. The first 24 and
+all 671 post-change Clocks have separate current counts, availability,
+unconditional error counts and shares among current readings. Half
+is the first current halfway crossing, settle the first of four
+consecutive current readings within 1% of target. Report missed runs
+separately and nearest-rank percentiles of hits. Recross counts runs
+that return to the old side before the end of the first 24. An early
+crossing can be noise.
+
+For a +20% change with Gaussian jitter on reserved seeds, the trigger
+usually reacted faster but its slowest responses suffered. The last
+two columns cover the first 12,000 post-change observations per row.
+
+| Jitter ms | Profile | Half p50 / p95 in Clocks | Current | Over 1% wrong among current |
+| ---: | --- | ---: | ---: | ---: |
+| 0.5 | Line | 7 / 7 | 12,000 | 5,028 (41.90%) |
+| 0.5 | Trigger | 3 / 4 | 11,500 | 1,417 (12.32%) |
+| 1 | Line | 7 / 7 | 12,000 | 5,208 (43.40%) |
+| 1 | Trigger | 3 / 26 | 10,845 | 2,528 (23.31%) |
+| 2 | Line | 7 / 7 | 12,000 | 6,649 (55.41%) |
+| 2 | Trigger | 4 / 29 | 8,040 | 3,798 (47.24%) |
