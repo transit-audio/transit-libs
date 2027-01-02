@@ -4,6 +4,8 @@
 loading the recording. Select complete encoded frames by their original
 frame positions. The library uses caller storage, safe Rust and no
 dependencies. It does not open files, convert samples or repair input.
+This package has no writer. A clean inspection establishes structural
+eligibility for reading. It cannot establish that a recording finished.
 
 ## Start an inspection
 
@@ -51,6 +53,11 @@ completed staged frame before the directly borrowed bytes. Release both
 borrows before advancing the cursor. When a call returns a staged
 frame, the same scratch cannot hold a second partial frame. Resubmit
 any unconsumed suffix at the next required offset. An empty range at the end is valid.
+
+A failed seek preserves the current position and any partial frame.
+Continue at the previous required byte offset on the same immutable
+source. A successful seek discards the partial frame. If the bytes have
+changed, assign a new revision and inspect again.
 
 See [scope and provenance](docs/adr/0001-contract.md) for supported
 representations, limits and the distinction between findings and fields.

@@ -63,6 +63,11 @@ Check fit again before retrying. Each retry needs its own full budget.
 You can still finish the accepted prefix after a validation failure.
 A sink failure closes the writer. See [writer accounting](docs/adr/0003-block-accounting.md).
 
+Write to a temporary file. Rename it to the destination only after
+`finish` returns `Ok(size)` and the sink closes successfully. Discard
+failed output even if it opens. A sink can store bytes before reporting
+an error. An inspector cannot tell whether the writer finished.
+
 ## Inspect a file
 
 Run the [inspection example](examples/inspect_aiff.rs) from the package
@@ -89,6 +94,10 @@ the entire session, including seek distance in both directions. For a
 long loop, end a batch on a complete frame. Carry the next frame index,
 first warning and any stream-wide accounting into the next batch. Budget
 for the initial seek when opening a fresh reader on the same layout.
+
+A failed seek preserves the current position and any partial frame.
+Continue at the previous required byte offset on the same immutable
+source. A successful seek discards the partial frame.
 
 ## Check frame access and measure refills
 

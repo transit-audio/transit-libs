@@ -137,6 +137,8 @@ def verify(tmp):
                 shutil.copytree(dest / "tests/pins", tests / "pins")
             if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)
+            if name in (AIFF, "transit-audio-file-wav"):
+                shutil.copy(dest / "tests/failure.rs", tests)
             if name == "transit-audio-pcm":
                 shutil.copy(dest / "tests/decode.rs", tests)
                 shutil.copy(dest / "tests/boundary.rs", tests)
