@@ -159,7 +159,7 @@ in the destination and advance the reader. For temporary starvation wait
 for more input at the requested offset. Never spin on an empty window.
 For atomic delivery the adapter must stage the output and use a temporary
 reader. Check the revision accompanying **each** block. On change discard
-the reader and layout, then inspect the replacement.
+the reader and layout, assign a new revision and inspect the replacement.
 
 Supply the same `Revision` at inspection, reader creation and seek.
 Equal values must describe the same immutable source revision throughout

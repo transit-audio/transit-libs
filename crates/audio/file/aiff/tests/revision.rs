@@ -146,3 +146,56 @@ fn stale_seek_and_reads_preserve_partial_stereo_frame() {
         assert_eq!(reader.seek(CURRENT, 0).unwrap().next_frame, 0);
     }
 }
+#[test]
+fn low_bits_and_zero_distinguish_revisions_at_frame_boundaries() {
+    for (bound, stale) in [(CURRENT, Revision(8)), (CURRENT, Revision(0)), (Revision(0), CURRENT)] {
+        let mut inspector = Inspector::new(bound, SizeMode::Strict, limits(), Some(62), None);
+        let usage = inspector.usage();
+        let initial = inspector.need();
+        assert!(matches!(inspector.feed(window(stale, 0, FILE), true), Err(Error::Stale)));
+        assert_eq!(inspector.usage(), usage);
+        assert_eq!(inspector.need(), initial);
+        while let Some(need) = inspector.need() {
+            let tail = &FILE[usize::try_from(need.offset).unwrap()..];
+            inspector.feed(window(bound, need.offset, tail), true).unwrap();
+        }
+        let layout = inspector.layout().unwrap();
+        assert_eq!(layout.revision(), bound);
+        let mut scratch = [0; 4];
+        assert!(matches!(Reader::new(layout, stale, Padding::Reject, limits(), &mut scratch), Err(Error::Stale)));
+        for reported in [false, true] {
+            let mut reader = Reader::new(layout, bound, Padding::Reject, limits(), &mut scratch).unwrap();
+            let mut reports = [ChannelReport::default(); 2];
+            reports[0].observe_source(5, 3.0);
+            reports[1].observe_source(6, f64::INFINITY);
+            let mut out = [Sample::Signed(99); 2];
+            for (at, bytes, expected, next) in [(54, &FILE[54..58], [-32768, 32767], 1), (58, &FILE[58..62], [0x1234, -2], 2)] {
+                let eof = next == 2;
+                let progress = reader.progress();
+                let usage = reader.usage();
+                let saved_out = out;
+                let saved_reports = reports;
+                assert!(matches!(reader.seek(stale, next), Err(Error::Stale)));
+                assert_eq!(reader.progress(), progress);
+                assert_eq!(reader.usage(), usage);
+                let wrong = window(stale, at, bytes);
+                let result = if reported { reader.read_with_report(wrong, eof, &mut out, &mut reports) } else { reader.read(wrong, eof, &mut out) };
+                assert!(matches!(result, Err(ReadError::Input(Error::Stale))));
+                assert_eq!(reader.progress(), progress);
+                assert_eq!(reader.usage(), usage);
+                assert_eq!(out, saved_out);
+                assert_eq!(reports, saved_reports);
+
+                let matching = window(bound, at, bytes);
+                let done =
+                    if reported { reader.read_with_report(matching, eof, &mut out, &mut reports) } else { reader.read(matching, eof, &mut out) }
+                        .unwrap();
+                assert_eq!(done.consumed, 4);
+                assert_eq!(done.produced_frames, 1);
+                assert_eq!(done.next_frame, next);
+                assert_eq!(out, expected.map(Sample::Signed));
+            }
+            assert_eq!(reader.seek(bound, 0).unwrap().next_frame, 0);
+        }
+    }
+}

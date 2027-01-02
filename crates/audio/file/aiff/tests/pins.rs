@@ -553,6 +553,16 @@ fn strict_buffered_failure_is_stable_or_budgeted() {
     ));
     let first = r.usage();
     assert!(first.work > 0);
+    let rejected = r.progress();
+    assert_eq!(r.seek(Revision(2), 0), Err(Error::Stale));
+    assert_eq!(r.progress(), rejected);
+    assert_eq!(r.usage(), first);
+    // A stale seek cannot discard the buffered rejection. Replaying the
+    // original offset must still give that first error before offset checks.
+    assert_eq!(
+        r.read(Window { revision: Revision(1), at: 54, bytes: &v[54..] }, true, &mut out),
+        Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))
+    );
     let mut policy = limits();
     policy.work = first.work;
     let mut r = Reader::new(l, Revision(1), Padding::Reject, policy, &mut scratch).unwrap();
