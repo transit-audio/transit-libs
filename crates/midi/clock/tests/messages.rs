@@ -553,6 +553,13 @@ fn flagged_snapshot_cannot_carry_fit_state() {
     let mut s = source();
     s.ingest(1, 1, 0, clock(1, 0)).unwrap();
     s.ingest(1, 2, 20_000_000, clock(2, 20_000_001)).unwrap();
+    // A future stamp forces recovery even with no remaining fit state.
+    let snapshot = s.cadence();
+    let mut words = snapshot.words();
+    assert_eq!(Snapshot::from_words(words), Some(snapshot));
+    assert!(snapshot.future_stamp() && snapshot.recovering());
+    words[11] &= !(1 << 34);
+    assert_eq!(Snapshot::from_words(words), None);
     // Change only the point count, pending flag or raw period.
     for bit in [18, 36, 25] {
         let mut words = s.cadence().words();

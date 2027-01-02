@@ -28,10 +28,19 @@ phase and current tempo. Count the diagnostic once per Clock. The
 previous period can remain held. Map timestamps causally before ingest.
 Even a 1 ns lead on every other Clock prevents the two fresh admissible
 Clocks needed to rebuild a fit. Repeated leads can make `lost(now)`
-true while messages still arrive. Use the source stall for silence.
+true while messages still arrive. A source stall indicates silence
+only while a count is running.
 
-Query at the receipt time. Even 1 ns before the last accepted arrival,
-the query returns no period, including a held one. The second field of
+Before Start or after Stop, polling emits no stall. Within one generation,
+compare `source.cadence().serial()` across observations. A changed serial
+with `future_stamp()` set means the latest Clock arrived but its timing
+was rejected. The flag can persist through silence and serials can skip.
+To measure silence, keep the receipt time of the last accepted Clock
+in the adapter and compare it with the current time after draining input.
+
+Query at the receipt time. Arrival here means the last accepted Clock
+stamp. A query even 1 ns before that stamp returns no period, including
+a held one. The second field of
 `age(now)` identifies an early query. Transfer packed snapshots only
 between same-version peers. A reader from before the causal guard
 returns `None` for a flagged snapshot. See [causal timing](docs/adr/0003-causal.md).
