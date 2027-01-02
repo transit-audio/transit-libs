@@ -45,3 +45,10 @@ were inputs. The [tests](tests/pins.rs) adapt the public API to an
 [independent corpus](tests/oracle/mod.rs). Run `cargo test -p transit-midi-file`
 to regenerate the cases in memory, including 32,768 seeded hostile inputs and
 million-event read and write checks.
+
+The [import and export replay](tests/boundary.rs) compares absolute ticks,
+track order and message data before and after canonical writing. Events at
+the same tick retain their order within each track. The file supplies no
+playback priority between tracks. The synthetic replay was authored from
+the public contract and API in a separate directory. Its command record
+was checked for access to other inputs.

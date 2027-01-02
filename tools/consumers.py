@@ -122,6 +122,8 @@ def verify(tmp):
                 shutil.copy(dest / "tests/grid.rs", tests)
             if name == "transit-midi-clock":
                 shutil.copy(dest / "tests/messages.rs", tests)
+            if name == "transit-midi-file":
+                shutil.copy(dest / "tests/boundary.rs", tests)
             if name == "transit-audio-delay":
                 shutil.copy(dest / "tests/sample_benchmark.rs", tests)
                 shutil.copy(dest / "tests/moving_benchmark.rs", tests)
