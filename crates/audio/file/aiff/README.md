@@ -60,11 +60,18 @@ It charges the full encoded payload to inspection and work, plus one
 operation step to work. The first bad sample determines the error.
 A validation failure writes nothing and leaves accepted frames intact.
 Check fit again before retrying. Each retry needs its own full budget.
-You can still finish the accepted prefix after a validation failure.
+After refusal, ordinary append and finish repeat the first error.
+Use `retry_append` with the accepted frame offset and a corrected block.
+Only a successful nonempty retry clears the error. Track the remainder
+if you split the block. To salvage only the accepted audio, call
+`finish_prefix` and inspect `prefix.size.frames`. See [recovery](docs/adr/0006-recovery.md).
 A sink failure closes the writer. See [writer accounting](docs/adr/0003-block-accounting.md).
 
-Write to a temporary file. Rename it to the destination only after
-`finish` returns `Ok(size)` and the sink closes successfully. Discard
+Stage output privately. Resolve every intended submission, compare
+the reported frames or samples per channel with the independently
+planned length, and require successful completion and close before
+renaming. Never publish a salvaged prefix as the complete export.
+Check `finish` for `Ok(size)` and compare `size.frames`. Discard
 failed output even if it opens. A sink can store bytes before reporting
 an error. An inspector cannot tell whether the writer finished.
 

@@ -55,3 +55,5 @@ middle and last failures, mixed sample errors, repeated retries, exact
 and one-short budgets, odd pads, sink failures and successful bytes.
 Reopen if native results do not justify the cost, the reserved finish
 fails or an established caller requires a different retry contract.
+
+[0006](0006-recovery.md) supersedes implicit retry and ordinary prefix completion.

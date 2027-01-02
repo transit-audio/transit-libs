@@ -17,3 +17,5 @@ Require independent decoding, exact checksums and input words, stable
 bytes under different append partitions, bounded work and failure
 controls. Reconsider for new coding methods, a different sink protocol
 or a change to channel interpretation.
+
+[0034](0034-writer-recovery.md) amends retry and completion after refusal.

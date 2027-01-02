@@ -68,16 +68,24 @@ Use `DEFAULT_POINTS` for a 4,096-slot table. When full, the retained grid
 becomes coarser. An explicit mask describes the supplied channel order.
 The writer never rearranges samples.
 
-Calling `finish` before accepting any samples returns `W.Empty`. You can
+With no unresolved append, finishing empty returns `W.Empty`. You can
 still append audio and try again. The header alone is an unfinished
 prefix. The reader requires at least one audio frame, as specified in
 [RFC 9639 section 9](https://www.rfc-editor.org/rfc/rfc9639.html#section-9).
 
-A refused append charges inspection work and preserves the ability to
-finish earlier audio. A failed or abandoned outstanding write poisons
-the writer. Write to a temporary file. Rename it to the destination
-only after the finish operation returns `WriteStep::Done(summary)`
-and the sink closes successfully. Discard failed output even if it
+A refused append charges inspection work. Ordinary append and finish
+repeat the first error. Use `retry_append` with the accepted sample
+offset per channel and corrected planes. Drive the nonempty retry to
+completion. Track the remainder if you split a block. To salvage only
+accepted audio, drive `finish_prefix` and inspect `prefix.summary.samples`.
+A failed or abandoned outstanding write poisons the writer. See [recovery](docs/adr/0004-recovery.md).
+
+Stage output privately. Resolve every intended submission, compare
+the reported frames or samples per channel with the independently
+planned length, and require successful completion and close before
+renaming. Never publish a salvaged prefix as the complete export.
+Check `finish` for `WriteStep::Done(summary)` and compare `summary.samples`.
+Discard failed output even if it
 opens and verifies. Patching the table, byte bounds, digest and total
 is not atomic. A prefix ending on a frame boundary can be a valid
 shorter stream with unknown length. If the final total patch fails,
@@ -94,6 +102,7 @@ cannot tell whether the writer finished. See the
 | `U.Mask` | Invalid channel count for mask interpretation, invalid or conflicting masks, or a reserved mask key supplied as a tag. |
 | `W.Fit` | A limit would be exceeded. Read `Writer::refusal()` before the next operation for the resource. Compare `declared` (limit) with `observed` (required). |
 | `W.State` | Call out of sequence, operation already complete or acknowledgment before a write. |
+| `W.Unfinished` | A nonempty append was returned but never completed. Retry at the same offset or salvage the accepted prefix. |
 | `W.Empty` | No audio to finalize. |
 | `I.Write` | Missing or negative acknowledgment at the requested offset, or reuse of a poisoned writer. Discard the incomplete output. |
 
