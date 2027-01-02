@@ -210,6 +210,8 @@ fn cancelled_step_bridges_a_delivered_pulse_until_the_anchor_ages_out() {
             c.pulse(1, i, time(i)).unwrap();
             let s = Snapshot::from_words(c.snapshot().words()).unwrap();
             assert_eq!(s.events().span_cancelled, i == 256);
+            // At width four, count eviction already removed serial zero.
+            assert_eq!(s.events().span_eviction, i == 256 && width > 4);
             assert!(!s.events().known_gap);
             assert_eq!(s.rollback_count(), 0);
             // 0 aged out. 255 was delivered but never joined the fit.
@@ -221,6 +223,40 @@ fn cancelled_step_bridges_a_delivered_pulse_until_the_anchor_ages_out() {
             assert_eq!(s.current_support(time(i)), Some(Support { intervals, window: width, bridged }));
         }
     }
+}
+
+#[test]
+fn larger_opposite_residual_is_not_a_step() {
+    for (first, second) in [(70, 115), (86, 91)] {
+        let samples = [0, 20, 40, 60, first, second].map(|ms| ms * 1_000_000u64);
+        let points = samples.into_iter().enumerate().map(|(i, t)| (i as u64, t)).collect::<Vec<_>>();
+        for trigger in [false, true] {
+            let mut c = if trigger { start() } else { Estimator::new(1, Settings::new(12, 1_250_000, None).unwrap()) };
+            for &(i, t) in &points {
+                c.pulse(1, i, t).unwrap();
+                assert_eq!(c.snapshot().pending_step(), trigger && i == 4);
+            }
+            let s = c.snapshot();
+            assert!(!s.events().inconsistent && !s.events().truncated);
+            assert_eq!(s.current_support(samples[5]), Some(Support { intervals: 5, window: 12, bridged: false }));
+            check_fit(s, samples[5], &points);
+        }
+    }
+}
+
+#[test]
+fn rollback_disarms_pending_step_before_another_clock_arrives() {
+    let mut c = start();
+    for (i, ms) in [0, 20, 40, 60, 70].into_iter().enumerate() {
+        c.pulse(1, i as u64, ms * 1_000_000).unwrap();
+    }
+    assert!(c.snapshot().pending_step());
+    c.pulse(1, 5, 69_999_999).unwrap();
+    let s = c.snapshot();
+    assert!(s.events().rollback);
+    assert!(!s.pending_step());
+    assert_eq!(s.last_arrival(), Some(70_000_000));
+    assert_eq!(s.retained_intervals(), 3);
 }
 
 #[test]
