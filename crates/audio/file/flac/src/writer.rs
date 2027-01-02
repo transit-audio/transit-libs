@@ -792,9 +792,6 @@ mod tests {
 
 #[cfg(test)]
 mod placed_frames {
-    extern crate std;
-    use self::std::vec;
-    use self::std::vec::Vec;
     use super::{Effort, Format, WriteLimits, WriteSpace, WriteStep, Writer, requirements};
     use crate::{Decoder, Limits, Point, prefix42};
 
@@ -803,12 +800,13 @@ mod placed_frames {
     // Collect sequential output only. Patches address the synthetic prefix,
     // whose total, digest and seek entries cannot describe the absent frames.
     macro_rules! collect {
-        ($data:ident, $operation:expr) => {{
+        ($data:ident, $used:ident, $operation:expr) => {{
             let mut op = $operation.unwrap();
             let mut reply = None;
             while let WriteStep::Write { offset, bytes } = op.step(reply).unwrap() {
-                if offset == $data.len() as u64 {
-                    $data.extend_from_slice(bytes);
+                if offset == $used as u64 {
+                    $data[$used..$used + bytes.len()].copy_from_slice(bytes);
+                    $used += bytes.len();
                 }
                 reply = Some(true);
             }
@@ -819,30 +817,38 @@ mod placed_frames {
         let format = Format { channels: 1, bits: 16, rate: 4096, mask: None, effort: Effort::Fast };
         let limits = WriteLimits { samples: u64::MAX, requests: u64::MAX, bytes: u64::MAX, extent: u64::MAX, metadata: u64::MAX, work: u64::MAX };
         let r = requirements(format).unwrap();
-        let mut pending = vec![0; r.pending];
-        let mut encoded = vec![0; r.encoded];
-        let mut scratch = vec![0; r.scratch];
+        let mut pending = [0; BLOCK];
+        let mut encoded = [0; 3 * BLOCK];
+        let mut scratch = [0; BLOCK + 32];
         let mut points = [Point::default(); 2];
-        let space = WriteSpace { pending: &mut pending, encoded: &mut encoded, scratch: &mut scratch, points: &mut points };
+        let space = WriteSpace {
+            pending: &mut pending[..r.pending],
+            encoded: &mut encoded[..r.encoded],
+            scratch: &mut scratch[..r.scratch],
+            points: &mut points,
+        };
         let mut writer = Writer::new(format, limits, space).unwrap();
-        let mut data = Vec::new();
-        collect!(data, writer.open(None, &[]));
-        let start = data.len();
+        let mut data = [0u8; 6 * BLOCK];
+        let mut used = 0usize;
+        collect!(data, used, writer.open(None, &[]));
+        let start = used;
         let info = prefix42(&data[..42]).unwrap();
         writer.frames = first;
         writer.samples = first * BLOCK as u64;
-        let pcm: Vec<_> = (0..length * numbers.len()).map(|i| i as i32 - 4096).collect();
-        let planes = [pcm.as_slice()];
-        collect!(data, writer.append(&planes));
+        let pcm: [i32; 2 * BLOCK] = core::array::from_fn(|i| i as i32 - 4096);
+        let pcm = &pcm[..length * numbers.len()];
+        let planes = [pcm];
+        collect!(data, used, writer.append(&planes));
         if length < BLOCK {
-            assert_eq!(start, data.len());
-            collect!(data, writer.finish());
+            assert_eq!(start, used);
+            collect!(data, used, writer.finish());
         }
+        let data = &data[..used];
         let limits = Limits { metadata_bytes: u64::MAX, metadata_blocks: 100, frame_bytes: 1 << 20, work: u64::MAX };
         let mut decoder = Decoder::new(info, start as u64, data.len() as u64, limits);
         decoder.place_fixed_frame(first);
-        let mut decode_space = vec![0i64; BLOCK * 10];
-        let mut out = vec![0i32; BLOCK];
+        let mut decode_space = [0i64; BLOCK * 10];
+        let mut out = [0i32; BLOCK];
         for (&number, input) in numbers.iter().zip(pcm.chunks_exact(length)) {
             let frame = &data[decoder.offset() as usize..];
             assert_eq!(&frame[..2], &[0xff, 0xf8]);
