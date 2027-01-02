@@ -165,6 +165,11 @@ for timestamp batching, tempo changes, omitted Clocks and silence.
 
 ## Check an adapter
 
+**An adapter with no clock source at all can pass by calculating the answers.**
+Route the actual calls through one reviewed recording boundary. Record
+both arguments and results, including refusals. Never substitute a model
+of what the adapter should have submitted.
+
 Run `cargo run -p transit-midi-clock --features test-support --example adapter`.
 The [example](examples/adapter.rs) records arguments at the source boundary
 and exercises both watermark policies. Implement `checks::Adapter` around
