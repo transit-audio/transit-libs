@@ -447,6 +447,17 @@ impl<S: Sink> Writer<S> {
     }
 
     fn submit(&mut self, retry: Option<u64>, planes: Planes<'_>, scratch: &mut [u8]) -> Result<(), Error<S::Failure>> {
+        let result = self.attempt(retry, planes, scratch);
+        if let Err(Error::Refused(reason)) = &result
+            && self.held.is_none()
+            && planes.shape(self.format).0
+        {
+            self.held = Some(*reason);
+        }
+        result
+    }
+
+    fn attempt(&mut self, retry: Option<u64>, planes: Planes<'_>, scratch: &mut [u8]) -> Result<(), Error<S::Failure>> {
         if self.state != State::Active {
             return Err(Error::State);
         }
@@ -454,37 +465,26 @@ impl<S: Sink> Writer<S> {
             return Err(Error::Refused(reason));
         }
         let (audio, shape) = planes.shape(self.format);
-        let admission = (|| {
-            if let Some(offset) = retry
-                && (self.held.is_none() || offset != self.frames || !audio)
-            {
-                return Err(Refusal::Retry);
-            }
-            let count = shape.ok_or(Refusal::Shape)?;
-            let (old, next) = self.plan(count)?;
-            let length = usize::try_from(next.audio - old.audio).map_err(|_| Refusal::Scratch)?;
-            let output = scratch.get_mut(..length).ok_or(Refusal::Scratch)?;
-            let cells = count * u64::from(self.format.channels);
-            self.spent.samples += cells;
-            self.spent.work += cells;
-            planes.pack(self.format, self.frames, output)?;
-            Ok((self.format.header_len() + old.audio, length, next.size.frames))
-        })();
-        match admission {
-            Err(reason) => {
-                if audio {
-                    self.held.get_or_insert(reason);
-                }
-                Err(Error::Refused(reason))
-            }
-            Ok((_, 0, _)) => Ok(()),
-            Ok((offset, length, frames)) => {
-                self.issue(offset, &scratch[..length])?;
-                self.frames = frames;
-                self.held = None;
-                Ok(())
-            }
+        if let Some(offset) = retry
+            && (self.held.is_none() || offset != self.frames || !audio)
+        {
+            return Err(Error::Refused(Refusal::Retry));
         }
+        let count = shape.ok_or(Error::Refused(Refusal::Shape))?;
+        if count == 0 {
+            return Ok(());
+        }
+        let (old, next) = self.plan(count).map_err(Error::Refused)?;
+        let length = usize::try_from(next.audio - old.audio).map_err(|_| Error::Refused(Refusal::Scratch))?;
+        let output = scratch.get_mut(..length).ok_or(Error::Refused(Refusal::Scratch))?;
+        let cells = count * u64::from(self.format.channels);
+        self.spent.samples += cells;
+        self.spent.work += cells;
+        planes.pack(self.format, self.frames, output).map_err(Error::Refused)?;
+        self.issue(self.format.header_len() + old.audio, output)?;
+        self.frames = next.size.frames;
+        self.held = None;
+        Ok(())
     }
 
     /// Close a complete export, requiring an exact declared count if supplied.
