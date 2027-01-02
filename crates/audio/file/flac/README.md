@@ -84,7 +84,9 @@ Empty calls never create or clear a hold. Only a successful nonempty
 retry at the accepted offset clears it. After a split retry succeeds,
 send the remainder through ordinary `append`.
 While held, ordinary append and finish repeat the first error.
-Use `samples()` as the offset per channel. Drive the retry to completion.
+Use `samples()` as the frame offset, regardless of channel count.
+Only `Done` advances it, by the whole submission even across multiple
+encoded blocks. A failed transfer may have written bytes to the sink.
 To salvage only accepted audio, drive `finish_prefix` and inspect
 `prefix.summary.samples`.
 A failed or abandoned outstanding write poisons the writer. See [recovery](docs/adr/0004-recovery.md).

@@ -298,20 +298,25 @@ impl<S: Sink> Writer<S> {
     /// and adds that byte count to inspected. Scratch may change. The
     /// accepted prefix and its finalization reserve remain available.
     pub fn append(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(), WriteError<S::Failure>> {
-        if self.state != State::Active {
-            return Err(Error::Closed.into());
-        }
-        if let Some(first) = self.refused {
-            return Err(first.into());
-        }
-        self.submit(channels, frames, samples, scratch)
+        self.submit(None, channels, frames, samples, scratch)
     }
 
     /// Replace a refused submission at [Self::accepted]. A split retry
     /// commits only the supplied frames. The caller owns the remainder.
     pub fn retry_append(
         &mut self,
-        offset: u32,
+        frame_offset: u32,
+        channels: u16,
+        frames: u32,
+        samples: &[Sample],
+        scratch: &mut [u8],
+    ) -> core::result::Result<(), WriteError<S::Failure>> {
+        self.submit(Some(frame_offset), channels, frames, samples, scratch)
+    }
+
+    fn submit(
+        &mut self,
+        retry_frame: Option<u32>,
         channels: u16,
         frames: u32,
         samples: &[Sample],
@@ -320,17 +325,12 @@ impl<S: Sink> Writer<S> {
         if self.state != State::Active {
             return Err(Error::Closed.into());
         }
-        if self.refused.is_none() || offset != self.frames {
-            if frames != 0 || !samples.is_empty() {
-                self.refused.get_or_insert(Refusal::Retry);
-            }
-            return Err(WriteError::Retry);
-        }
-        self.submit(channels, frames, samples, scratch)
-    }
-
-    fn submit(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(), WriteError<S::Failure>> {
-        let (size, len) = self.prepare(channels, frames, samples, scratch).inspect_err(|&cause| {
+        let admission = match (retry_frame, self.refused) {
+            (None, Some(first)) => Err(first),
+            (Some(at), held) if held.is_none() || at != self.frames => Err(Refusal::Retry),
+            _ => self.prepare(channels, frames, samples, scratch),
+        };
+        let (size, len) = admission.inspect_err(|&cause| {
             if frames != 0 || !samples.is_empty() {
                 self.refused.get_or_insert(cause);
             }

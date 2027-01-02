@@ -405,24 +405,13 @@ impl<'a> Writer<'a> {
     /// Preflight a complete submission of equally long planes. Empty input
     /// with the configured channel count is legal. No write seeks backwards.
     pub fn append<'w>(&'w mut self, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
-        self.enter(State::Ready)?;
-        self.check_refusal()?;
-        self.submit(planes)
+        self.submit(None, planes)
     }
 
     /// Resolve a refused or unstarted submission at [Self::samples].
     /// Drive the operation to completion. Track any split remainder.
-    pub fn retry_append<'w>(&'w mut self, offset: u64, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
-        self.enter(State::Ready)?;
-        if self.refused.is_none() {
-            let error = fault("W.State", self.end, 0);
-            self.remember(planes, error);
-            return Err(error);
-        }
-        if offset != self.samples || self.empty(planes) {
-            return Err(fault("W.State", self.end, 0));
-        }
-        self.submit(planes)
+    pub fn retry_append<'w>(&'w mut self, frame_offset: u64, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
+        self.submit(Some(frame_offset), planes)
     }
 
     fn check_refusal(&mut self) -> Result<(), Fault> {
@@ -437,20 +426,21 @@ impl<'a> Writer<'a> {
         planes.len() == usize::from(self.f.channels) && planes.iter().all(|p| p.is_empty())
     }
 
-    fn remember(&mut self, planes: &[&[i32]], error: Fault) {
-        if self.refused.is_none() && !self.empty(planes) {
-            self.refused = Some((error, self.limit));
+    fn submit<'w>(&'w mut self, retry_frame: Option<u64>, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
+        self.enter(State::Ready)?;
+        let audio = !self.empty(planes);
+        let admission = match retry_frame {
+            Some(at) if self.refused.is_none() || at != self.samples || !audio => Err(fault("W.State", self.end, 0)),
+            Some(_) => self.preflight(planes),
+            None => self.check_refusal().and_then(|()| self.preflight(planes)),
+        };
+        // A returned operation can be forgotten before its first step.
+        if audio && self.refused.is_none() {
+            let cause = admission.err().unwrap_or_else(|| fault("W.Unfinished", self.end, 0));
+            self.refused = Some((cause, self.limit));
         }
-    }
-
-    fn submit<'w>(&'w mut self, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
-        self.preflight(planes).inspect_err(|&e| self.remember(planes, e))?;
-        // An operation may be forgotten without taking even its first step.
-        if !planes[0].is_empty() && self.refused.is_none() {
-            self.refused = Some((fault("W.Unfinished", self.end, 0), None));
-        }
+        admission?;
         Ok(Operation::new(self, Action::Append { planes, pos: 0 }, |w| {
-            w.refused = None;
             w.state = State::Ready;
         }))
     }
@@ -535,7 +525,6 @@ impl<'a> Writer<'a> {
             self.space.pending[start..start + n].copy_from_slice(&p[first..first + n]);
         }
         self.pending += n;
-        self.samples += n as u64;
         Ok(())
     }
 
@@ -759,7 +748,18 @@ impl<'w, 'a, T> Operation<'w, 'a, T> {
                     w.ingest(planes, *pos, n)?;
                     *pos += n;
                 }
-                if w.pending == B { Some(encode(w)) } else { None }
+                if w.pending == B {
+                    Some(encode(w))
+                } else {
+                    // Preflight bounded the complete frame count. A partial
+                    // transfer never advances the accepted offset.
+                    debug_assert_eq!(*pos, planes[0].len());
+                    if *pos > 0 {
+                        w.samples += *pos as u64;
+                        w.refused = None;
+                    }
+                    None
+                }
             }
             Action::Finish { cursor } => {
                 if w.pending > 0 {

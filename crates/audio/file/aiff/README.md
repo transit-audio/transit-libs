@@ -70,7 +70,8 @@ Empty calls never create or clear a hold. Only a successful nonempty
 retry at the accepted offset clears it. After a split retry succeeds,
 send the remainder through ordinary `append`.
 While held, ordinary append and finish repeat the first error.
-Use `accepted()` as the frame offset. To salvage only the accepted audio, call
+Use `accepted()` as the frame offset, regardless of channel count.
+It advances only by a complete submission. To salvage only the accepted audio, call
 `finish_prefix` and inspect `prefix.size.frames`. See [recovery](docs/adr/0006-recovery.md).
 A sink failure closes the writer. See [writer accounting](docs/adr/0003-block-accounting.md).
 
