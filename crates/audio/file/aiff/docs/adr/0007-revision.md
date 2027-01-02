@@ -31,3 +31,10 @@ and error order unchanged.
 Require stale precedence, split-header and split-frame retry tests, both
 read paths and the existing format sweeps. Reopen for a demonstrated need
 for mutable sources or shared identity across formats.
+
+For this change the implementation author received this contract and
+the three existing library modules. A separate test author received the
+contract and prior public documentation and signatures. Review of their
+recorded commands and file changes found only packet access and edits
+in their separate work areas. This was instruction-based isolation on
+a shared host. Integration migrated existing callers and checked builds.

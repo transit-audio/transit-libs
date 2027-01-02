@@ -24,10 +24,10 @@ fn limits() -> Limits {
 }
 
 fn inspect(file: &[u8]) -> Inspector<'static> {
-    let mut i = Inspector::new(SizeMode::Strict, limits(), None, None);
+    let mut i = Inspector::new(Revision(1), SizeMode::Strict, limits(), None, None);
     while i.layout().is_none() {
         let offset = i.need().unwrap().offset;
-        let step = i.feed(offset, &file[offset as usize..], true).unwrap();
+        let step = i.feed(Window { revision: Revision(1), at: offset, bytes: &file[offset as usize..] }, true).unwrap();
         assert!(step.need.is_none_or(|need| need.offset > offset));
     }
     i
@@ -45,21 +45,26 @@ fn declared_signed_width_and_strict_frame_boundary() {
     for case in oracle::integers() {
         let i = inspect(&case.file);
         let mut scratch = [0; 12];
-        let mut r = Reader::new(i.layout().unwrap(), Padding::Reject, limits(), &mut scratch).unwrap();
+        let mut r = Reader::new(i.layout().unwrap(), Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
         let mut dst = [GUARD; 6];
         let mut reports = [ChannelReport::default(); 3];
-        let result = r.read_with_report(case.audio.start as u64, &case.file[case.audio], true, &mut dst, &mut reports);
+        let result = r.read_with_report(
+            Window { revision: Revision(1), at: case.audio.start as u64, bytes: &case.file[case.audio] },
+            true,
+            &mut dst,
+            &mut reports,
+        );
         // Channels are (minimum, maximum), (zero, -1), (maximum, minimum).
         let unit = 1.0 / f64::from(1_u32 << (case.bits - 1));
         let words = case.samples.map(Sample::Signed);
         if case.first_warning.is_some() {
             assert!(matches!(result, Err(ReadError::Noncanonical(Location { frame: 1, channel: 1 }))));
-            assert_eq!(r.progress().produced, 1);
+            assert_eq!(r.progress().produced_frames, 1);
             assert_eq!(dst[..3], words[..3]);
             assert_eq!(dst[3..], [GUARD; 3]);
             assert_eq!(reports, [finite(1, 1.0), finite(1, 0.0), finite(1, 1.0 - unit)]);
         } else {
-            assert_eq!(result.unwrap().produced, 2);
+            assert_eq!(result.unwrap().produced_frames, 2);
             assert_eq!(dst, words);
             assert_eq!(reports, [finite(2, 1.0), finite(2, unit), finite(2, 1.0)]);
         }
@@ -79,16 +84,17 @@ fn split_then_seek_preserves_float_words_and_counts_only_this_call() {
         let exceptional = (frames - 2) as u64;
         for cut in stride..2 * stride {
             let mut scratch = [0; 16];
-            let mut r = Reader::new(i.layout().unwrap(), Padding::Warn, limits(), &mut scratch).unwrap();
+            let mut r = Reader::new(i.layout().unwrap(), Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
             let mut dst = [GUARD; 12];
             let mut reports = [finite(99, 9.0); 2];
-            let p = r.read_with_report(72, &file[72..72 + cut], false, &mut dst, &mut reports).unwrap();
-            assert_eq!((p.consumed, p.produced), (cut, 1));
+            let p = r.read_with_report(Window { revision: Revision(1), at: 72, bytes: &file[72..72 + cut] }, false, &mut dst, &mut reports).unwrap();
+            assert_eq!((p.consumed, p.produced_frames), (cut, 1));
             assert_eq!(reports, [finite(1, 0.0); 2]);
             assert_eq!(reports[1].max_finite.unwrap().to_bits(), 0);
             let at = 72 + cut;
-            let p = r.read_with_report(at as u64, &file[at..], true, &mut dst[2..], &mut reports).unwrap();
-            assert_eq!(p.produced, frames - 1);
+            let p =
+                r.read_with_report(Window { revision: Revision(1), at: at as u64, bytes: &file[at..] }, true, &mut dst[2..], &mut reports).unwrap();
+            assert_eq!(p.produced_frames, frames - 1);
             assert_eq!(dst[..words.len()], words);
             assert_eq!(
                 reports,
@@ -103,9 +109,9 @@ fn split_then_seek_preserves_float_words_and_counts_only_this_call() {
                 })
             );
             assert_eq!(r.usage().work, (6 + frames * (stride + 2)) as u64);
-            r.seek(exceptional as u32).unwrap();
+            r.seek(Revision(1), exceptional as u32).unwrap();
             let at = 72 + (frames - 2) * stride;
-            r.read_with_report(at as u64, &file[at..], true, &mut dst, &mut reports).unwrap();
+            r.read_with_report(Window { revision: Revision(1), at: at as u64, bytes: &file[at..] }, true, &mut dst, &mut reports).unwrap();
             let mut expected = ChannelReport::default();
             expected.examined = 2;
             expected.source_nonfinite = 2;
@@ -120,20 +126,20 @@ fn refusal_before_clear_retains_previous_progress_and_budget() {
     let file = &oracle::floats()[0].1;
     let i = inspect(file);
     let mut scratch = [0; 8];
-    let mut r = Reader::new(i.layout().unwrap(), Padding::Warn, Limits { work: 11, ..limits() }, &mut scratch).unwrap();
+    let mut r = Reader::new(i.layout().unwrap(), Revision(1), Padding::Warn, Limits { work: 11, ..limits() }, &mut scratch).unwrap();
     let mut dst = [GUARD; 12];
-    r.read(72, &file[72..81], false, &mut dst).unwrap();
+    r.read(Window { revision: Revision(1), at: 72, bytes: &file[72..81] }, false, &mut dst).unwrap();
     dst.fill(GUARD);
     let mut reports = [finite(7, 1.0); 3];
     for len in [1, 3, 2] {
-        let result = r.read_with_report(81, &file[81..], true, &mut dst, &mut reports[..len]);
+        let result = r.read_with_report(Window { revision: Revision(1), at: 81, bytes: &file[81..] }, true, &mut dst, &mut reports[..len]);
         if len == 2 {
             assert!(matches!(result, Err(ReadError::Input(Error::Limit { resource: "work", used: 10, required: 12, .. }))));
         } else {
             assert!(matches!(result, Err(ReadError::Input(Error::Shape))));
         }
         let p = r.progress();
-        assert_eq!((p.consumed, p.produced, p.next_frame), (9, 1, 1));
+        assert_eq!((p.consumed, p.produced_frames, p.next_frame), (9, 1, 1));
         assert_eq!(p.need.unwrap().offset, 81);
         let u = r.usage();
         assert_eq!((u.work, u.inspected, u.requests), (10, 9, 1));
@@ -151,16 +157,16 @@ fn one_work_unit_short_never_commits_half_a_stereo_frame() {
         // three eight-byte frames and only five of six sample charges.
         let work = u64::from(staged != 0) + 1 + 2 + 24 + 5;
         let mut scratch = [0; 8];
-        let mut r = Reader::new(i.layout().unwrap(), Padding::Warn, Limits { work, ..limits() }, &mut scratch).unwrap();
+        let mut r = Reader::new(i.layout().unwrap(), Revision(1), Padding::Warn, Limits { work, ..limits() }, &mut scratch).unwrap();
         let mut dst = [GUARD; 12];
         let mut reports = [finite(99, 5.0); 2];
         let at = 72 + staged;
         if staged != 0 {
-            r.read(72, &file[72..at], false, &mut dst).unwrap();
+            r.read(Window { revision: Revision(1), at: 72, bytes: &file[72..at] }, false, &mut dst).unwrap();
         }
-        let result = r.read_with_report(at as u64, &file[at..], true, &mut dst, &mut reports);
+        let result = r.read_with_report(Window { revision: Revision(1), at: at as u64, bytes: &file[at..] }, true, &mut dst, &mut reports);
         assert!(matches!(result, Err(ReadError::Input(Error::Limit { resource: "work", .. }))));
-        assert_eq!(r.progress().produced, 2);
+        assert_eq!(r.progress().produced_frames, 2);
         assert_eq!(dst[..4], oracle::F32.map(Sample::Float32)[..4]);
         assert_eq!(dst[4..], [GUARD; 8]);
         assert_eq!(reports, [finite(2, f64::from(f32::from_bits(1))), finite(2, f64::from(f32::from_bits(0x007f_ffff)))]);
@@ -175,14 +181,14 @@ fn reported_prefix_stops_at_declared_end_with_spare_output() {
         let file = oracle::file(1, 1, bits, tag, data);
         let i = inspect(&file);
         let mut scratch = [0; 4];
-        let mut r = Reader::new(i.layout().unwrap(), Padding::Reject, limits(), &mut scratch).unwrap();
+        let mut r = Reader::new(i.layout().unwrap(), Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
         let offset = r.progress().need.unwrap().offset;
         let mut window = file[offset as usize..].to_vec();
         window.extend_from_slice(&[0xff; 8]);
         let mut dst = [GUARD; 3];
         let mut reports = [ChannelReport::default()];
-        let step = r.read_with_report(offset, &window, true, &mut dst, &mut reports).unwrap();
-        assert_eq!((step.consumed, step.produced), (data.len(), 1));
+        let step = r.read_with_report(Window { revision: Revision(1), at: offset, bytes: &window }, true, &mut dst, &mut reports).unwrap();
+        assert_eq!((step.consumed, step.produced_frames), (data.len(), 1));
         assert!(step.need.is_none());
         assert_eq!(dst, [sample, GUARD, GUARD]);
         assert_eq!(reports, [finite(1, 0.5)]);

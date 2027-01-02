@@ -10,6 +10,7 @@ use std::hint::black_box;
 use std::mem::size_of_val;
 use std::time::Instant;
 use transit_audio_file_aiff::{Inspector, Layout, Limits, Padding, Reader, Sample, SizeMode};
+use transit_audio_file_aiff::{Revision, Window};
 
 const PERIOD: usize = 257;
 const REFILL: usize = 65_536;
@@ -142,10 +143,10 @@ impl<'a> Plan<'a> {
         let reads = self.requests.len();
         let seeks = if self.seek { reads } else { 0 };
         let format = if src.width == 3 { "aiff24" } else { "fl32" };
-        let mut check = Reader::new(layout, Padding::Warn, limits(), &mut scratch).unwrap();
+        let mut check = Reader::new(layout, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
         for q in &self.requests {
             if self.seek {
-                let pos = check.seek(q.frame).unwrap();
+                let pos = check.seek(Revision(1), q.frame).unwrap();
                 assert_eq!(pos.next_frame, q.frame);
                 if let Some(n) = pos.need {
                     assert_eq!(n.offset, q.offset);
@@ -153,10 +154,10 @@ impl<'a> Plan<'a> {
             }
             assert_eq!(check.progress().next_frame, q.frame);
             let dst = &mut out[..q.samples];
-            let p = check.read(q.offset, q.data, false, dst).unwrap();
+            let p = check.read(Window { revision: Revision(1), at: q.offset, bytes: q.data }, false, dst).unwrap();
             assert_eq!(p.consumed, q.data.len());
-            assert_eq!(p.produced, q.samples / src.channels);
-            assert_eq!(p.next_frame, q.frame + p.produced as u32);
+            assert_eq!(p.produced_frames, q.samples / src.channels);
+            assert_eq!(p.next_frame, q.frame + p.produced_frames as u32);
             assert!(p.warning.is_none());
             if let Some(n) = p.need {
                 assert_eq!(n.offset, q.offset + p.consumed as u64);
@@ -167,14 +168,14 @@ impl<'a> Plan<'a> {
         }
 
         for pass in 1..=repeats {
-            let mut r = Reader::new(layout, Padding::Warn, limits(), &mut scratch).unwrap();
+            let mut r = Reader::new(layout, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
             let start = Instant::now();
             for q in &self.requests {
                 if self.seek {
-                    black_box(r.seek(q.frame).unwrap());
+                    black_box(r.seek(Revision(1), q.frame).unwrap());
                 }
                 let dst = &mut out[..q.samples];
-                black_box(r.read(q.offset, q.data, false, dst).unwrap());
+                black_box(r.read(Window { revision: Revision(1), at: q.offset, bytes: q.data }, false, dst).unwrap());
                 black_box(&*dst);
             }
             let ns = start.elapsed().as_nanos();
@@ -251,13 +252,13 @@ fn measure_costs(src: &Source, layout: &Layout, repeats: usize) {
     let mut planes = vec![0_f32; n];
     // Keep the actual reader output for conversion-only passes.
     let mut saved = vec![Sample::Signed(0); BLOCKS * n];
-    let mut check = Reader::new(layout, Padding::Warn, limits(), &mut scratch).unwrap();
+    let mut check = Reader::new(layout, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
     for (q, block) in plan.requests.iter().zip(saved.chunks_exact_mut(n)) {
         assert_eq!(q.samples, n);
         assert_eq!(q.data.len(), n * src.width);
-        let p = check.read(q.offset, q.data, false, block).unwrap();
+        let p = check.read(Window { revision: Revision(1), at: q.offset, bytes: q.data }, false, block).unwrap();
         assert_eq!(p.consumed, q.data.len());
-        assert_eq!(p.produced, REFILL);
+        assert_eq!(p.produced_frames, REFILL);
         assert_eq!(p.next_frame, q.frame + REFILL as u32);
         assert!(p.warning.is_none());
         planar_f32(block, &mut planes, channels);
@@ -270,12 +271,16 @@ fn measure_costs(src: &Source, layout: &Layout, repeats: usize) {
     for pass in 1..=repeats {
         for slot in 0..cases.len() {
             let case = cases[(slot + (pass - 1) % cases.len()) % cases.len()];
-            let mut reader = Reader::new(layout, Padding::Warn, limits(), &mut scratch).unwrap();
+            let mut reader = Reader::new(layout, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
             let start = Instant::now();
             match case {
                 "reader" => {
                     for q in &plan.requests {
-                        black_box(reader.read(black_box(q.offset), black_box(q.data), false, &mut words).unwrap());
+                        black_box(
+                            reader
+                                .read(Window { revision: Revision(1), at: black_box(q.offset), bytes: black_box(q.data) }, false, &mut words)
+                                .unwrap(),
+                        );
                         black_box(words.as_slice());
                     }
                 }
@@ -287,7 +292,11 @@ fn measure_costs(src: &Source, layout: &Layout, repeats: usize) {
                 }
                 "reader_and_planar" => {
                     for q in &plan.requests {
-                        black_box(reader.read(black_box(q.offset), black_box(q.data), false, &mut words).unwrap());
+                        black_box(
+                            reader
+                                .read(Window { revision: Revision(1), at: black_box(q.offset), bytes: black_box(q.data) }, false, &mut words)
+                                .unwrap(),
+                        );
                         planar_f32(black_box(words.as_slice()), &mut planes, channels);
                         black_box(planes.as_slice());
                     }
@@ -346,7 +355,7 @@ fn main() {
     for width in [3, 4] {
         for &channels in channels_list {
             let src = Source::new(channels, width);
-            let mut inspector = Inspector::new(SizeMode::Unsigned, limits(), Some(src.end), None);
+            let mut inspector = Inspector::new(Revision(1), SizeMode::Unsigned, limits(), Some(src.end), None);
             for _ in 0..=src.header.len() {
                 if inspector.layout().is_some() {
                     break;
@@ -355,7 +364,7 @@ fn main() {
                 assert!(need.bytes > 0);
                 let at = usize::try_from(need.offset).unwrap();
                 let byte = src.header.get(at..at + 1).expect("requested sample body");
-                inspector.feed(need.offset, byte, false).unwrap();
+                inspector.feed(Window { revision: Revision(1), at: need.offset, bytes: byte }, false).unwrap();
             }
             let layout = inspector.layout().expect("header requests did not converge");
             let stride = (channels * width) as u64;
