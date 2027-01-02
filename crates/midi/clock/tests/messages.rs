@@ -462,6 +462,9 @@ fn rejected_timing_preserves_gap_and_floor_across_transfers() {
     let mut fresh = source();
     fresh.ingest(1, 1, 0, clock(1, 1)).unwrap();
     let mut invalid = fresh.cadence().words();
+    invalid[1] = 0;
+    assert_eq!(Snapshot::from_words(invalid), None);
+    let mut invalid = fresh.cadence().words();
     invalid[11] &= !(1 << 49);
     assert_eq!(Snapshot::from_words(invalid), None);
     fresh.ingest_untimed_loss(1, 2, 0, Loss::PulsesOnly).unwrap();
@@ -488,6 +491,8 @@ fn future_clock_counts_without_admitting_timing() {
                 assert_eq!(s.phase_point(), None);
                 let v = s.cadence();
                 assert!(v.future_stamp() && !v.events().unknown_loss && v.recovering());
+                assert!(!v.lost(at) && !v.events().rollback);
+                assert_eq!(v.rollback_count(), 0);
                 assert_eq!(v.serial(), Some(bad));
                 assert_eq!(v.last_arrival(), (bad > 1).then_some(at - P));
                 assert_eq!(v.last_admission(), prior);
@@ -525,5 +530,89 @@ fn future_clock_counts_without_admitting_timing() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn leading_first_clock_has_no_previous_observation_and_controls_keep_the_flag() {
+    for message in [Message::Start, Message::Stop, Message::Continue, Message::Position(SongPosition::new(1).unwrap())] {
+        let mut s = source();
+        let change = s.ingest(1, 1, 0, clock(3, 1)).unwrap();
+        assert_eq!(change.gap, 2);
+        assert!(!s.cadence().events().known_gap);
+        s.ingest(1, 2, 0, ctrl(message, 3)).unwrap();
+        assert!(s.cadence().future_stamp());
+        s.ingest(1, 3, 20_000_000, clock(4, 20_000_000)).unwrap();
+        assert!(!s.cadence().future_stamp());
+    }
+}
+
+#[test]
+fn flagged_snapshot_cannot_carry_fit_state() {
+    use transit_midi_clock::Snapshot;
+    let mut s = source();
+    s.ingest(1, 1, 0, clock(1, 0)).unwrap();
+    s.ingest(1, 2, 20_000_000, clock(2, 20_000_001)).unwrap();
+    // Change only the point count, pending flag or raw period.
+    for bit in [18, 36, 25] {
+        let mut words = s.cadence().words();
+        words[11] |= 1 << bit;
+        if bit == 25 {
+            words[3] = 20_000_000;
+            words[5] = 1;
+        }
+        assert_eq!(Snapshot::from_words(words), None);
+    }
+}
+
+#[test]
+fn leading_clock_rearms_the_stall_after_silence() {
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+    s.ingest(1, 2, 0, clock(1, 0)).unwrap();
+    s.ingest(1, 3, 20_000_000, clock(2, 20_000_000)).unwrap();
+    let check_stall = |s: &mut Source, edge| {
+        assert!(!s.active().unwrap().suspended);
+        assert_eq!(s.poll(1, edge).unwrap(), None);
+        assert_eq!(s.poll(1, edge + 1).unwrap().unwrap().instant_ns, edge + 1);
+        assert!(s.active().unwrap().suspended);
+    };
+    check_stall(&mut s, 500_000_000);
+    s.ingest(1, 4, 600_000_000, clock(3, 600_000_001)).unwrap();
+    check_stall(&mut s, 1_080_000_000);
+}
+
+#[test]
+fn continuous_leads_expire_timing_without_stalling_transport() {
+    const P: u64 = 20_000_000;
+    let mut s = source();
+    s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+    for i in 1..=27 {
+        let now = i * P;
+        let stamp = now + u64::from(i > 2);
+        let change = s.ingest(1, i + 1, now, clock(i, stamp)).unwrap();
+        assert_eq!(change.prior_stall, None);
+        assert!(!s.active().unwrap().suspended);
+        assert_eq!(s.cadence().lost(now), i > 26);
+    }
+}
+
+#[test]
+fn leading_clock_restarts_but_does_not_lift_quarantine() {
+    const P: u64 = 20_000_000;
+    let mut s = source();
+    for i in 1..=12 {
+        s.ingest(1, i, i * P, clock(i, i * P)).unwrap();
+    }
+    s.ingest(1, 13, 13 * P, clock(13, 12 * P)).unwrap();
+    for i in 14..=23 {
+        s.ingest(1, i, i * P, clock(i, i * P)).unwrap();
+    }
+    assert_eq!(s.cadence().quarantine_count(), Some(10));
+    s.ingest(1, 24, 24 * P, clock(24, 24 * P + 1)).unwrap();
+    assert_eq!(s.cadence().quarantine_count(), Some(0));
+    for i in 25..=49 {
+        s.ingest(1, i, i * P, clock(i, i * P)).unwrap();
+        assert_eq!(s.cadence().bpm(i * P), (i == 49).then_some(125.0));
     }
 }
