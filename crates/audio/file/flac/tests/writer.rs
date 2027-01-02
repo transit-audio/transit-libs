@@ -455,21 +455,21 @@ fn rejected_block_preserves_pending_and_close() {
     let y = vec![524287; B - 1];
     abandon(w.append(&[&x, &y]).unwrap());
     assert_eq!(w.samples(), 0);
-    drain!(sink, w.append(&[&x, &y]));
+    drain!(sink, w.retry_append(0, &[&x, &y]));
     rule(w.append(&[&x]), "W.Range");
-    rule(w.append(&[&x, &[]]), "W.Range");
-    rule(w.append(&[&[0; 5000], &[0; 5000]]), "W.Fit");
+    rule(w.retry_append(B as u64 - 1, &[&x, &[]]), "W.Range");
+    rule(w.retry_append(B as u64 - 1, &[&[0; 5000], &[0; 5000]]), "W.Fit");
     let mut bad = vec![0; B];
     for value in [524288, -524289] {
         bad[B - 1] = value;
         let before = w.cost();
-        rule(w.append(&[&bad, &bad]), "W.Range");
+        rule(w.retry_append(B as u64 - 1, &[&bad, &bad]), "W.Range");
         assert!(w.cost().work > before.work);
         sink.check(w.cost());
         assert_eq!(w.samples(), B as u64 - 1);
     }
-    abandon(w.finish().unwrap());
-    let s = drain!(sink, w.finish());
+    abandon(w.finish_prefix().unwrap());
+    let s = drain!(sink, w.finish_prefix()).summary;
     assert_eq!(s.frames, 1);
     assert_eq!(sink.data, encode(f, 1, &[&x, &y], B).0.data);
 }
@@ -493,12 +493,16 @@ fn refusal_keeps_close_reserves() {
         drain!(sink, w.open(None, &[]));
         drain!(sink, w.append(&[&tail]));
         let too_large = vec![0; B * 64];
-        for _ in 0..4 {
-            rule(w.append(&[&too_large]), "W.Fit");
+        for i in 0..4 {
+            if i == 0 {
+                rule(w.append(&[&too_large]), "W.Fit");
+            } else {
+                rule(w.retry_append(3, &[&too_large]), "W.Fit");
+            }
             assert_eq!(w.samples(), 3);
             sink.check(w.cost());
         }
-        drain!(sink, w.finish());
+        drain!(sink, w.finish_prefix());
         let c = w.cost();
         assert!(c.work <= lim.work && c.bytes <= lim.bytes && c.requests <= lim.requests);
         assert_eq!(sink.data, baseline.data);
@@ -1040,7 +1044,7 @@ fn exact_append_and_close_budget() {
                 prior
             };
             assert_eq!(w.samples(), expected as u64);
-            let s = drain!(sink, w.finish());
+            let s = if short == 0 { drain!(sink, w.finish()) } else { drain!(sink, w.finish_prefix()).summary };
             assert_eq!(s.samples, expected as u64);
             if short == 0 {
                 assert_eq!(w.cost().requests, exact.requests);
@@ -1074,19 +1078,23 @@ fn refused_scans_leave_only_patch_work() {
     let patch = 18 + 27 + 4;
     let slack = lim.work - w.cost().work - patch;
     // Split the available inspection work across two rejected scans.
-    for budget in [slack / 2, slack - slack / 2] {
+    for (i, budget) in [slack / 2, slack - slack / 2].into_iter().enumerate() {
         let bad = vec![32768; budget as usize - 1];
         let before = w.cost().work;
-        rule(w.append(&[&bad]), "W.Range");
+        if i == 0 {
+            rule(w.append(&[&bad]), "W.Range");
+        } else {
+            rule(w.retry_append(B as u64, &[&bad]), "W.Range");
+        }
         assert_eq!(w.cost().work, before + budget);
     }
     for _ in 0..3 {
-        rule(w.append(&[&[0]]), "W.Fit");
+        rule(w.retry_append(B as u64, &[&[0]]), "W.Fit");
         assert_eq!(w.cost().work, lim.work - patch);
         assert_eq!(w.samples(), B as u64);
         sink.check(w.cost());
     }
-    drain!(sink, w.finish());
+    drain!(sink, w.finish_prefix());
     assert_eq!(w.cost().work, lim.work);
     assert_eq!(sink.data, encode(f, 1, &[&audio], B).0.data);
 }
@@ -1166,16 +1174,16 @@ fn bad_shape_and_stale_refusal() {
     rule(w.finish(), "W.Empty");
     rule(w.append(&[&[1; 4], &[2; 4]]), "W.Fit");
     assert_eq!(w.refusal(), Some(WriteLimit::Samples));
-    rule(w.append(&[&[0], &[0], &[0]]), "W.Range");
+    rule(w.retry_append(0, &[&[0], &[0], &[0]]), "W.Range");
     assert_eq!(w.refusal(), None);
-    rule(w.append(&[&[0], &[0, 0]]), "W.Range");
+    rule(w.retry_append(0, &[&[0], &[0, 0]]), "W.Range");
     let before = w.cost().work;
-    rule(w.append(&[&[-32769, 0, 0], &[0; 3]]), "W.Range");
+    rule(w.retry_append(0, &[&[-32769, 0, 0], &[0; 3]]), "W.Range");
     assert_eq!(w.cost().work, before + 2 + 6);
     assert_eq!(w.samples(), 0);
     sink.check(w.cost());
     let valid: &[&[i32]] = &[&[-32768, 1, 2], &[32767, 0, -1]];
-    drain!(sink, w.append(valid));
+    drain!(sink, w.retry_append(0, valid));
     let s = drain!(sink, w.finish());
     assert_eq!(s.samples, 3);
     assert_eq!(sink.data, encode(f, 1, valid, 3).0.data);

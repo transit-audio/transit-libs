@@ -93,3 +93,5 @@ decoder, including high depths and odd rates. Check interrupted writes,
 torn patches, bounds, deterministic selection and partition invariance.
 Reopen before new predictors, unseekable output, changes in bitstream
 selection or different completion guarantees.
+
+[0004](0004-recovery.md) supersedes implicit retry and ordinary prefix completion.

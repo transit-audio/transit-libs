@@ -166,7 +166,7 @@ fn rejected_sample_still_allows_finishing_the_prefix() {
     assert_eq!(export.accepted(), 1);
     assert_eq!(export.usage().work - before.work, 7);
     assert_eq!(export.usage().inspected - before.inspected, 6);
-    assert_eq!(export.finish().unwrap().frames, 1);
+    assert_eq!(export.finish_prefix().unwrap().size.frames, 1);
     let sink = export.into_inner();
     assert_eq!(sink.bytes.len(), 58);
     assert_eq!(reopen(&sink.bytes), Some(1));

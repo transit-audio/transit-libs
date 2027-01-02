@@ -47,7 +47,10 @@ let mut writer = Writer::new(
 let planned = writer.fit(1).expect("one stereo frame fits");
 writer.begin().unwrap();
 let frame = [Sample::Signed(-500), Sample::Signed(500)];
-writer.append(2, 1, &frame, &mut [0; 6]).unwrap();
+// Retry the same frame with enough scratch space.
+assert!(writer.append(2, 1, &frame, &mut [0; 5]).is_err());
+assert!(writer.finish().is_err());
+writer.retry_append(0, 2, 1, &frame, &mut [0; 6]).unwrap();
 let size = writer.finish().unwrap();
 assert_eq!(planned, size);
 let buffer = writer.into_inner();
@@ -60,11 +63,23 @@ It charges the full encoded payload to inspection and work, plus one
 operation step to work. The first bad sample determines the error.
 A validation failure writes nothing and leaves accepted frames intact.
 Check fit again before retrying. Each retry needs its own full budget.
-You can still finish the accepted prefix after a validation failure.
+Skip empty blocks. Zero frames with no samples return a shape error.
+While the writer is open, every refused call carrying audio holds
+the first error, whether submitted by `append` or `retry_append`.
+Empty calls never create or clear a hold. Only a successful nonempty
+retry at the accepted offset clears it. After a split retry succeeds,
+send the remainder through ordinary `append`.
+While held, ordinary append and finish repeat the first error.
+Use `accepted()` as the frame offset, regardless of channel count.
+It advances only by a complete submission. To salvage only the accepted audio, call
+`finish_prefix` and inspect `prefix.size.frames`. See [recovery](docs/adr/0006-recovery.md).
 A sink failure closes the writer. See [writer accounting](docs/adr/0003-block-accounting.md).
 
-Write to a temporary file. Rename it to the destination only after
-`finish` returns `Ok(size)` and the sink closes successfully. Discard
+Stage output privately. Resolve every intended submission, compare
+the reported frames or samples per channel with the independently
+planned length, and require successful completion and close before
+renaming. Never publish a salvaged prefix as the complete export.
+Check `finish` for `Ok(size)` and compare `size.frames`. Discard
 failed output even if it opens. A sink can store bytes before reporting
 an error. An inspector cannot tell whether the writer finished.
 
