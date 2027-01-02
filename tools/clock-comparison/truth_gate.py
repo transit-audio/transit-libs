@@ -45,17 +45,29 @@ def check(exe, directory):
     with (compare.HERE / "paired.csv").open(encoding="ascii", newline="") as file:
         pins = list(csv.reader(file))
     verify(rows, pins, directory)
-    # Prove a change confined to the truth-scored field trips the same checker.
+    # Each control changes one library result without disturbing external readings.
     index = next(i for i, row in enumerate(rows) if row["truth_sha256"] and row["family"] == "step")
     original = rows[index]
     field = "library_half"
     changed = dict(original, **{field: str(int(original[field] or "0") + 1)})
+    reject_change(changed, pins[index])
+    labels = json.loads(original["labels"])
+    labels[0]["library"]["after"]["current"] -= 1
+    reject_change(dict(original, labels=json.dumps(labels, separators=(",", ":"))), pins[index])
+    # Constant-tempo traces use reference periods, without a step label file.
+    steady = next(i for i, row in enumerate(rows) if row["family"] == "steady")
+    reference = json.loads(rows[steady]["reference"])
+    reference["library"]["over_one"] += 1
+    reject_change(dict(rows[steady], reference=json.dumps(reference, separators=(",", ":"))), pins[steady])
+    print(f"S1 paired and truth scores: {len(rows)} rows matched")
+
+
+def reject_change(changed, pin):
     with TemporaryDirectory() as tmp:
         try:
-            verify([changed], [pins[index]], Path(tmp))
+            verify([changed], [pin], Path(tmp))
         except ValueError as error:
             if not str(error).startswith("S1 paired score"):
                 raise
         else:
             raise AssertionError("missed truth score change")
-    print(f"S1 paired and truth scores: {len(rows)} rows matched")
