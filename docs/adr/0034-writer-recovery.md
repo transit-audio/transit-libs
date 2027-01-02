@@ -36,6 +36,23 @@ distinct prefix report. Never infer completeness from readable bytes.
 A terminal sink failure takes precedence over recovery and forbids
 both finishes. No change to successful encoding, ceilings or I/O order.
 
+## One admission and one commit per submission
+
+Both entry points delegate to the same gate in each writer. Check
+lifecycle first. Decide once whether the input carries audio. Route
+retry eligibility and every validation result through a single hold
+transition. Individual validators cannot opt out. Inspection and
+lifecycle calls cannot change the hold. Use frame offsets throughout,
+including multichannel audio. The accepted count is stable while held.
+
+Commit the entire supplied block once, even if encoding spans several
+output requests. Only this commit can resolve the hold. FLAC also
+arms an unfinished submission before returning an operation. Its
+accepted frame count advances only at Done, so even a poisoned partial
+transfer reports the last whole submission. Previously a poisoned
+writer could count part of that transfer. Bytes already sent cannot
+be rolled back. Discard the failed output.
+
 ## Migration and qualification
 
 Replace implicit retry loops and intentional prefix finalization.
