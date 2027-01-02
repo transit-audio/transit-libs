@@ -75,6 +75,32 @@ pub enum Exposure {
     Missing(u32),
     /// Between zero and this many frames may be missing.
     Uncertain(u32),
+    /// The ordinary pending-frame bound does not apply to a salvaged copy.
+    Unverified,
+}
+
+/// Delivered frames absent from the reconstructed prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcknowledgedLoss {
+    /// Exact difference from the last delivered receipt.
+    Exact(u64),
+    /// Minimum difference established by a lower bound on delivery.
+    AtLeast(u64),
+}
+
+/// Evidence accompanying an unverified prefix. Preserve both original objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Salvage {
+    /// First failure of strict selection, including its location.
+    pub issue: Issue,
+    /// Published envelope independently found damaged, if any.
+    pub damaged: Option<Issue>,
+    /// Frame count of the supporting publication.
+    pub claimed_frames: u64,
+    /// Claimed frames missing or incomplete in the source.
+    pub short_frames: u64,
+    /// Loss proved by a receipt exceeding the reconstructed count.
+    pub acknowledged_loss: Option<AcknowledgedLoss>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +306,29 @@ fn decode(key: Key, audio_len: u64, index: usize, slot: Slot<'_>) -> Result<Opti
     Ok(Some(Record { sequence, frames, end }))
 }
 
+fn pending_end(key: Key, index: usize, ack: Ack, start: u64, frames: u32) -> Result<u128, Issue> {
+    let pending = key.issue(index, 72, Fault::Pending);
+    if frames == 0 || frames > key.max {
+        return Err(pending.values(frames, frames.clamp(1, key.max)));
+    }
+    if let Ack::Exact(a) = ack
+        && start != a
+    {
+        return Err(pending.values(start, a));
+    }
+    let after = u128::from(start) + u128::from(frames);
+    if after > u128::from(key.frames) {
+        return Err(pending.values(after, key.frames));
+    }
+    // The frame ceiling proves the conversion. The creation header is even.
+    let end = key.end(after as u64);
+    let padded = end + (end & 1);
+    if padded > u128::from(key.extent) {
+        return Err(pending.values(padded, key.extent));
+    }
+    Ok(after)
+}
+
 fn exposure(key: Key, index: usize, record: Record, previous: Option<Record>, history: History) -> Result<Exposure, Issue> {
     let count = record.frames;
     let uncertain = Exposure::Uncertain(key.max);
@@ -303,24 +352,7 @@ fn exposure(key: Key, index: usize, record: Record, previous: Option<Record>, hi
     };
 
     let pending = key.issue(index, 72, Fault::Pending);
-    if frames == 0 || frames > key.max {
-        return Err(pending.values(frames, frames.clamp(1, key.max)));
-    }
-    if let Ack::Exact(a) = history.ack
-        && start != a
-    {
-        return Err(pending.values(start, a));
-    }
-    let after = u128::from(start) + u128::from(frames);
-    if after > u128::from(key.frames) {
-        return Err(pending.values(after, key.frames));
-    }
-    // The frame ceiling proves the conversion. The creation header is even.
-    let end = key.end(after as u64);
-    let padded = end + (end & 1);
-    if padded > u128::from(key.extent) {
-        return Err(pending.values(padded, key.extent));
-    }
+    let after = pending_end(key, index, history.ack, start, frames)?;
 
     let missing = count == start;
     if !missing {
@@ -380,4 +412,70 @@ pub(super) fn select(key: Key, audio_len: u64, slots: [Slot<'_>; 2], history: Hi
         }
     };
     Ok(Selected { slot, record, exposure: exposure(key, slot, record, previous, history)? })
+}
+
+fn damaged_envelope(fault: Fault) -> bool {
+    matches!(fault, Fault::Magic | Fault::Version | Fault::Length | Fault::Crc)
+}
+
+/// Recheck the same stable observations after strict selection refused them.
+/// Only the source length is deferred during record validation. In particular,
+/// a recorded end must still agree with its count and fit the creation limits.
+pub(super) fn salvage(key: Key, audio_len: u64, mut slots: [Slot<'_>; 2], history: History, issue: Issue) -> Option<(Selected, Salvage)> {
+    if !damaged_envelope(issue.fault) && !matches!(issue.fault, Fault::Acknowledgment | Fault::End) {
+        return None;
+    }
+    let available = audio_len.checked_sub(key.header)?.checked_div(key.stride)?;
+    let mut damaged = None;
+    for (index, slot) in slots.iter_mut().enumerate() {
+        if let Err(error) = decode(key, u64::MAX, index, *slot) {
+            if !damaged_envelope(error.fault) || damaged.is_some() {
+                return None;
+            }
+            damaged = Some(error);
+            *slot = Slot { marker: Some(0), body: &[] };
+        }
+    }
+
+    // Establish support and check pair consistency without allowing receipts
+    // to extend the publication. Check pending evidence against the claim,
+    // never against a possibly truncated copy.
+    let mut selected = match select(key, u64::MAX, slots, history) {
+        Ok(selected) => selected,
+        Err(error) if error.fault == Fault::Acknowledgment => {
+            let independent = History { ack: Ack::Unknown, pending: Pending::Unknown };
+            let support = select(key, u64::MAX, slots, independent).ok()?;
+            let (Ack::Exact(delivered) | Ack::AtLeast(delivered)) = history.ack else {
+                return None;
+            };
+            if delivered <= support.record.frames {
+                return None;
+            }
+            // A later pending block cannot be represented in the surviving
+            // publication. Its own position and size must still be possible.
+            if let Pending::Append { start, frames } = history.pending {
+                if start < delivered {
+                    return None;
+                }
+                pending_end(key, support.slot, history.ack, start, frames).ok()?;
+            }
+            support
+        }
+        Err(_) => return None,
+    };
+    let claimed_frames = selected.record.frames;
+    let frames = claimed_frames.min(available);
+    let short_frames = claimed_frames - frames;
+    let acknowledged_loss = match history.ack {
+        Ack::Exact(a) if a > frames => Some(AcknowledgedLoss::Exact(a - frames)),
+        Ack::AtLeast(a) if a > frames => Some(AcknowledgedLoss::AtLeast(a - frames)),
+        _ => None,
+    };
+    if damaged.is_none() && short_frames == 0 && acknowledged_loss.is_none() {
+        return None;
+    }
+    selected.record.frames = frames;
+    selected.record.end = u64::try_from(key.end(frames)).ok()?;
+    selected.exposure = Exposure::Unverified;
+    Some((selected, Salvage { issue, damaged, claimed_frames, short_frames, acknowledged_loss }))
 }

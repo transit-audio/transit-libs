@@ -125,6 +125,9 @@ struct Ram {
     chunk: usize,
     capacity: u64,
     registry: Creation,
+    confirmation: Option<(Creation, bool)>,
+    audio_len: Option<Option<u64>>,
+    short_output: bool,
     evidence: Continuity,
     late: Option<Continuity>,
     qualified: bool,
@@ -144,6 +147,9 @@ impl Ram {
             chunk: usize::MAX,
             capacity: 4096,
             registry: Creation::Unfinished,
+            confirmation: None,
+            audio_len: None,
+            short_output: false,
             evidence: Continuity::Established,
             late: None,
             qualified: true,
@@ -200,8 +206,9 @@ impl Store for Adapter<'_> {
         if self.0.log(Register).is_some() {
             return false;
         }
-        self.0.registry = Creation::Complete;
-        true
+        let (registry, reply) = self.0.confirmation.unwrap_or((Creation::Complete, true));
+        self.0.registry = registry;
+        reply
     }
     fn reserve(&mut self, requests: u128, bytes: u128) -> bool {
         assert_eq!(self.0.reservation.replace((requests, bytes)), None);
@@ -209,9 +216,10 @@ impl Store for Adapter<'_> {
     }
     fn len(&self, object: Object) -> Option<u64> {
         Some(match object {
+            Audio if self.0.audio.len() > 80 && self.0.audio_len.is_some() => return self.0.audio_len.flatten(),
             Audio => self.0.audio.len(),
             Slots => self.0.slots.len(),
-            Output => self.0.output.len(),
+            Output => self.0.output.len() - usize::from(self.0.short_output && self.0.ops.iter().any(|op| matches!(op, Resize(_)))),
         } as u64)
     }
     fn read(&mut self, object: Object, offset: u64, dst: &mut [u8]) -> Option<usize> {
@@ -485,8 +493,6 @@ fn retry_hold_delivery_and_exact_audio_budget() {
     r.retry_append(0, ONE, &mut buf).unwrap();
     assert_eq!(r.accepted(), 1);
     let cost = r.cost();
-    assert!(r.append(ONE, &mut buf).is_err());
-    assert!(r.retry_append(1, ONE, &mut buf).is_err());
     assert!(r.finish().is_err());
     assert_eq!(r.acknowledge(2), Err(Failure::Refused(Stage::State)));
     assert_eq!(r.cost(), cost);
@@ -506,6 +512,382 @@ fn retry_hold_delivery_and_exact_audio_budget() {
     assert!(r.retry_append(0, ONE, &mut buf).is_err());
     assert!(r.append(ONE, &mut buf).is_err());
     r.retry_append(0, ONE, &mut buf).unwrap();
+}
+
+#[test]
+fn receipt_refusal_requires_explicit_retry() {
+    let second = Planes::I16(&[&[8]]);
+    let third = Planes::I16(&[&[9]]);
+    let empty = Planes::I16(&[&[]]);
+    let state = Failure::Refused(Stage::State);
+    for retry in [false, true] {
+        let mut m = Ram::new();
+        let mut r = m.start(binding(Pcm16)).unwrap();
+        let mut buf = [0; 2];
+        r.append(ONE, &mut buf).unwrap();
+        let cost = r.cost();
+        let refused = if retry { r.retry_append(1, second, &mut buf) } else { r.append(second, &mut buf) };
+        assert_eq!(refused, Err(state));
+        assert_eq!(r.acknowledge(2), Err(state));
+        r.acknowledge(1).unwrap();
+        assert_eq!(r.append(third, &mut buf), Err(state));
+        assert_eq!(r.finish(), Err(state));
+        assert_eq!(r.cost(), cost);
+        assert!(r.retry_append(0, second, &mut buf).is_err());
+        let _ = r.retry_append(1, empty, &mut buf);
+        assert_eq!(r.finish(), Err(state));
+        assert!(r.retry_append(1, second, &mut []).is_err());
+        assert_eq!(r.append(third, &mut buf), Err(state));
+        assert_eq!(r.accepted(), 1);
+        r.retry_append(1, second, &mut buf).unwrap();
+        r.acknowledge(2).unwrap();
+        r.append(third, &mut buf).unwrap();
+        r.acknowledge(3).unwrap();
+        assert_eq!(r.finish().unwrap().bytes, 86);
+        assert_eq!(&m.audio[80..], &[7, 0, 8, 0, 9, 0]);
+        assert_eq!(m.ops.iter().filter(|op| matches!(op, Write(Audio, 80.., _))).count(), 3);
+    }
+    let mut m = Ram::new();
+    let mut r = m.start(binding(Pcm16)).unwrap();
+    r.append(ONE, &mut [0; 2]).unwrap();
+    assert_eq!(r.append(empty, &mut []), Err(state));
+    assert_eq!(r.retry_append(1, empty, &mut []), Err(state));
+    r.acknowledge(1).unwrap();
+    r.finish().unwrap();
+}
+
+#[test]
+fn creation_and_publication_require_independent_confirmation() {
+    let b = binding(Pcm16);
+    for result in [(Creation::Complete, false), (Creation::Unfinished, true)] {
+        let mut m = Ram::new();
+        m.confirmation = Some(result);
+        assert_eq!(m.start(b).err(), Some(Failure::Refused(Stage::Registry)));
+        assert_eq!(m.ops.last(), Some(&Register));
+    }
+    let mut m = Ram::new();
+    m.evidence = Continuity::Unknown;
+    assert_eq!(m.start(b).err(), Some(Failure::Refused(Stage::Continuity)));
+    assert!(m.ops.is_empty());
+    for length in [None, Some(81)] {
+        let mut m = Ram::new();
+        m.audio_len = Some(length);
+        let mut r = m.start(b).unwrap();
+        assert!(r.append(ONE, &mut [0; 2]).is_err());
+        assert_eq!(r.accepted(), 0);
+        assert_eq!(m.audio.len(), 82);
+        assert_eq!(m.slot(1), [0; 97]);
+        assert_eq!(m.ops.last(), Some(&Write(Audio, 80, 2)));
+    }
+    let mut m = source(b, &[7, 0], 1);
+    m.short_output = true;
+    assert!(matches!(m.run(b, UNKNOWN), Err(Failure::Refused(_))));
+    assert!(m.ops.contains(&Resize(82)));
+}
+
+#[test]
+fn creation_boundaries_and_transaction_maximum() {
+    let b = binding(Pcm16);
+    let mut small = b;
+    small.limits.extent = 79;
+    for (key, stage) in
+        [(Binding { bases: [13, u64::MAX - 96], ..b }, Stage::Bases), (Binding { max: 0, ..b }, Stage::Maximum), (small, Stage::Extent)]
+    {
+        let mut m = Ram::new();
+        assert_eq!(m.start(key).err(), Some(Failure::Refused(stage)));
+        assert!(m.ops.is_empty());
+        m.registry = Creation::Complete;
+        assert_eq!(m.run(key, UNKNOWN), Err(Failure::Refused(stage)));
+    }
+    let mut m = Ram::new();
+    let touching = Binding { bases: [13, 110], max: 4, ..b };
+    let mut r = m.start(touching).unwrap();
+    assert!(r.append(Planes::I16(&[&[1; 5]]), &mut [0; 10]).is_err());
+    assert_eq!(r.accepted(), 0);
+    r.retry_append(0, Planes::I16(&[&[1; 4]]), &mut [0; 8]).unwrap();
+    r.acknowledge(4).unwrap();
+    assert_eq!(m.run(touching, UNKNOWN).unwrap().frames, 4);
+}
+
+#[test]
+fn pending_must_match_boundary_and_fit_creation_limit() {
+    let mut b = binding(Pcm16);
+    b.limits.frames = 6;
+    let mut m = source(b, &[0; 12], 6);
+    m.slot(0).copy_from_slice(&wire(b, 2, 4));
+    m.slot(1).copy_from_slice(&wire(b, 3, 6));
+    for start in [4, 6] {
+        let h = History { ack: Ack::Exact(start), pending: Pending::Append { start, frames: 1 } };
+        assert_eq!(issue(&mut m, b, h).fault, Fault::Pending);
+    }
+    let h = History { ack: Ack::Exact(4), pending: Pending::Append { start: 4, frames: 2 } };
+    let report = m.run(b, h).unwrap();
+    assert!(report.certified);
+    assert_eq!(report.salvage, None);
+    assert_eq!(report.exposure, Exposure::Whole);
+}
+
+fn unverified(report: Report, history: History, continuity: Continuity) -> Salvage {
+    assert!(!report.certified);
+    assert_eq!(report.exposure, Exposure::Unverified);
+    assert_eq!(report.history, history);
+    assert_eq!(report.continuity, continuity);
+    report.salvage.unwrap()
+}
+
+#[test]
+fn discrepancies_survive_reconstruction_independently() {
+    let b = binding(Pcm24);
+    let audio = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+    for continuity in [Continuity::Established, Continuity::Unknown] {
+        for damaged in [false, true] {
+            for short in [false, true] {
+                for ack in [Ack::Unknown, Ack::Exact(7), Ack::AtLeast(7)] {
+                    let h = History { ack, pending: Pending::None };
+                    let payload = if short { &audio[..11] } else { &audio[..] };
+                    let mut m = source(b, payload, 5);
+                    m.evidence = continuity;
+                    if damaged {
+                        m.slot(0).copy_from_slice(&wire(b, 2, 6));
+                        m.slot(0)[92] ^= 1;
+                    }
+                    let original = m.clone();
+                    let report = m.run(b, h).unwrap();
+                    let frames = if short { 3 } else { 5 };
+                    let bytes = frames * 3;
+                    let suffix = payload.len() as u64 - bytes;
+                    assert_eq!((report.record_slot, report.sequence, report.frames), (1, 1, frames));
+                    assert_eq!((report.source_len, report.end, report.verified_len), (104 + bytes + suffix, 104 + bytes, 105 + bytes));
+                    assert_eq!((report.suffix_bytes, report.suffix_frames, report.remainder), (suffix, suffix / 3, suffix % 3));
+                    let mut expected = header(b.format, frames as u32);
+                    expected.extend(&audio[..bytes as usize]);
+                    expected.push(0);
+                    assert_eq!(m.output, expected);
+                    assert_eq!(m.audio, original.audio);
+                    assert_eq!(m.slots, original.slots);
+                    assert_eq!(m.ops.last(), Some(&Inspect(b.format, frames)));
+                    if !damaged && !short && ack == Ack::Unknown {
+                        assert_eq!(report.certified, continuity == Continuity::Established);
+                        assert_eq!(report.salvage, None);
+                        continue;
+                    }
+                    let loss = unverified(report, h, continuity);
+                    assert_eq!((loss.claimed_frames, loss.short_frames), (5, 5 - frames));
+                    assert_eq!(
+                        loss.acknowledged_loss,
+                        match ack {
+                            Ack::Unknown => None,
+                            Ack::Exact(n) => Some(AcknowledgedLoss::Exact(n - frames)),
+                            Ack::AtLeast(n) => Some(AcknowledgedLoss::AtLeast(n - frames)),
+                        }
+                    );
+                    if damaged {
+                        assert_eq!(loss.damaged, Some(loss.issue));
+                        assert_eq!((loss.issue.slot, loss.issue.offset, loss.issue.fault), (Some(0), Some(105), Fault::Crc));
+                    } else {
+                        assert_eq!(loss.damaged, None);
+                        assert_eq!(loss.issue.fault, if short { Fault::End } else { Fault::Acknowledgment });
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn short_audio_requires_an_intact_header_and_valid_support() {
+    let b = binding(Pcm24);
+    let mut m = source(b, &[], 3);
+    let report = m.run(b, UNKNOWN).unwrap();
+    assert_eq!(unverified(report, UNKNOWN, Continuity::Established).short_frames, 3);
+    assert_eq!(m.output, header(b.format, 0));
+    m.audio.pop();
+    assert!(m.run(b, UNKNOWN).is_err());
+    let mut m = source(b, &[1, 2, 3], 3);
+    m.slot(0)[92] ^= 1;
+    let original = m.clone();
+    for field in [8, 80, 92, 96] {
+        let mut bad = original.clone();
+        bad.slot(1)[field] ^= 1;
+        if field < 92 {
+            seal(bad.slot(1));
+        }
+        assert_eq!(issue(&mut bad, b, UNKNOWN).fault, Fault::Crc);
+        assert!(!bad.ops.iter().any(|op| matches!(op, Write(..) | Resize(_))));
+    }
+    m.slot(1)[96] = 0;
+    assert_eq!(issue(&mut m, b, UNKNOWN).fault, Fault::Crc);
+    let mut conflict = source(b, &[1, 2, 3], 3);
+    conflict.slot(0).copy_from_slice(&wire(b, 1, 2));
+    assert_eq!(issue(&mut conflict, b, UNKNOWN).fault, Fault::End);
+    let mut m = original;
+    m.capacity = 107;
+    assert_eq!(m.run(b, UNKNOWN), Err(Failure::Incomplete { stage: Stage::Copy, required: 108 }));
+    m.capacity = 108;
+    let report = m.run(b, UNKNOWN).unwrap();
+    assert_eq!(unverified(report, UNKNOWN, Continuity::Established).short_frames, 2);
+    let inspect = m.ops.iter().position(|op| matches!(op, Inspect(..))).unwrap();
+    let prior = m.ops.iter().position(|op| matches!(op, Resize(_) | Write(..))).unwrap();
+    assert!(prior < inspect);
+    m.late = Some(Continuity::Contradicted);
+    assert_eq!(m.run(b, UNKNOWN), Err(Failure::Refused(Stage::Continuity)));
+}
+
+const LARGE_COUNT: u64 = 4_294_967_297;
+const LARGE_END: u64 = 80 + 2 * LARGE_COUNT;
+
+// A repeated byte fills both scratch halves up front. Header readback
+// can overwrite only their first 80 bytes, restored on each audio read.
+struct Virtual {
+    slots: Vec<u8>,
+    header: [u8; 80],
+    written: u64,
+    source_read: u64,
+    passes: usize,
+    compared: u64,
+    resized: bool,
+    inspected: bool,
+    largest: [usize; 3],
+}
+
+impl Virtual {
+    fn span(&mut self, stream: usize, offset: u64, n: usize) -> u64 {
+        assert!((1..=65536).contains(&n));
+        self.largest[stream] = self.largest[stream].max(n);
+        let end = offset.checked_add(n as u64).unwrap();
+        assert!(end <= LARGE_END);
+        end
+    }
+}
+
+impl Store for Virtual {
+    fn exclusive(&self) -> bool {
+        true
+    }
+    fn continuity(&self) -> Continuity {
+        Continuity::Established
+    }
+    fn bound(&self, _: &Binding) -> bool {
+        true
+    }
+    fn creation(&self, _: &Binding) -> Creation {
+        Creation::Complete
+    }
+    fn confirm_creation(&mut self, _: &Binding) -> bool {
+        unreachable!()
+    }
+    fn reserve(&mut self, _: u128, _: u128) -> bool {
+        unreachable!()
+    }
+    fn len(&self, object: Object) -> Option<u64> {
+        Some(match object {
+            Slots => self.slots.len() as u64,
+            Audio => LARGE_END,
+            Output if self.resized => LARGE_END,
+            Output => self.written,
+        })
+    }
+    fn read(&mut self, object: Object, offset: u64, dst: &mut [u8]) -> Option<usize> {
+        let n = dst.len();
+        match object {
+            Slots => dst.copy_from_slice(&self.slots[offset as usize..][..n]),
+            Audio => {
+                if self.source_read == LARGE_END {
+                    assert_eq!(self.written, LARGE_END);
+                    self.source_read = 80;
+                }
+                if offset == 80 {
+                    self.passes += 1;
+                }
+                assert_eq!(offset, self.source_read);
+                self.source_read = self.span(0, offset, n);
+                dst[..n.min(80)].fill(0x5a);
+            }
+            Output => {
+                assert_eq!(offset, self.compared);
+                self.compared = self.span(2, offset, n);
+                assert!(self.compared <= self.written);
+                dst[..n.min(80)].fill(0x5a);
+                if offset < 80 {
+                    let head = &self.header[offset as usize..self.compared.min(80) as usize];
+                    dst[..head.len()].copy_from_slice(head);
+                }
+            }
+        }
+        Some(n)
+    }
+    fn write(&mut self, object: Object, offset: u64, src: &[u8]) -> Option<usize> {
+        assert_eq!(object, Output);
+        assert_eq!(offset, self.written);
+        self.written = self.span(1, offset, src.len());
+        let prefix = 80_u64.saturating_sub(offset).min(src.len() as u64) as usize;
+        if prefix > 0 {
+            self.header[offset as usize..][..prefix].copy_from_slice(&src[..prefix]);
+        }
+        if prefix < src.len() {
+            assert_eq!(src[prefix], 0x5a);
+            assert_eq!(src.last(), Some(&0x5a));
+        }
+        Some(src.len())
+    }
+    fn output_capacity(&self) -> u64 {
+        LARGE_END
+    }
+    fn set_output_len(&mut self, bytes: u64) -> bool {
+        assert_eq!(bytes, LARGE_END);
+        self.resized = true;
+        true
+    }
+    fn inspected(&mut self, format: Format, frames: u64) -> bool {
+        assert_eq!(format, binding(Pcm16).format);
+        assert_eq!(frames, LARGE_COUNT);
+        assert_eq!(self.compared, LARGE_END);
+        self.inspected = true;
+        true
+    }
+}
+
+#[test]
+fn virtual_rf64_recovery_caps_each_transfer() {
+    let mut b = binding(Pcm16);
+    b.limits.frames = LARGE_COUNT;
+    b.limits.extent = LARGE_END;
+    b.limits.samples = LARGE_COUNT;
+    b.limits.bytes = LARGE_END + 1024;
+    b.limits.requests = LARGE_COUNT + 1024;
+    b.limits.work = LARGE_END * 4;
+    let mut m = Ram::new();
+    m.slot(0).copy_from_slice(&wire(b, LARGE_COUNT, LARGE_COUNT));
+    m.slot(1).fill(0);
+    let mut store = Virtual {
+        slots: m.slots,
+        header: [0; 80],
+        written: 0,
+        source_read: 80,
+        passes: 0,
+        compared: 0,
+        resized: false,
+        inspected: false,
+        largest: [0; 3],
+    };
+    let mut expected = header(b.format, 0);
+    let h = History { ack: Ack::Exact(LARGE_COUNT), pending: Pending::None };
+    let report = recover(&mut store, b, &expected, DIGEST, h, &mut vec![0x5a; 2 * 65537]).unwrap();
+    assert!(report.certified);
+    assert_eq!(report.salvage, None);
+    assert_eq!((report.frames, report.end, report.verified_len), (LARGE_COUNT, LARGE_END, LARGE_END));
+    assert!(store.inspected && store.resized);
+    assert_eq!(store.passes, 2);
+    assert_eq!([store.source_read, store.written, store.compared], [LARGE_END; 3]);
+    assert_eq!(store.largest, [65536; 3]);
+    expected[..4].copy_from_slice(b"RF64");
+    expected[4..8].fill(255);
+    expected[12..16].copy_from_slice(b"ds64");
+    expected[20..28].copy_from_slice(&(LARGE_END - 8).to_le_bytes());
+    expected[28..36].copy_from_slice(&(LARGE_COUNT * 2).to_le_bytes());
+    expected[36..44].copy_from_slice(&LARGE_COUNT.to_le_bytes());
+    expected[76..80].fill(255);
+    assert_eq!(store.header.as_slice(), expected);
 }
 
 fn trace(b: Binding) -> (usize, Vec<Op>) {
@@ -666,7 +1048,16 @@ fn published_corruption_and_generation_filter() {
         if at < 92 {
             seal(slot);
         }
-        let bad = issue(&mut m, b, UNKNOWN);
+        let bad = if matches!(fault, Fault::Magic | Fault::Version | Fault::Length | Fault::Crc) {
+            let report = m.run(b, UNKNOWN).unwrap();
+            let loss = unverified(report, UNKNOWN, Continuity::Established);
+            assert_eq!(loss.damaged, Some(loss.issue));
+            assert_eq!((report.frames, report.record_slot, report.suffix_bytes), (0, 0, 4));
+            assert_eq!(m.output, header(b.format, 0));
+            loss.issue
+        } else {
+            issue(&mut m, b, UNKNOWN)
+        };
         assert_eq!(bad.fault, fault);
         assert_eq!(bad.slot, Some(1));
         assert_eq!(bad.offset, Some(BASE[1] + if at == 64 { 72 } else { at as u64 }));
@@ -679,7 +1070,8 @@ fn published_corruption_and_generation_filter() {
     m.slot(1).copy_from_slice(&wire(stale, 88, 1));
     assert_eq!(m.run(b, UNKNOWN).unwrap().frames, 0);
     m.slot(1)[92] ^= 1;
-    assert_eq!(issue(&mut m, b, UNKNOWN).fault, Fault::Crc);
+    let report = m.run(b, UNKNOWN).unwrap();
+    assert_eq!(unverified(report, UNKNOWN, Continuity::Established).issue.fault, Fault::Crc);
     m.slot(1)[96] = 0;
     m.slot(0)[96] = 0;
     let none = issue(&mut m, b, UNKNOWN);
@@ -745,8 +1137,9 @@ fn acknowledgment_and_pending_are_independent_evidence() {
     ] {
         assert!(m.run(b, History { ack, pending }).is_err());
     }
-    let h = History { ack: Ack::AtLeast(4), pending: missing };
-    assert_eq!(issue(&mut m, b, h).fault, Fault::Acknowledgment);
+    let h = History { ack: Ack::AtLeast(4), pending: Pending::None };
+    let report = m.run(b, h).unwrap();
+    assert_eq!(unverified(report, h, Continuity::Established).issue.fault, Fault::Acknowledgment);
 }
 
 #[test]

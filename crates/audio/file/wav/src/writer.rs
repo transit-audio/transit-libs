@@ -297,6 +297,21 @@ enum State {
     Closed,
 }
 
+#[derive(Clone, Copy)]
+enum Hold {
+    Receipt,
+    Append(Refusal),
+}
+
+impl Hold {
+    fn error<E>(self) -> Error<E> {
+        match self {
+            Self::Receipt => Error::State,
+            Self::Append(reason) => Error::Refused(reason),
+        }
+    }
+}
+
 /// Allocation-free exporter. Rejected audio holds the first refusal until
 /// a successful nonempty retry or explicit prefix close.
 pub struct Writer<S: Sink> {
@@ -305,7 +320,7 @@ pub struct Writer<S: Sink> {
     declared: Option<u64>,
     limits: Limits,
     state: State,
-    held: Option<Refusal>,
+    held: Option<Hold>,
     frames: u64,
     spent: Cost,
 }
@@ -446,13 +461,16 @@ impl<S: Sink> Writer<S> {
         self.submit(Some(frame_offset), planes, scratch)
     }
 
+    fn hold(&mut self, reason: Hold, planes: Planes<'_>) {
+        if self.held.is_none() && planes.shape(self.format).0 {
+            self.held = Some(reason);
+        }
+    }
+
     fn submit(&mut self, retry: Option<u64>, planes: Planes<'_>, scratch: &mut [u8]) -> Result<(), Error<S::Failure>> {
         let result = self.attempt(retry, planes, scratch);
-        if let Err(Error::Refused(reason)) = &result
-            && self.held.is_none()
-            && planes.shape(self.format).0
-        {
-            self.held = Some(*reason);
+        if let Err(Error::Refused(reason)) = &result {
+            self.hold(Hold::Append(*reason), planes);
         }
         result
     }
@@ -462,7 +480,7 @@ impl<S: Sink> Writer<S> {
             return Err(Error::State);
         }
         if let (None, Some(reason)) = (retry, self.held) {
-            return Err(Error::Refused(reason));
+            return Err(reason.error());
         }
         let (audio, shape) = planes.shape(self.format);
         if let Some(offset) = retry
@@ -493,7 +511,7 @@ impl<S: Sink> Writer<S> {
             return Err(Error::State);
         }
         if let Some(reason) = self.held {
-            return Err(Error::Refused(reason));
+            return Err(reason.error());
         }
         if self.declared.is_some_and(|n| n != self.frames) {
             return Err(Error::Incomplete);
