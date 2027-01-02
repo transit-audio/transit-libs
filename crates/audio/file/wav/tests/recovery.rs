@@ -636,6 +636,67 @@ fn unverified(report: Report, history: History, continuity: Continuity) -> Salva
 }
 
 #[test]
+fn pending_start_survives_loss_of_the_newest_publication() {
+    let mut b = binding(Pcm16);
+    b.max = 4;
+    b.limits.frames = 7;
+    // Two one-frame appends were delivered, then a third was logged.
+    // Roll back the slots to sequences zero and one, or damage sequence two.
+    for damaged in [false, true] {
+        let mut original = source(b, &[7, 0, 8, 0, 9, 0], 1);
+        if damaged {
+            original.slot(0).copy_from_slice(&wire(b, 2, 2));
+            original.slot(0)[92] ^= 1;
+        }
+        for ack in [Ack::Unknown, Ack::AtLeast(1), Ack::Exact(2)] {
+            let h = History { ack, pending: Pending::Append { start: 2, frames: 1 } };
+            let mut m = original.clone();
+            let report = m.run(b, h).unwrap();
+            let loss = unverified(report, h, Continuity::Established);
+            assert_eq!((report.record_slot, report.sequence, report.frames), (1, 1, 1));
+            assert_eq!((report.end, report.verified_len, report.suffix_bytes), (82, 82, 4));
+            assert_eq!((loss.claimed_frames, loss.short_frames, loss.pending_ahead), (1, 0, 1));
+            assert_eq!(loss.acknowledged_loss, (ack == Ack::Exact(2)).then_some(AcknowledgedLoss::Exact(1)));
+            if damaged {
+                assert_eq!(loss.damaged, Some(loss.issue));
+                assert_eq!((loss.issue.slot, loss.issue.fault), (Some(0), Fault::Crc));
+            } else {
+                assert_eq!(loss.damaged, None);
+                assert_eq!(loss.issue.fault, if ack == Ack::Exact(2) { Fault::Acknowledgment } else { Fault::Pending });
+            }
+            let mut expected = header(b.format, 1);
+            expected.extend([7, 0]);
+            assert_eq!(m.output, expected);
+            assert_eq!(m.audio, original.audio);
+            assert_eq!(m.slots, original.slots);
+        }
+        for (ack, start, frames) in
+            [(Ack::Unknown, 2, 0), (Ack::AtLeast(1), 2, 5), (Ack::Unknown, 6, 2), (Ack::Exact(1), 2, 1), (Ack::Exact(3), 2, 1)]
+        {
+            let mut m = original.clone();
+            let h = History { ack, pending: Pending::Append { start, frames } };
+            assert!(matches!(m.run(b, h), Err(Failure::Slot(_))));
+            assert!(!m.ops.iter().any(|op| matches!(op, Write(..) | Resize(_))));
+        }
+    }
+}
+
+#[test]
+fn pending_distance_uses_recorded_frames_before_audio_truncation() {
+    let b = binding(Pcm16);
+    for start in [3, 5] {
+        let mut m = source(b, &[7, 0, 8], 3);
+        let h = History { ack: Ack::Unknown, pending: Pending::Append { start, frames: 1 } };
+        let report = m.run(b, h).unwrap();
+        let loss = unverified(report, h, Continuity::Established);
+        assert_eq!((report.frames, report.remainder), (1, 1));
+        assert_eq!((loss.claimed_frames, loss.short_frames), (3, 2));
+        assert_eq!(loss.pending_ahead, start - 3);
+        assert_eq!(loss.acknowledged_loss, None);
+    }
+}
+
+#[test]
 fn discrepancies_survive_reconstruction_independently() {
     let b = binding(Pcm24);
     let audio = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
@@ -673,6 +734,7 @@ fn discrepancies_survive_reconstruction_independently() {
                     }
                     let loss = unverified(report, h, continuity);
                     assert_eq!((loss.claimed_frames, loss.short_frames), (5, 5 - frames));
+                    assert_eq!(loss.pending_ahead, 0);
                     assert_eq!(
                         loss.acknowledged_loss,
                         match ack {

@@ -104,6 +104,7 @@ slot numbers from the report.
 | Exact receipt ahead | Lost 50 acknowledged frames from this copy. All 950 recovered frames are unverified. |
 | Lower bound ahead | At least 50 acknowledged frames are missing from this unverified copy. |
 | Damaged slot | Progress record 1 failed its check. Record 0 supports 950 frames. Treat the copy as unverified. |
+| Pending log ahead | The next logged block starts 50 frames beyond the surviving record. The copy is unverified. That gap alone does not establish how many frames were acknowledged. |
 | Short source | The record claims 1,000 frames. The file is 50 complete frames short. The 950 copied frames are unverified. |
 | Unfinished | Recording setup did not complete. No frames were acknowledged. |
 | Incomplete | Recovery did not finish. Keep the originals and retry with the required space. |

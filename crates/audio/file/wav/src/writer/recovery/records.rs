@@ -99,6 +99,9 @@ pub struct Salvage {
     pub claimed_frames: u64,
     /// Claimed frames missing or incomplete in the source.
     pub short_frames: u64,
+    /// Frames by which a pending start exceeds the publication's claim.
+    /// Zero otherwise. This gap alone proves no acknowledged loss.
+    pub pending_ahead: u64,
     /// Loss proved by a receipt exceeding the reconstructed count.
     pub acknowledged_loss: Option<AcknowledgedLoss>,
 }
@@ -422,7 +425,7 @@ fn damaged_envelope(fault: Fault) -> bool {
 /// Only the source length is deferred during record validation. In particular,
 /// a recorded end must still agree with its count and fit the creation limits.
 pub(super) fn salvage(key: Key, audio_len: u64, mut slots: [Slot<'_>; 2], history: History, issue: Issue) -> Option<(Selected, Salvage)> {
-    if !damaged_envelope(issue.fault) && !matches!(issue.fault, Fault::Acknowledgment | Fault::End) {
+    if !damaged_envelope(issue.fault) && !matches!(issue.fault, Fault::Acknowledgment | Fault::Pending | Fault::End) {
         return None;
     }
     let available = audio_len.checked_sub(key.header)?.checked_div(key.stride)?;
@@ -440,24 +443,26 @@ pub(super) fn salvage(key: Key, audio_len: u64, mut slots: [Slot<'_>; 2], histor
     // Establish support and check pair consistency without allowing receipts
     // to extend the publication. Check pending evidence against the claim,
     // never against a possibly truncated copy.
+    let mut pending_ahead = 0;
     let mut selected = match select(key, u64::MAX, slots, history) {
         Ok(selected) => selected,
-        Err(error) if error.fault == Fault::Acknowledgment => {
+        Err(error) if matches!(error.fault, Fault::Acknowledgment | Fault::Pending) => {
             let independent = History { ack: Ack::Unknown, pending: Pending::Unknown };
             let support = select(key, u64::MAX, slots, independent).ok()?;
-            let (Ack::Exact(delivered) | Ack::AtLeast(delivered)) = history.ack else {
-                return None;
+            let delivered = match history.ack {
+                Ack::Exact(a) | Ack::AtLeast(a) => a,
+                Ack::Unknown => 0,
             };
-            if delivered <= support.record.frames {
-                return None;
-            }
             // A later pending block cannot be represented in the surviving
             // publication. Its own position and size must still be possible.
             if let Pending::Append { start, frames } = history.pending {
-                if start < delivered {
+                if start <= support.record.frames || start < delivered {
                     return None;
                 }
                 pending_end(key, support.slot, history.ack, start, frames).ok()?;
+                pending_ahead = start - support.record.frames;
+            } else if delivered <= support.record.frames {
+                return None;
             }
             support
         }
@@ -471,11 +476,11 @@ pub(super) fn salvage(key: Key, audio_len: u64, mut slots: [Slot<'_>; 2], histor
         Ack::AtLeast(a) if a > frames => Some(AcknowledgedLoss::AtLeast(a - frames)),
         _ => None,
     };
-    if damaged.is_none() && short_frames == 0 && acknowledged_loss.is_none() {
+    if damaged.is_none() && short_frames == 0 && pending_ahead == 0 && acknowledged_loss.is_none() {
         return None;
     }
     selected.record.frames = frames;
     selected.record.end = u64::try_from(key.end(frames)).ok()?;
     selected.exposure = Exposure::Unverified;
-    Some((selected, Salvage { issue, damaged, claimed_frames, short_frames, acknowledged_loss }))
+    Some((selected, Salvage { issue, damaged, claimed_frames, short_frames, pending_ahead, acknowledged_loss }))
 }
