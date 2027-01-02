@@ -30,7 +30,7 @@ pub struct Progress {
     pub consumed: usize,
     /// Complete interleaved frames delivered by this call. Multiply by
     /// the channel count to advance a destination indexed in samples.
-    pub produced: usize,
+    pub produced_frames: usize,
     pub next_frame: u32,
     pub need: Option<Need>,
     /// First noncanonical sample encountered since creation, including seeks.
@@ -48,7 +48,8 @@ pub enum ReadError {
 /// Scratch is private working storage while borrowed. Its contents after
 /// release are unspecified, including after failed or partial reads.
 /// Use [Reader::progress] also after failure to recover the completed prefix.
-/// Work charges one step per window or seek plus one unit per input byte.
+/// Stale windows and seeks leave progress, storage and usage unchanged.
+/// Matching windows and seeks cost one step plus one unit per input byte.
 /// Strict rejection caches its location until a successful seek, so a retry
 /// costs one window step without repeating sample validation.
 pub struct Reader<'a> {
@@ -67,7 +68,8 @@ pub struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     /// Starts a new access budget. No bytes are processed on construction failure.
-    pub fn new(layout: &'a Layout, padding: Padding, limits: Limits, scratch: &'a mut [u8]) -> Result<Self> {
+    pub fn new(layout: &'a Layout, revision: Revision, padding: Padding, limits: Limits, scratch: &'a mut [u8]) -> Result<Self> {
+        layout.revision().check(revision)?;
         let mut meter = Meter::new(limits);
         meter.channels(layout.channels.into())?;
         meter.frames(layout.frames.into())?;
@@ -121,18 +123,21 @@ impl<'a> Reader<'a> {
     }
 
     /// Source bytes and destination frames from the last read or seek,
-    /// including failed calls. Every seek reports zero for both counts.
+    /// including failed calls that reset the counts. Stale input preserves
+    /// both counts. A matching revision seek resets both to zero.
     pub fn progress(&self) -> Progress {
         let need = (self.frame < self.layout.frames).then(|| Need { offset: self.next_byte(), bytes: (self.scratch.len() - self.fill) as u64 });
-        Progress { consumed: self.consumed, produced: self.produced, next_frame: self.frame, need, warning: self.warning }
+        Progress { consumed: self.consumed, produced_frames: self.produced, next_frame: self.frame, need, warning: self.warning }
     }
 
     /// Seek to a frame start or the position just past the last frame.
     /// Charge cumulative skipped bytes in either direction from the next
     /// unread byte, after any partial or rejected frame bytes already staged.
     /// A successful seek discards those bytes. Failure preserves the cursor,
-    /// buffered data, rejection and skipped total. Attempts still cost work.
-    pub fn seek(&mut self, frame: u32) -> Result<Progress> {
+    /// buffered data, rejection and skipped total. Only attempts with a
+    /// matching revision cost work.
+    pub fn seek(&mut self, revision: Revision, frame: u32) -> Result<Progress> {
+        self.layout.revision().check(revision)?;
         self.produced = 0;
         self.consumed = 0;
         self.meter.step()?;
@@ -251,52 +256,55 @@ impl<'a> Reader<'a> {
     /// samples. Set `eof` only when this window ends at physical EOF.
     /// Truncation can be reported after delivering complete frames.
     /// A full destination leaves remaining input unconsumed.
-    pub fn read(&mut self, offset: u64, bytes: &[u8], eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
-        self.decode::<false>(offset, bytes, eof, out, &mut [])
+    pub fn read(&mut self, window: Window<'_>, eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
+        self.decode::<false>(window, eof, out, &mut [])
     }
 
     /// Read raw samples and observe the complete delivered prefix per channel.
-    /// Require one report per channel. Shape mismatch or inability to charge
-    /// clearing leaves prior reports and progress untouched. Otherwise reports
+    /// Require one report per channel. Stale input, a wrong report count or
+    /// insufficient work to clear reports preserves reports and progress.
+    /// Otherwise reports
     /// are overwritten, including on error. See [Reader::progress] for delivery.
     /// Zero examined means unexamined. Positions are absolute. No narrowing.
     /// Charge one extra work unit per channel to clear and per sample observed.
     ///
     /// ```
-    /// use transit_audio_file_aiff::{ChannelReport, Reader, ReadError, Sample};
-    /// fn mono(reader: &mut Reader<'_>, offset: u64, data: &[u8]) -> Result<ChannelReport, ReadError> {
+    /// use transit_audio_file_aiff::{ChannelReport, Reader, ReadError, Sample, Window};
+    /// fn mono(reader: &mut Reader<'_>, window: Window<'_>) -> Result<ChannelReport, ReadError> {
     ///     let mut reports = [ChannelReport::default()];
     ///     let mut samples = [Sample::Signed(0); 64];
-    ///     reader.read_with_report(offset, data, false, &mut samples, &mut reports)?;
+    ///     reader.read_with_report(window, false, &mut samples, &mut reports)?;
     ///     Ok(reports[0])
     /// }
     /// ```
     pub fn read_with_report(
         &mut self,
-        offset: u64,
-        bytes: &[u8],
+        window: Window<'_>,
         eof: bool,
         out: &mut [Sample],
         reports: &mut [ChannelReport],
     ) -> core::result::Result<Progress, ReadError> {
-        if reports.len() != usize::from(self.layout.channels) {
-            return Err(ReadError::Input(Error::Shape));
-        }
-        let required = add(self.meter.used.work, reports.len() as u64).map_err(ReadError::Input)?;
-        self.meter.work(required).map_err(ReadError::Input)?;
-        reports.fill(ChannelReport::default());
-        self.decode::<true>(offset, bytes, eof, out, reports)
+        self.decode::<true>(window, eof, out, reports)
     }
 
     #[inline(always)]
     fn decode<const REPORT: bool>(
         &mut self,
-        offset: u64,
-        bytes: &[u8],
+        window: Window<'_>,
         eof: bool,
         out: &mut [Sample],
         reports: &mut [ChannelReport],
     ) -> core::result::Result<Progress, ReadError> {
+        self.layout.revision().check(window.revision).map_err(ReadError::Input)?;
+        if REPORT {
+            if reports.len() != usize::from(self.layout.channels) {
+                return Err(ReadError::Input(Error::Shape));
+            }
+            let required = add(self.meter.used.work, reports.len() as u64).map_err(ReadError::Input)?;
+            self.meter.work(required).map_err(ReadError::Input)?;
+            reports.fill(ChannelReport::default());
+        }
+        let Window { at: offset, bytes, .. } = window;
         self.consumed = 0;
         self.produced = 0;
         self.meter.window(bytes.len() as u64).map_err(ReadError::Input)?;

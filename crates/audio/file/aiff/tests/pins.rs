@@ -32,7 +32,7 @@ fn walk(p: &mut Inspector<'_>, v: &[u8], cut: usize) -> Result<(), Error> {
         let start = usize::try_from(need.offset).unwrap();
         let stop = if start < cut { cut } else { v.len() };
         assert!(start <= stop);
-        let r = p.feed(need.offset, &v[start..stop], stop == v.len())?;
+        let r = p.feed(Window { revision: Revision(1), at: need.offset, bytes: &v[start..stop] }, stop == v.len())?;
         assert!(r.consumed <= stop - start);
         if let Some(next) = r.need {
             assert!(next.offset > need.offset);
@@ -41,7 +41,7 @@ fn walk(p: &mut Inspector<'_>, v: &[u8], cut: usize) -> Result<(), Error> {
     panic!("inspection did not terminate");
 }
 fn inspect(v: &[u8]) -> Result<Inspector<'static>, Error> {
-    let mut p = Inspector::new(SizeMode::Strict, limits(), None, None);
+    let mut p = Inspector::new(Revision(1), SizeMode::Strict, limits(), None, None);
     walk(&mut p, v, v.len())?;
     Ok(p)
 }
@@ -51,7 +51,7 @@ fn order_extent_and_prefixes() {
     let v = o::reordered();
     for cut in 0..=v.len() {
         let mut log = [[0; 4]; 3];
-        let mut p = Inspector::new(SizeMode::Strict, limits(), None, Some(&mut log));
+        let mut p = Inspector::new(Revision(1), SizeMode::Strict, limits(), None, Some(&mut log));
         walk(&mut p, &v, cut).unwrap();
         let l = p.layout().unwrap();
         assert_eq!((l.form_end, l.frames, l.channels, l.stride), (94, 2, 1, 3));
@@ -67,8 +67,8 @@ fn order_extent_and_prefixes() {
         assert_eq!(p.omitted().unwrap(), &[*b"ANNO", *b"NAME", *b"ANNO"]);
     }
     for end in 0..94 {
-        let mut p = Inspector::new(SizeMode::Strict, limits(), None, None);
-        let r = p.feed(0, &v[..end], false).unwrap();
+        let mut p = Inspector::new(Revision(1), SizeMode::Strict, limits(), None, None);
+        let r = p.feed(Window { revision: Revision(1), at: 0, bytes: &v[..end] }, false).unwrap();
         assert!(p.layout().is_none() && r.need.is_some());
         assert!(matches!(inspect(&v[..end]), Err(Error::Truncated(_))));
     }
@@ -124,7 +124,7 @@ fn read_cases(l: &Layout, v: &[u8], expected: &[Sample], dirty: bool) {
     let frames = l.frames as usize;
     for (cut, capacity) in o::splits(data.len(), frames) {
         let mut scratch = [0; 64];
-        let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+        let mut r = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
         let mut out = vec![Sample::Signed(77); expected.len()];
         let mut at = 0;
         let mut done = 0;
@@ -135,10 +135,16 @@ fn read_cases(l: &Layout, v: &[u8], expected: &[Sample], dirty: bool) {
             }
             let end = if at < cut { cut } else { data.len() };
             let dest = if done < capacity { capacity } else { frames };
-            let p = r.read(range.start + at as u64, &data[at..end], end == data.len(), &mut out[done * ch..dest * ch]).unwrap();
-            assert!(p.consumed > 0 || p.produced > 0);
+            let p = r
+                .read(
+                    Window { revision: Revision(1), at: range.start + at as u64, bytes: &data[at..end] },
+                    end == data.len(),
+                    &mut out[done * ch..dest * ch],
+                )
+                .unwrap();
+            assert!(p.consumed > 0 || p.produced_frames > 0);
             at += p.consumed;
-            done += p.produced;
+            done += p.produced_frames;
             assert!(at <= end && done <= dest);
             assert_eq!(done, p.next_frame as usize);
             assert_eq!(done, at / stride);
@@ -151,18 +157,18 @@ fn read_cases(l: &Layout, v: &[u8], expected: &[Sample], dirty: bool) {
         assert_eq!(out, expected);
     }
     let mut scratch = [0; 64];
-    let mut r = Reader::new(l, Padding::Reject, limits(), &mut scratch).unwrap();
+    let mut r = Reader::new(l, Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
     for i in (0..frames).rev() {
-        r.seek(i as u32).unwrap();
+        r.seek(Revision(1), i as u32).unwrap();
         let mut out = vec![Sample::Signed(77); ch];
-        let result = r.read(range.start + (i * stride) as u64, &data[i * stride..], true, &mut out);
+        let result = r.read(Window { revision: Revision(1), at: range.start + (i * stride) as u64, bytes: &data[i * stride..] }, true, &mut out);
         if dirty && i == 1 {
             assert!(matches!(result, Err(ReadError::Noncanonical(Location { frame: 1, channel: 1 }))));
             assert_eq!(r.progress().next_frame, 1);
             assert_eq!(out, vec![Sample::Signed(77); ch]);
             break;
         }
-        assert_eq!(result.unwrap().produced, 1);
+        assert_eq!(result.unwrap().produced_frames, 1);
         assert_eq!(out, &expected[i * ch..(i + 1) * ch]);
     }
 }
@@ -192,17 +198,20 @@ fn words_splits_and_seeks() {
 fn sparse_ranges() {
     for x in [o::annotation(), o::sparse_sound(false), o::sparse_sound(true)] {
         if x.extension {
-            let mut p = Inspector::new(SizeMode::Strict, limits(), Some(x.end), None);
-            assert!(matches!(p.feed(0, &x.parts[0].1, false), Err(Error::UnsignedRequired { offset: 4 })));
+            let mut p = Inspector::new(Revision(1), SizeMode::Strict, limits(), Some(x.end), None);
+            assert!(matches!(
+                p.feed(Window { revision: Revision(1), at: 0, bytes: &x.parts[0].1 }, false),
+                Err(Error::UnsignedRequired { offset: 4 })
+            ));
         }
-        let mut p = Inspector::new(SizeMode::Unsigned, limits(), Some(x.end), None);
+        let mut p = Inspector::new(Revision(1), SizeMode::Unsigned, limits(), Some(x.end), None);
         for _ in 0..100 {
             if p.layout().is_some() {
                 break;
             }
             let n = p.need().unwrap();
             let bytes = x.request(n.offset, 1).expect("access to a hole");
-            p.feed(n.offset, bytes, false).unwrap();
+            p.feed(Window { revision: Revision(1), at: n.offset, bytes }, false).unwrap();
         }
         let l = p.layout().unwrap();
         assert_eq!((l.frames, l.form_end, l.unsigned_required), (x.frames, x.end, x.extension));
@@ -353,7 +362,7 @@ fn capacity_boundaries() {
 
 fn measured(policy: Limits) -> Result<Resources, Error> {
     let mut tags = [[0; 4]; 3];
-    let mut p = Inspector::new(SizeMode::Strict, policy, None, Some(&mut tags));
+    let mut p = Inspector::new(Revision(1), SizeMode::Strict, policy, None, Some(&mut tags));
     walk(&mut p, &o::reordered(), 23)?;
     Ok(p.usage())
 }
@@ -387,7 +396,7 @@ fn budgets_and_mutations() {
         policy.extent = 512;
         policy.work = 2048;
         policy.requests = 128;
-        let mut p = Inspector::new(SizeMode::Unsigned, policy, None, None);
+        let mut p = Inspector::new(Revision(1), SizeMode::Unsigned, policy, None, None);
         let mut prior = 0;
         for step in 0..=v.len() {
             if p.layout().is_some() {
@@ -398,7 +407,7 @@ fn budgets_and_mutations() {
             let i = usize::try_from(n.offset).unwrap();
             assert!(i <= v.len());
             let end = (i + 1).min(v.len());
-            let result = p.feed(n.offset, &v[i..end], end == v.len());
+            let result = p.feed(Window { revision: Revision(1), at: n.offset, bytes: &v[i..end] }, end == v.len());
             let usage = p.usage();
             assert!((prior..=2048).contains(&usage.work));
             prior = usage.work;
@@ -419,20 +428,23 @@ fn shortened_source_and_scratch() {
     let p = inspect(&v).unwrap();
     let l = p.layout().unwrap();
     let mut scratch = [0; 3];
-    let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+    let mut r = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
     let mut out = [Sample::Signed(0); 2];
-    assert!(matches!(r.read(30, &v[30..35], true, &mut out), Err(ReadError::Input(Error::Truncated(_)))));
+    assert!(matches!(
+        r.read(Window { revision: Revision(1), at: 30, bytes: &v[30..35] }, true, &mut out),
+        Err(ReadError::Input(Error::Truncated(_)))
+    ));
     assert!(r.progress().next_frame < 2);
     for (n, ok) in o::boundaries(3) {
         let mut policy = limits();
         policy.scratch = n;
-        assert_eq!(Reader::new(l, Padding::Warn, policy, &mut scratch).is_ok(), ok);
+        assert_eq!(Reader::new(l, Revision(1), Padding::Warn, policy, &mut scratch).is_ok(), ok);
     }
     for (n, ok) in o::boundaries(6) {
         let mut policy = limits();
         policy.block_bytes = n;
-        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
-        assert_eq!(r.read(30, &v[30..36], true, &mut out).is_ok(), ok);
+        let mut r = Reader::new(l, Revision(1), Padding::Warn, policy, &mut scratch).unwrap();
+        assert_eq!(r.read(Window { revision: Revision(1), at: 30, bytes: &v[30..36] }, true, &mut out).is_ok(), ok);
     }
 }
 
@@ -520,7 +532,7 @@ fn refusal_preserves_finish_budget_including_pad() {
 fn forward_only_inspection_needs_audio_replay_even_after_common() {
     let v = o::file(1, 2, 16, None, &[0, 1, 0, 2]);
     for cut in 0..=v.len() {
-        let mut p = Inspector::new(SizeMode::Strict, limits(), None, None);
+        let mut p = Inspector::new(Revision(1), SizeMode::Strict, limits(), None, None);
         walk(&mut p, &v, cut).unwrap();
         let l = p.layout().unwrap();
         assert!(!l.sound_before_common);
@@ -540,21 +552,37 @@ fn strict_buffered_failure_is_stable_or_budgeted() {
     let l = p.layout().unwrap();
     let mut scratch = [0; 2];
     let mut out = [Sample::Signed(77)];
-    let mut r = Reader::new(l, Padding::Reject, limits(), &mut scratch).unwrap();
-    assert_eq!(r.read(54, &v[54..55], false, &mut out).unwrap().consumed, 1);
-    assert!(matches!(r.read(55, &v[55..], true, &mut out), Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))));
+    let mut r = Reader::new(l, Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
+    assert_eq!(r.read(Window { revision: Revision(1), at: 54, bytes: &v[54..55] }, false, &mut out).unwrap().consumed, 1);
+    assert!(matches!(
+        r.read(Window { revision: Revision(1), at: 55, bytes: &v[55..] }, true, &mut out),
+        Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))
+    ));
     let first = r.usage();
     assert!(first.work > 0);
+    let rejected = r.progress();
+    assert_eq!(r.seek(Revision(2), 0), Err(Error::Stale));
+    assert_eq!(r.progress(), rejected);
+    assert_eq!(r.usage(), first);
+    // A stale seek cannot discard the buffered rejection. Replaying the
+    // original offset must still give that first error before offset checks.
+    assert_eq!(
+        r.read(Window { revision: Revision(1), at: 54, bytes: &v[54..] }, true, &mut out),
+        Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))
+    );
     let mut policy = limits();
     policy.work = first.work;
-    let mut r = Reader::new(l, Padding::Reject, policy, &mut scratch).unwrap();
-    assert_eq!(r.read(54, &v[54..55], false, &mut out).unwrap().consumed, 1);
-    assert!(matches!(r.read(55, &v[55..], true, &mut out), Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))));
+    let mut r = Reader::new(l, Revision(1), Padding::Reject, policy, &mut scratch).unwrap();
+    assert_eq!(r.read(Window { revision: Revision(1), at: 54, bytes: &v[54..55] }, false, &mut out).unwrap().consumed, 1);
+    assert!(matches!(
+        r.read(Window { revision: Revision(1), at: 55, bytes: &v[55..] }, true, &mut out),
+        Err(ReadError::Noncanonical(Location { frame: 0, channel: 0 }))
+    ));
     assert_eq!(r.usage().work, first.work);
     for _ in 0..128 {
         let at = r.progress().need.map_or(56, |need| need.offset);
         assert!((54..=56).contains(&at));
-        let result = r.read(at, &v[at as usize..], true, &mut out);
+        let result = r.read(Window { revision: Revision(1), at, bytes: &v[at as usize..] }, true, &mut out);
         assert_eq!(r.progress().next_frame, 0);
         assert_eq!(out, [Sample::Signed(77)]);
         let usage = r.usage();
@@ -578,15 +606,15 @@ fn seek_input() -> Vec<u8> {
 
 fn stage_seek_input(reader: &mut Reader<'_>, v: &[u8], count: usize) {
     let mut out = [Sample::Signed(0); 4];
-    let p = reader.read(54, &v[54..54 + count], false, &mut out).unwrap();
-    assert_eq!((p.consumed, p.produced, p.next_frame), (count, 1, 1));
+    let p = reader.read(Window { revision: Revision(1), at: 54, bytes: &v[54..54 + count] }, false, &mut out).unwrap();
+    assert_eq!((p.consumed, p.produced_frames, p.next_frame), (count, 1, 1));
     assert_eq!(out[0], Sample::Signed(1));
     assert_eq!(reader.usage().skipped, 0);
 }
 
 fn unchanged_seek_cursor(reader: &Reader<'_>, count: usize) {
     let p = reader.progress();
-    assert_eq!((p.consumed, p.produced, p.next_frame), (0, 0, 1));
+    assert_eq!((p.consumed, p.produced_frames, p.next_frame), (0, 0, 1));
     let need = p.need.expect("unread audio remains");
     assert_eq!(need.offset, 54 + count as u64);
     assert_eq!(need.bytes, 6 - count as u64);
@@ -594,8 +622,8 @@ fn unchanged_seek_cursor(reader: &Reader<'_>, count: usize) {
 
 fn complete_second_frame(reader: &mut Reader<'_>, v: &[u8], count: usize) {
     let mut out = [Sample::Signed(0)];
-    let p = reader.read(54 + count as u64, &v[54 + count..60], false, &mut out).unwrap();
-    assert_eq!((p.consumed, p.produced, p.next_frame), (6 - count, 1, 2));
+    let p = reader.read(Window { revision: Revision(1), at: 54 + count as u64, bytes: &v[54 + count..60] }, false, &mut out).unwrap();
+    assert_eq!((p.consumed, p.produced_frames, p.next_frame), (6 - count, 1, 2));
     assert_eq!(out[0], Sample::Signed(0x123456));
 }
 
@@ -606,23 +634,23 @@ fn failed_seek_resets_last_call_only() {
     let l = inspector.layout().unwrap();
     for count in [3, 5] {
         let mut scratch = [0; 3];
-        let mut reader = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+        let mut reader = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
         stage_seek_input(&mut reader, &v, count);
-        assert!(reader.seek(5).is_err());
+        assert!(reader.seek(Revision(1), 5).is_err());
         unchanged_seek_cursor(&reader, count);
         assert_eq!(reader.usage().skipped, 0);
         let spent = reader.usage().work;
         complete_second_frame(&mut reader, &v, count);
         assert!(reader.usage().work >= spent);
 
-        let mut probe = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+        let mut probe = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
         stage_seek_input(&mut probe, &v, count);
         let used = probe.usage().work;
         let mut policy = limits();
         policy.work = used;
-        let mut tight = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        let mut tight = Reader::new(l, Revision(1), Padding::Warn, policy, &mut scratch).unwrap();
         stage_seek_input(&mut tight, &v, count);
-        assert!(matches!(tight.seek(3),Err(Error::Limit{limit,..}) if limit==used));
+        assert!(matches!(tight.seek(Revision(1), 3),Err(Error::Limit{limit,..}) if limit==used));
         unchanged_seek_cursor(&tight, count);
         assert_eq!(tight.usage().skipped, 0);
         assert_eq!(tight.usage().work, used);
@@ -641,18 +669,18 @@ fn zero_seek_distance_and_failed_retry() {
         let mut policy = limits();
         policy.skipped = 0;
         let mut scratch = [0; 3];
-        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        let mut r = Reader::new(l, Revision(1), Padding::Warn, policy, &mut scratch).unwrap();
         stage_seek_input(&mut r, &v, count);
         for target in [3, 3, 0] {
-            assert!(matches!(r.seek(target), Err(Error::Limit { limit: 0, .. })));
+            assert!(matches!(r.seek(Revision(1), target), Err(Error::Limit { limit: 0, .. })));
             unchanged_seek_cursor(&r, count);
             assert_eq!(r.usage().skipped, 0);
         }
         // Returning to the current frame rewinds any staged bytes.
         if count == 3 {
-            assert_eq!(r.seek(1).unwrap().next_frame, 1);
+            assert_eq!(r.seek(Revision(1), 1).unwrap().next_frame, 1);
         } else {
-            assert!(matches!(r.seek(1), Err(Error::Limit { limit: 0, .. })));
+            assert!(matches!(r.seek(Revision(1), 1), Err(Error::Limit { limit: 0, .. })));
             unchanged_seek_cursor(&r, count);
         }
         complete_second_frame(&mut r, &v, count);
@@ -670,28 +698,28 @@ fn cumulative_seek_distance_uses_next_unread_byte() {
         let mut policy = limits();
         policy.skipped = budget;
         let mut scratch = [0; 3];
-        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        let mut r = Reader::new(l, Revision(1), Padding::Warn, policy, &mut scratch).unwrap();
         stage_seek_input(&mut r, &v, 5);
-        assert_eq!(r.seek(3).unwrap().next_frame, 3);
+        assert_eq!(r.seek(Revision(1), 3).unwrap().next_frame, 3);
         assert_eq!(r.usage().skipped, 4);
         let (frame, at, word, travel) = if budget == 10 {
-            assert_eq!(r.seek(1).unwrap().next_frame, 1);
+            assert_eq!(r.seek(Revision(1), 1).unwrap().next_frame, 1);
             (1, 57, 0x123456, 10)
         } else {
             for _ in 0..2 {
-                assert!(matches!(r.seek(1), Err(Error::Limit { limit: 9, used: 4, .. })));
+                assert!(matches!(r.seek(Revision(1), 1), Err(Error::Limit { limit: 9, used: 4, .. })));
                 assert_eq!(r.progress().next_frame, 3);
                 assert_eq!(r.usage().skipped, 4);
             }
-            assert_eq!(r.seek(2).unwrap().next_frame, 2);
+            assert_eq!(r.seek(Revision(1), 2).unwrap().next_frame, 2);
             (2, 60, -8388608, 7)
         };
         assert_eq!(r.usage().skipped, travel);
-        assert_eq!(r.seek(frame).unwrap().next_frame, frame);
-        assert!(matches!(r.seek(frame + 1), Err(Error::Limit { .. })));
+        assert_eq!(r.seek(Revision(1), frame).unwrap().next_frame, frame);
+        assert!(matches!(r.seek(Revision(1), frame + 1), Err(Error::Limit { .. })));
         assert_eq!(r.usage().skipped, travel);
         let mut out = [Sample::Signed(0)];
-        let p = r.read(at as u64, &v[at..at + 3], false, &mut out).unwrap();
+        let p = r.read(Window { revision: Revision(1), at: at as u64, bytes: &v[at..at + 3] }, false, &mut out).unwrap();
         assert_eq!(p.next_frame, frame + 1);
         assert_eq!(out[0], Sample::Signed(word));
     }
@@ -704,9 +732,9 @@ fn rewind_staged_bytes_exactly() {
     let mut policy = limits();
     policy.skipped = 2;
     let mut scratch = [0; 3];
-    let mut r = Reader::new(inspector.layout().unwrap(), Padding::Warn, policy, &mut scratch).unwrap();
+    let mut r = Reader::new(inspector.layout().unwrap(), Revision(1), Padding::Warn, policy, &mut scratch).unwrap();
     stage_seek_input(&mut r, &v, 5);
-    assert_eq!(r.seek(1).unwrap().next_frame, 1);
+    assert_eq!(r.seek(Revision(1), 1).unwrap().next_frame, 1);
     assert_eq!(r.usage().skipped, 2);
     complete_second_frame(&mut r, &v, 3);
 }
@@ -754,19 +782,25 @@ mod contiguous_acceptance {
             for cut in 1..=data.len() {
                 for capacity in [1, 2, 4, 6] {
                     let mut scratch = [0; 8];
-                    let mut reader = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
+                    let mut reader = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
                     let mut at = 0;
                     let mut done = 0;
                     while at < data.len() {
                         let end = if at < cut { cut } else { data.len() };
                         let mut dst = [SENTINEL; 14];
-                        let p = reader.read(base + at as u64, &data[at..end], end == data.len(), &mut dst[..capacity * 2]).unwrap();
+                        let p = reader
+                            .read(
+                                Window { revision: Revision(1), at: base + at as u64, bytes: &data[at..end] },
+                                end == data.len(),
+                                &mut dst[..capacity * 2],
+                            )
+                            .unwrap();
                         let next = end.min((done + capacity) * stride);
                         assert!(next > at);
                         assert_eq!(p.consumed, next - at);
-                        assert_eq!(p.produced, next / stride - done);
+                        assert_eq!(p.produced_frames, next / stride - done);
                         assert_eq!(p.next_frame as usize, next / stride);
-                        assert_words(&dst, &expected[2 * done..], p.produced);
+                        assert_words(&dst, &expected[2 * done..], p.produced_frames);
                         check_need(&p, base, stride, next);
                         at = next;
                         done = next / stride;
@@ -789,29 +823,29 @@ mod contiguous_acceptance {
             for cut in 1..data.len() {
                 let mut scratch = [0; 8];
                 let mut dst = [SENTINEL; 14];
-                let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
-                let result = r.read(base, &data[..cut], true, &mut dst);
+                let mut r = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
+                let result = r.read(Window { revision: Revision(1), at: base, bytes: &data[..cut] }, true, &mut dst);
                 assert!(matches!(result,Err(ReadError::Input(Error::Truncated(Need{offset,..})))
                     if offset==base+cut as u64));
                 let p = r.progress();
-                assert_eq!((p.consumed, p.produced, p.next_frame as usize), (cut, cut / stride, cut / stride));
+                assert_eq!((p.consumed, p.produced_frames, p.next_frame as usize), (cut, cut / stride, cut / stride));
                 assert_words(&dst, &expected, cut / stride);
                 assert_eq!(r.usage().inspected, cut as u64);
                 check_need(&p, base, stride, cut);
 
-                let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
-                r.read(base, &data[..cut], false, &mut dst).unwrap();
+                let mut r = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
+                r.read(Window { revision: Revision(1), at: base, bytes: &data[..cut] }, false, &mut dst).unwrap();
                 let mut previous = cut;
                 let mut skipped = 0;
                 for target in [4, 1, 0] {
                     let at = target * stride;
-                    let pos = r.seek(target as u32).unwrap();
+                    let pos = r.seek(Revision(1), target as u32).unwrap();
                     skipped += previous.abs_diff(at);
                     assert_eq!(r.usage().skipped, skipped as u64);
                     assert_eq!(pos.next_frame as usize, target);
                     dst.fill(SENTINEL);
-                    let p = r.read(base + at as u64, &data[at..], true, &mut dst).unwrap();
-                    assert_eq!((p.consumed, p.produced), (data.len() - at, FRAMES - target));
+                    let p = r.read(Window { revision: Revision(1), at: base + at as u64, bytes: &data[at..] }, true, &mut dst).unwrap();
+                    assert_eq!((p.consumed, p.produced_frames), (data.len() - at, FRAMES - target));
                     assert_words(&dst, &expected[2 * target..], FRAMES - target);
                     previous = data.len();
                 }
@@ -856,7 +890,7 @@ mod contiguous_acceptance {
         let data = &file[base as usize..];
         let stride = l.stride as usize;
         let mut scratch = [0; 8];
-        let mut r = Reader::new(l, Padding::Warn, policy, &mut scratch).unwrap();
+        let mut r = Reader::new(l, Revision(1), Padding::Warn, policy, &mut scratch).unwrap();
         let mut model = Model::default();
         while model.at < data.len() {
             let start = model.at;
@@ -865,12 +899,12 @@ mod contiguous_acceptance {
             let stop = end.min((done + window) * stride);
             let denied = model.advance(&policy, stride, stop);
             let mut dst = [SENTINEL; 14];
-            let result = r.read(base + start as u64, &data[start..end], false, &mut dst[..window * 2]);
+            let result = r.read(Window { revision: Revision(1), at: base + start as u64, bytes: &data[start..end] }, false, &mut dst[..window * 2]);
             let p = r.progress();
-            let produced = model.at / stride - done;
-            assert_eq!((p.consumed, p.produced), (model.at - start, produced));
+            let produced_frames = model.at / stride - done;
+            assert_eq!((p.consumed, p.produced_frames), (model.at - start, produced_frames));
             assert_eq!(p.next_frame as usize, model.at / stride);
-            assert_words(&dst, &words[2 * done..], produced);
+            assert_words(&dst, &words[2 * done..], produced_frames);
             check_need(&p, base, stride, model.at);
             let usage = r.usage();
             assert_eq!(usage.inspected, model.at as u64);
@@ -887,7 +921,7 @@ mod contiguous_acceptance {
                 return;
             }
             let ok = result.unwrap();
-            assert_eq!((ok.consumed, ok.produced), (p.consumed, p.produced));
+            assert_eq!((ok.consumed, ok.produced_frames), (p.consumed, p.produced_frames));
             assert!(ok.consumed > 0);
         }
     }
@@ -1089,30 +1123,30 @@ mod bounds26 {
         assert!(file.len() - end >= width);
         for cut in 0..3 * width {
             let mut scratch = [0; 4];
-            let mut reader = Reader::new(layout, Padding::Warn, limits(), &mut scratch).unwrap();
+            let mut reader = Reader::new(layout, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
             let mut out = [MARK; 32];
             let done = cut / width;
             if cut > 0 {
-                let p = reader.read(start as u64, &file[start..start + cut], false, &mut out).unwrap();
-                assert_eq!((p.consumed, p.produced, p.next_frame as usize), (cut, done, done));
+                let p = reader.read(Window { revision: Revision(1), at: start as u64, bytes: &file[start..start + cut] }, false, &mut out).unwrap();
+                assert_eq!((p.consumed, p.produced_frames, p.next_frame as usize), (cut, done, done));
                 assert_eq!(&out[..done], &expected[..done]);
                 assert!(out[done..].iter().all(|&word| word == MARK));
                 out.fill(MARK);
             }
             let at = start + cut;
-            let p = reader.read(at as u64, &file[at..], true, &mut out).unwrap();
-            assert_eq!((p.consumed, p.produced, p.next_frame), (end - at, 3 - done, 3));
+            let p = reader.read(Window { revision: Revision(1), at: at as u64, bytes: &file[at..] }, true, &mut out).unwrap();
+            assert_eq!((p.consumed, p.produced_frames, p.next_frame), (end - at, 3 - done, 3));
             assert!(p.need.is_none() && p.warning.is_none());
             assert_eq!(&out[..3 - done], &expected[done..]);
             assert!(out[3 - done..].iter().all(|&word| word == MARK));
             assert_eq!(reader.usage().inspected, (end - start) as u64);
             for tail in [&file[end..], &file[end..], &file[end..end]] {
                 out.fill(MARK);
-                let eof = reader.read(end as u64, tail, true, &mut out).unwrap();
-                assert_eq!((eof.consumed, eof.produced, eof.next_frame), (0, 0, 3));
+                let eof = reader.read(Window { revision: Revision(1), at: end as u64, bytes: tail }, true, &mut out).unwrap();
+                assert_eq!((eof.consumed, eof.produced_frames, eof.next_frame), (0, 0, 3));
                 assert!(eof.need.is_none() && eof.warning.is_none());
                 let cursor = reader.progress();
-                assert_eq!((cursor.consumed, cursor.produced, cursor.next_frame), (0, 0, 3));
+                assert_eq!((cursor.consumed, cursor.produced_frames, cursor.next_frame), (0, 0, 3));
                 assert!(cursor.need.is_none());
                 assert_eq!(out, [MARK; 32]);
                 assert_eq!(reader.usage().inspected, (end - start) as u64);
@@ -1215,12 +1249,12 @@ mod tags27 {
         for padding in [Padding::Warn, Padding::Reject] {
             for cut in 0..=bytes {
                 let mut scratch = [0; 12];
-                let mut r = Reader::new(layout, padding, limits(), &mut scratch).unwrap();
+                let mut r = Reader::new(layout, Revision(1), padding, limits(), &mut scratch).unwrap();
                 let mut out = [GUARD; 18];
                 let done = cut / stride;
                 if cut != 0 {
-                    let p = r.read(START as u64, &file[START..START + cut], false, &mut out).unwrap();
-                    assert_eq!((p.consumed, p.produced, p.next_frame as usize), (cut, done, done));
+                    let p = r.read(Window { revision: Revision(1), at: START as u64, bytes: &file[START..START + cut] }, false, &mut out).unwrap();
+                    assert_eq!((p.consumed, p.produced_frames, p.next_frame as usize), (cut, done, done));
                     assert!(p.warning.is_none());
                     assert_eq!(&out[..3 * done], &expected[..3 * done]);
                     assert!(out[3 * done..].iter().all(|&word| word == GUARD));
@@ -1230,22 +1264,22 @@ mod tags27 {
                     }
                 }
                 let at = START + cut;
-                let p = r.read(at as u64, &file[at..], true, &mut out[3 * done..]).unwrap();
-                assert_eq!((p.consumed, p.produced, p.next_frame), (bytes - cut, 3 - done, 3));
+                let p = r.read(Window { revision: Revision(1), at: at as u64, bytes: &file[at..] }, true, &mut out[3 * done..]).unwrap();
+                assert_eq!((p.consumed, p.produced_frames, p.next_frame), (bytes - cut, 3 - done, 3));
                 assert!(p.need.is_none() && p.warning.is_none());
                 assert_eq!(&out[..9], expected);
                 assert_eq!(out[9..], [GUARD; 9]);
                 assert_eq!(r.usage().inspected, bytes as u64);
                 for index in [2, 0, 1, 2] {
                     let offset = START + index * stride;
-                    assert_eq!(r.seek(index as u32).unwrap().next_frame as usize, index);
+                    assert_eq!(r.seek(Revision(1), index as u32).unwrap().next_frame as usize, index);
                     let mut frame = [GUARD; 3];
-                    let step = r.read(offset as u64, &file[offset..end], false, &mut frame).unwrap();
-                    assert_eq!((step.consumed, step.produced, step.next_frame as usize), (stride, 1, index + 1));
+                    let step = r.read(Window { revision: Revision(1), at: offset as u64, bytes: &file[offset..end] }, false, &mut frame).unwrap();
+                    assert_eq!((step.consumed, step.produced_frames, step.next_frame as usize), (stride, 1, index + 1));
                     assert!(step.warning.is_none());
                     assert_eq!(frame, expected[3 * index..3 * index + 3]);
                 }
-                assert!(r.seek(4).is_err());
+                assert!(r.seek(Revision(1), 4).is_err());
                 assert_eq!(r.progress().next_frame, 3);
             }
         }
@@ -1335,12 +1369,15 @@ mod tags27 {
             let l = inspector.layout().unwrap();
             let mut scratch = [0; 2];
             let mut out = [GUARD; 2];
-            let mut r = Reader::new(l, Padding::Reject, limits(), &mut scratch).unwrap();
-            assert!(matches!(r.read(72, &file[72..], true, &mut out), Err(ReadError::Noncanonical(Location { frame: 1, channel: 0 }))));
+            let mut r = Reader::new(l, Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
+            assert!(matches!(
+                r.read(Window { revision: Revision(1), at: 72, bytes: &file[72..] }, true, &mut out),
+                Err(ReadError::Noncanonical(Location { frame: 1, channel: 0 }))
+            ));
             assert_eq!(r.progress().next_frame, 1);
             assert_eq!(out, [Sample::Signed(-1), GUARD]);
-            let mut r = Reader::new(l, Padding::Warn, limits(), &mut scratch).unwrap();
-            let p = r.read(72, &file[72..], true, &mut out).unwrap();
+            let mut r = Reader::new(l, Revision(1), Padding::Warn, limits(), &mut scratch).unwrap();
+            let p = r.read(Window { revision: Revision(1), at: 72, bytes: &file[72..] }, true, &mut out).unwrap();
             assert!(matches!(p.warning, Some(Location { frame: 1, channel: 0 })));
             assert_eq!(out, [Sample::Signed(-1); 2]);
         }

@@ -21,9 +21,11 @@ pub struct Inspection {
 
 /// Incremental walk from byte zero. With a known source length, skipped bodies
 /// need never be supplied. Otherwise feed every byte and retain a way to replay
-/// sound ranges. After an error discard the inspector. Optional storage records
-/// each omitted identifier once per occurrence, in order, or fails on capacity.
+/// sound ranges. Discard the inspector after errors other than [Error::Stale].
+/// Optional storage records each omitted identifier once per occurrence,
+/// in order, or fails on capacity.
 pub struct Inspector<'a> {
+    revision: Revision,
     mode: SizeMode,
     length: Option<u64>,
     sequential: bool,
@@ -53,8 +55,9 @@ fn bad(field: Field, offset: u64) -> Error {
 
 impl<'a> Inspector<'a> {
     /// A known length certifies the existence of every byte below that length.
-    pub fn new(mode: SizeMode, limits: Limits, length: Option<u64>, omitted_ids: Option<&'a mut [[u8; 4]]>) -> Self {
+    pub fn new(revision: Revision, mode: SizeMode, limits: Limits, length: Option<u64>, omitted_ids: Option<&'a mut [[u8; 4]]>) -> Self {
         Self {
+            revision,
             mode,
             length,
             sequential: length.is_none(),
@@ -108,7 +111,9 @@ impl<'a> Inspector<'a> {
     /// Supply bytes at the requested offset. Set eof only if the window ends
     /// exactly at physical EOF. Reuse the unconsumed suffix when offsets match.
     /// Each step handles at most one field group or one sequential skip.
-    pub fn feed(&mut self, offset: u64, bytes: &[u8], eof: bool) -> Result<Inspection> {
+    pub fn feed(&mut self, window: Window<'_>, eof: bool) -> Result<Inspection> {
+        self.revision.check(window.revision)?;
+        let Window { at: offset, bytes, .. } = window;
         if self.done {
             return Err(Error::Closed);
         }
@@ -343,6 +348,7 @@ impl<'a> Inspector<'a> {
         }
         let sample_bytes = bits.div_ceil(8) as u8;
         self.common = Some(Layout {
+            revision: self.revision,
             container: if self.aifc { Container::Aifc } else { Container::Aiff },
             version: self.aifc.then_some(VERSION),
             code,

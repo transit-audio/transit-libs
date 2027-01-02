@@ -391,6 +391,7 @@ fn submission(format: Format, channels: u16, frames: u32, bad: Invalid, retry: b
         Failure::Input(input) => match input {
             Error::Shape | Error::Capacity { .. } => assert!(!matches!(bad, Value(_) | Nonfinite(_))),
             Error::Limit { .. }
+            | Error::Stale
             | Error::Arithmetic
             | Error::Closed
             | Error::UnsignedRequired { .. }

@@ -116,35 +116,54 @@ source. A successful seek discards the partial frame.
 
 ## Check frame access and measure refills
 
-This loop reads from a stable byte slice using an inspected layout. Supply
-whole frames of destination space. `produced` counts frames **for this call**.
+First inspect the immutable input. Each feed handles one field group or
+skip. Follow the requested offsets until the validated layout is ready.
+
+~~~rust
+use transit_audio_file_aiff::{Inspector, Layout, Limits, Revision, SizeMode, Window};
+
+fn inspect(revision: Revision, file: &[u8], limits: Limits) -> Option<Layout> {
+    let len = u64::try_from(file.len()).ok()?;
+    let mut scan = Inspector::new(revision, SizeMode::Strict, limits, Some(len), None);
+    while let Some(need) = scan.need() {
+        let tail = file.get(usize::try_from(need.offset).ok()?..)?;
+        let bytes = &tail[..tail.len().min(4096)];
+        let window = Window { revision, at: need.offset, bytes };
+        scan.feed(window, bytes.len() == tail.len()).ok()?;
+    }
+    scan.layout().cloned()
+}
+~~~
+
+The read loop uses that layout and the same stable byte slice. Supply
+whole frames of destination space. `produced_frames` counts frames **for this call**.
 An interleaved stereo frame takes two sample slots. `Signed` holds a
 right-justified code. Divide by 2 raised to (precision − 1) for unit scale.
 Float variants hold IEEE bits. Use `from_bits` without integer scaling.
 
 ~~~rust
-use transit_audio_file_aiff::{Layout, Limits, Padding, Reader, Sample};
+use transit_audio_file_aiff::{Revision, Window, Layout, Limits, Padding, Reader, Sample};
 
-fn excerpt(file: &[u8], layout: &Layout, limits: Limits, first: u32,
+fn excerpt(revision: Revision, file: &[u8], layout: &Layout, limits: Limits, first: u32,
            out: &mut [Sample]) -> Result<(), &'static str> {
     let channels = usize::from(layout.channels);
     if channels == 0 || !out.len().is_multiple_of(channels) {
         return Err("need whole frames");
     }
     let mut scratch = vec![0; layout.stride as usize];
-    let mut reader = Reader::new(layout, Padding::Reject, limits, &mut scratch)
+    let mut reader = Reader::new(layout, revision, Padding::Reject, limits, &mut scratch)
         .map_err(|_| "open")?;
-    reader.seek(first).map_err(|_| "seek")?;
+    reader.seek(revision, first).map_err(|_| "seek")?;
     let mut written = 0;
     while written < out.len() {
         let need = reader.progress().need.ok_or("past end")?;
         let at = usize::try_from(need.offset).map_err(|_| "offset")?;
         let tail = file.get(at..).ok_or("short file")?;
         let block = &tail[..tail.len().min(4096)];
-        let p = reader.read(need.offset, block, block.len() == tail.len(),
+        let p = reader.read(Window { revision, at: need.offset, bytes: block }, block.len() == tail.len(),
                             &mut out[written..]).map_err(|_| "read")?;
-        if p.consumed == 0 && p.produced == 0 { return Err("no progress"); }
-        written += p.produced * channels;
+        if p.consumed == 0 && p.produced_frames == 0 { return Err("no progress"); }
+        written += p.produced_frames * channels;
     }
     Ok(())
 }
@@ -155,12 +174,17 @@ in the destination and advance the reader. For temporary starvation wait
 for more input at the requested offset. Never spin on an empty window.
 For atomic delivery the adapter must stage the output and use a temporary
 reader. Check the revision accompanying **each** block. On change discard
-the reader and layout, then inspect the replacement.
+the reader and layout, assign a new revision and inspect the replacement.
 
-Keep the source revision with the layout. The reader cannot tell if the
-file changed. For an all-or-nothing editor fetch, stage the requested
-bytes and check the revision and length before seeking. A short window
-is valid incremental input and can advance the reader.
+Supply the same `Revision` at inspection, reader creation and seek.
+Equal values must describe the same immutable source revision throughout
+inspection and access. Pass `Window { revision, at, bytes }` to `feed`,
+`read` and `read_with_report`. The token must come from the source of
+the bytes, including cache hits. Copying the layout token onto new data
+defeats the check. Reusing a token for changed bytes is undetectable.
+A mismatch returns `Error::Stale` (inside `ReadError::Input` when reading)
+before any charges, report reset, cursor movement or sample writes.
+See the [revision migration](docs/adr/0007-revision.md).
 
 The [editor tests](tests/editor.rs) compare seeks with sequential decoding.
 For each complete window tested, one read costs one request and one work

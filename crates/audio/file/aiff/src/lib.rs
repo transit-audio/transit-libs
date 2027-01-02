@@ -23,6 +23,30 @@ pub use inspect::*;
 pub use read::*;
 pub use write::*;
 
+/// Caller-assigned identity of an immutable source revision. Equal tokens
+/// must refer to the same source and contents, even across cache hits.
+/// Reusing a token for changed bytes defeats stale input detection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revision(pub u64);
+
+impl Revision {
+    fn check(self, supplied: Self) -> Result<()> {
+        if self != supplied {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+}
+
+/// Bytes returned by the source at an absolute byte offset, tagged with
+/// the revision they came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window<'a> {
+    pub revision: Revision,
+    pub at: u64,
+    pub bytes: &'a [u8],
+}
+
 /// File length field interpretation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SizeMode {
@@ -87,16 +111,33 @@ pub enum Field {
 /// successfully obtained, and confirm an end only for actual EOF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    Limit { resource: &'static str, limit: u64, used: u64, required: u64 },
+    /// Revision mismatch. Retry with matching input without losing progress.
+    /// If the source changed, discard the old layout and reader and inspect again.
+    Stale,
+    Limit {
+        resource: &'static str,
+        limit: u64,
+        used: u64,
+        required: u64,
+    },
     Arithmetic,
-    UnsignedRequired { offset: u64 },
-    Malformed { field: Field, offset: u64 },
+    UnsignedRequired {
+        offset: u64,
+    },
+    Malformed {
+        field: Field,
+        offset: u64,
+    },
     UnsupportedVersion(u32),
     UnsupportedEncoding([u8; 4]),
     SubnormalRate,
     Truncated(Need),
-    WrongOffset { expected: u64 },
-    Capacity { required: u64 },
+    WrongOffset {
+        expected: u64,
+    },
+    Capacity {
+        required: u64,
+    },
     Shape,
     Closed,
 }
@@ -237,6 +278,7 @@ pub struct Sound {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Layout {
+    revision: Revision,
     pub container: Container,
     pub version: Option<u32>,
     pub code: Option<[u8; 4]>,
@@ -255,6 +297,11 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// The source revision inspected to produce this layout.
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+
     /// Zero-based interleaving order.
     pub fn indices(&self) -> Range<u16> {
         0..self.channels

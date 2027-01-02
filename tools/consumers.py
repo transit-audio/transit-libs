@@ -137,6 +137,7 @@ def verify(tmp):
                 shutil.copytree(dest / "tests/pins", tests / "pins")
             if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)
+                shutil.copy(dest / "tests/revision.rs", tests)
             if name in (AIFF, FLAC):
                 shutil.copy(dest / "tests/recovery.rs", tests)
                 shutil.copy(dest / "tests/model.rs", tests)

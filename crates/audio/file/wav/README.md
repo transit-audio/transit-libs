@@ -109,7 +109,8 @@ fn excerpt(file: &[u8], rev: Revision, limits: Limits, first: u64,
 
 An empty temporary window can return `Need` indefinitely. Wait for new
 bytes or stop. A confirmed physical end permits a `ShortStorage` error.
-An overlapping prefix does not count toward `consumed`. Resume at
+`delivered` counts complete frames for this call, including a completed
+staged frame. An overlapping prefix does not count toward `consumed`. Resume at
 `position().required`. PCM uses little-endian storage. Remove low padding
 and center unsigned 8-bit PCM at its midpoint. Wider PCM is signed.
 Divide the resulting code by 2 raised to (valid bits − 1) for unit scale.

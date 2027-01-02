@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use transit_audio_file_aiff::{Error, Format, Inspector, Limits, Padding, Reader, Sample, Sink, SizeMode, WriteError, Writer};
+use transit_audio_file_aiff::{Revision, Window};
 
 fn limits() -> Limits {
     Limits {
@@ -20,9 +21,9 @@ fn limits() -> Limits {
 }
 
 fn inspect(bytes: &[u8]) -> Result<Inspector<'static>, Error> {
-    let mut inspector = Inspector::new(SizeMode::Strict, limits(), Some(bytes.len() as u64), None);
+    let mut inspector = Inspector::new(Revision(1), SizeMode::Strict, limits(), Some(bytes.len() as u64), None);
     let mut at = 0;
-    while let Some(need) = inspector.feed(at, &bytes[at as usize..], true)?.need {
+    while let Some(need) = inspector.feed(Window { revision: Revision(1), at, bytes: &bytes[at as usize..] }, true)?.need {
         assert!(need.offset > at);
         at = need.offset;
     }
@@ -44,17 +45,17 @@ fn refused_seek_preserves_staged_stereo_frame() {
         let mut budget = limits();
         budget.skipped = 4;
         let mut scratch = [0; 4];
-        let mut reader = Reader::new(layout, Padding::Reject, budget, &mut scratch).unwrap();
+        let mut reader = Reader::new(layout, Revision(1), Padding::Reject, budget, &mut scratch).unwrap();
         let mut out = [Sample::Signed(99); 6];
         let start = reader.usage();
-        let partial = reader.read(54, &STEREO[54..57], false, &mut out).unwrap();
-        assert_eq!((partial.consumed, partial.produced), (3, 0));
+        let partial = reader.read(Window { revision: Revision(1), at: 54, bytes: &STEREO[54..57] }, false, &mut out).unwrap();
+        assert_eq!((partial.consumed, partial.produced_frames), (3, 0));
         assert_eq!(out, [Sample::Signed(99); 6]);
         let staged = reader.usage();
         assert_eq!(staged.inspected - start.inspected, 3);
         assert_eq!(staged.work - start.work, 4);
 
-        let failure = reader.seek(target).unwrap_err();
+        let failure = reader.seek(Revision(1), target).unwrap_err();
         if target == 3 {
             assert!(matches!(failure, Error::Limit { resource: "skipped", limit: 4, used: 0, required: 9 }));
         } else {
@@ -67,17 +68,17 @@ fn refused_seek_preserves_staged_stereo_frame() {
         assert_eq!(reader.usage().inspected, staged.inspected);
 
         let resumed = reader.usage();
-        let end = reader.read(57, &STEREO[57..], true, &mut out).unwrap();
+        let end = reader.read(Window { revision: Revision(1), at: 57, bytes: &STEREO[57..] }, true, &mut out).unwrap();
         assert_eq!((end.consumed, end.next_frame), (9, 3));
         assert_eq!(out, WORDS);
         assert_eq!(reader.usage().inspected - resumed.inspected, 9);
         assert_eq!(reader.usage().work - resumed.work, 10);
 
-        let replay = reader.seek(2).unwrap();
+        let replay = reader.seek(Revision(1), 2).unwrap();
         assert_eq!(replay.need.unwrap().offset, 62);
         assert_eq!(reader.usage().skipped - staged.skipped, 4);
         out.fill(Sample::Signed(99));
-        reader.read(62, &STEREO[62..], true, &mut out).unwrap();
+        reader.read(Window { revision: Revision(1), at: 62, bytes: &STEREO[62..] }, true, &mut out).unwrap();
         assert_eq!(&out[..2], &WORDS[4..]);
         assert_eq!(&out[2..], &[Sample::Signed(99); 4]);
     }
@@ -87,11 +88,11 @@ fn refused_seek_preserves_staged_stereo_frame() {
 fn successful_seek_discards_staged_bytes() {
     let inspector = inspect(STEREO).unwrap();
     let mut scratch = [0; 4];
-    let mut reader = Reader::new(inspector.layout().unwrap(), Padding::Reject, limits(), &mut scratch).unwrap();
+    let mut reader = Reader::new(inspector.layout().unwrap(), Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
     let mut out = [Sample::Signed(0); 4];
-    reader.read(54, &STEREO[54..57], false, &mut out).unwrap();
-    assert_eq!(reader.seek(1).unwrap().need.unwrap().offset, 58);
-    let end = reader.read(58, &STEREO[58..], true, &mut out).unwrap();
+    reader.read(Window { revision: Revision(1), at: 54, bytes: &STEREO[54..57] }, false, &mut out).unwrap();
+    assert_eq!(reader.seek(Revision(1), 1).unwrap().need.unwrap().offset, 58);
+    let end = reader.read(Window { revision: Revision(1), at: 58, bytes: &STEREO[58..] }, true, &mut out).unwrap();
     assert_eq!((end.consumed, end.next_frame), (8, 3));
     assert_eq!(out, WORDS[2..]);
     assert_eq!(reader.usage().inspected, 11);
@@ -146,9 +147,9 @@ fn reopen(bytes: &[u8]) -> Option<u32> {
     let frames = layout.duration().0;
     if frames != 0 {
         let mut scratch = [0; 3];
-        let mut reader = Reader::new(layout, Padding::Reject, limits(), &mut scratch).unwrap();
+        let mut reader = Reader::new(layout, Revision(1), Padding::Reject, limits(), &mut scratch).unwrap();
         let mut out = [Sample::Signed(0); 3];
-        let end = reader.read(54, &bytes[54..], true, &mut out).unwrap();
+        let end = reader.read(Window { revision: Revision(1), at: 54, bytes: &bytes[54..] }, true, &mut out).unwrap();
         assert_eq!(end.next_frame, frames);
         assert_eq!(out[..frames as usize], MONO[..frames as usize]);
     }
