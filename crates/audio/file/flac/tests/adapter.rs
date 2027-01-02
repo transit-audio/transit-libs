@@ -26,9 +26,9 @@ fn inspect(file: &[u8], revision: u64) -> (Source, Option<Table<'_>>) {
     }
 }
 
-fn sequential(file: &[u8], src: Source) -> [Vec<i32>; 2] {
+fn sequential(file: &[u8], src: Source, total: usize) -> [Vec<i32>; 2] {
     let mut reader = Decoder::new(src.info, src.audio, src.extent, src.limits);
-    let mut pcm = [vec![0; TOTAL], vec![0; TOTAL]];
+    let mut pcm = [vec![0; total], vec![0; total]];
     let mut scratch = vec![0; 8192];
     let [left, right] = &mut pcm;
     let mut start = 0;
@@ -38,7 +38,7 @@ fn sequential(file: &[u8], src: Source) -> [Vec<i32>; 2] {
         start += frame.samples;
     }
     reader.finish().unwrap();
-    assert_eq!(start, TOTAL);
+    assert_eq!(start, total);
     for (channel, plane) in pcm.iter().enumerate() {
         for (i, &value) in plane.iter().enumerate() {
             assert_eq!(value, signal::sample(channel, i), "channel {channel}, sample {i}");
@@ -47,16 +47,16 @@ fn sequential(file: &[u8], src: Source) -> [Vec<i32>; 2] {
     pcm
 }
 
-fn checked<'a>(file: &[u8], revision: u64, points: &'a mut [Point]) -> Result<Report<'a>, Fault> {
+fn checked<'a>(file: &[u8], revision: u64, stride: u64, total: usize, points: &'a mut [Point]) -> Result<Report<'a>, Fault> {
     let (src, table) = inspect(file, revision);
     let mem = Workspace { scratch: &mut vec![0; 8192], decoded: &mut vec![0; 8192], packed: &mut [0; 4] };
-    let mut op = verify(src, table, points, 1, mem, BUDGET)?;
+    let mut op = verify(src, table, points, stride, mem, BUDGET)?;
     let mut input = None;
     loop {
         match op.step(revision, input)? {
             Step::Read { offset, len } => input = Some(&file[offset as usize..][..len]),
             Step::Done(report) => {
-                assert_eq!(report.samples, TOTAL as u64);
+                assert_eq!(report.samples, total as u64);
                 return Ok(report);
             }
         }
@@ -72,44 +72,97 @@ struct Playback<'a> {
     label: &'a str,
 }
 
+#[derive(Clone, Copy)]
+enum Failure {
+    Changed,
+    Short(u64),
+    PastEnd,
+    Unanchored,
+}
+
 impl Playback<'_> {
-    fn read(&self, cursor: &mut Cursor<'_>, pattern: &str, target: Option<usize>, n: usize) {
-        let first = target.unwrap_or(cursor.position() as usize);
+    fn read(&self, cursor: &mut Cursor<'_>, pattern: &str, target: Option<usize>, n: usize) -> u64 {
+        self.request(cursor, pattern, target, n, None)
+    }
+
+    fn request(&self, cursor: &mut Cursor<'_>, pattern: &str, target: Option<usize>, n: usize, failure: Option<Failure>) -> u64 {
+        let before = cursor.position();
+        let first = target.unwrap_or(before as usize);
         let mut output = [vec![i32::MAX; n], vec![i32::MAX; n]];
         let [left, right] = &mut output;
         let mut planes = [&mut left[..], &mut right[..]];
         let mut staging = vec![0; n * 2];
-        let mem = Workspace { scratch: &mut vec![0; BLOCK * 2], decoded: &mut vec![0; BLOCK * 2], packed: &mut [] };
+        let capacity = 2 * usize::from(self.src.info.max_block());
+        let mem = Workspace { scratch: &mut vec![0; capacity], decoded: &mut vec![0; capacity], packed: &mut [] };
         let pos = target.map(|p| p as u64);
-        let (landing, cost) = {
+        let mut calls = 0;
+        let mut bytes = 0;
+        let result = (|| -> Result<_, Fault> {
             let mut op = if self.strict {
                 cursor.read_anchored(pos, self.index, &mut planes, &mut staging, mem, BUDGET)
             } else {
                 cursor.read(pos, self.index, &mut planes, &mut staging, mem, BUDGET)
-            }
-            .unwrap();
+            }?;
             let mut input = None;
-            let mut calls = 0;
-            let mut bytes = 0;
+            let mut revision = self.src.revision;
             loop {
-                match op.step(self.src.revision, input).unwrap() {
+                match op.step(revision, input)? {
                     Step::Read { offset, len } => {
                         calls += 1;
                         bytes += len as u64;
-                        input = Some(&self.file[offset as usize..][..len]);
+                        if matches!(failure, Some(Failure::Changed)) {
+                            revision += 1;
+                        }
+                        let short = matches!(failure, Some(Failure::Short(k)) if calls == k);
+                        input = Some(&self.file[offset as usize..][..len - usize::from(short)]);
                     }
-                    Step::Done(landing) => {
-                        let cost = op.cost();
-                        assert_eq!((cost.requests, cost.bytes), (calls, bytes));
-                        break (landing, cost);
-                    }
+                    Step::Done(landing) => return Ok((landing, op.cost())),
                 }
             }
-        };
+        })();
+        if let Some(expected) = failure {
+            let Err(fault) = result else { panic!("unexpected success: {pattern}") };
+            let rule = match expected {
+                Failure::Changed => "S.Changed",
+                Failure::Short(k) => {
+                    assert_eq!(calls, k);
+                    "I.Read"
+                }
+                Failure::PastEnd => {
+                    // A verified index can also establish an undeclared end.
+                    if self.src.info.total().is_some() {
+                        assert_eq!(calls, 0);
+                    }
+                    "B.Unresolved"
+                }
+                Failure::Unanchored => "S.Unanchored",
+            };
+            assert_eq!(fault.rule, rule, "{pattern}");
+            assert_eq!(cursor.position(), before);
+            assert!(output.iter().flatten().all(|&x| x == i32::MAX));
+            return calls;
+        }
+        let (landing, cost) = result.unwrap();
+        assert_eq!((cost.requests, cost.bytes), (calls, bytes));
         assert_eq!((landing.first, landing.samples), (first as u64, n));
         assert_eq!(cursor.position(), (first + n) as u64);
         if self.strict {
             assert_eq!(landing.evidence, Evidence::Anchored);
+        }
+        if pattern == "cold" {
+            if self.strict {
+                assert!(calls <= 2);
+                assert_eq!(cost.frames, 1);
+            } else if self.index.is_none_or(|i| i.points().len() == 1) {
+                let expected = (first / BLOCK + 2).min(96);
+                assert_eq!(calls, expected as u64);
+            }
+        }
+        if matches!(pattern, "jump" | "local_suffix") {
+            assert_eq!(landing.evidence, Evidence::FrameChecked);
+            if pattern == "jump" {
+                assert_eq!(landing.route, Route::Table);
+            }
         }
         for (plane, reference) in output.iter().zip(self.pcm) {
             assert_eq!(plane, &reference[first..first + n]);
@@ -118,38 +171,10 @@ impl Playback<'_> {
             "read {} strict={} pattern={pattern} first={first} n={n} requests={} bytes={} work={} frames={} route={:?} evidence={:?}",
             self.label, self.strict, cost.requests, cost.bytes, cost.work, cost.frames, landing.route, landing.evidence
         );
+        calls
     }
 
-    fn rollback(&self, cursor: &mut Cursor<'_>, changed: bool) {
-        let before = cursor.position();
-        let mut output = [[i32::MAX; BLOCK]; 2];
-        let [left, right] = &mut output;
-        let mut planes = [&mut left[..], &mut right[..]];
-        let mut staging = vec![0; BLOCK * 2];
-        let mem = Workspace { scratch: &mut vec![0; BLOCK * 2], decoded: &mut vec![0; BLOCK * 2], packed: &mut [] };
-        let revision = self.src.revision;
-        let fault = {
-            let mut op = if self.strict {
-                cursor.read_anchored(None, self.index, &mut planes, &mut staging, mem, BUDGET)
-            } else {
-                cursor.read(None, self.index, &mut planes, &mut staging, mem, BUDGET)
-            }
-            .unwrap();
-            let Step::Read { offset, len } = op.step(revision, None).unwrap() else {
-                panic!("expected a request after staging the suffix");
-            };
-            let reply = &self.file[offset as usize..][..len - usize::from(!changed)];
-            match op.step(revision + u64::from(changed), Some(reply)) {
-                Err(fault) => fault,
-                Ok(_) => panic!("read accepted invalid response"),
-            }
-        };
-        assert_eq!(fault.rule, if changed { "S.Changed" } else { "I.Read" });
-        assert_eq!(cursor.position(), before);
-        assert_eq!(output, [[i32::MAX; BLOCK]; 2]);
-    }
-
-    fn exercise(&self) {
+    fn exercise(&self, prepared: Option<Index<'_>>) {
         let mut suffix = vec![0; BLOCK * 2];
         for block in [1, 8, 23, 24, 47, 72, 95] {
             let mut cold = Cursor::new(self.src, &mut suffix).unwrap();
@@ -158,8 +183,16 @@ impl Playback<'_> {
         let mut cursor = Cursor::new(self.src, &mut suffix).unwrap();
         self.read(&mut cursor, "first", None, 13);
         self.read(&mut cursor, "suffix", None, 51);
-        self.rollback(&mut cursor, true);
-        self.rollback(&mut cursor, false);
+        self.request(&mut cursor, "changed", None, BLOCK, Some(Failure::Changed));
+        self.request(&mut cursor, "short", None, BLOCK, Some(Failure::Short(1)));
+        let far = Some(83 * BLOCK + 73);
+        let mut other_suffix = vec![0; BLOCK * 2];
+        let mut other = Cursor::new(self.src, &mut other_suffix).unwrap();
+        self.read(&mut other, "prime", None, 64);
+        let last = self.read(&mut other, "multi", far, 3 * BLOCK);
+        assert!(last >= 4);
+        self.request(&mut cursor, "late", far, 3 * BLOCK, Some(Failure::Short(last)));
+
         self.read(&mut cursor, "cross", None, BLOCK);
         self.read(&mut cursor, "far", Some(85 * BLOCK + 111), 65);
         self.read(&mut cursor, "resume_far", None, 128);
@@ -167,6 +200,19 @@ impl Playback<'_> {
         self.read(&mut cursor, "resume_back", None, 512);
         self.read(&mut cursor, "last_block", Some(TOTAL - BLOCK), BLOCK);
         self.read(&mut cursor, "last_sample", Some(TOTAL - 1), 1);
+        self.read(&mut cursor, "retry", far, 3 * BLOCK);
+        for start in [TOTAL + 1, TOTAL - 1] {
+            self.request(&mut cursor, "past", Some(start), 2, Some(Failure::PastEnd));
+        }
+        self.read(&mut cursor, "after_past", None, 16);
+        self.read(&mut cursor, "same_block_back", Some(86 * BLOCK + 11), 8);
+        if !self.strict && self.index.is_some_and(|idx| idx.points().len() == 4) {
+            let mut local = Cursor::new(self.src, &mut other_suffix).unwrap();
+            self.read(&mut local, "jump", Some(72 * BLOCK + 17), 32);
+            let strict = Playback { strict: true, index: prepared, ..*self };
+            strict.request(&mut local, "upgrade", None, 16, Some(Failure::Unanchored));
+            self.read(&mut local, "local_suffix", None, 16);
+        }
     }
 }
 
@@ -231,7 +277,7 @@ fn encode(pcm: &[Vec<i32>; 2], reject: Option<usize>) -> Sink {
     } else {
         let summary = result.unwrap();
         assert_eq!(summary.end, sink.file.len() as u64);
-        assert_eq!(summary.samples, TOTAL as u64);
+        assert_eq!(summary.samples, pcm[0].len() as u64);
         assert_eq!(summary.digest, sink.file[26..42]);
     }
     sink
@@ -242,14 +288,20 @@ fn backpatches() {
     let pcm = std::array::from_fn(|c| (0..TOTAL).map(|i| signal::sample(c, i)).collect());
     let good = encode(&pcm, None);
     let mut points = [Point::default(); 96];
-    let report = checked(&good.file, 1000, &mut points).unwrap();
+    let report = checked(&good.file, 1000, 1, TOTAL, &mut points).unwrap();
     assert_eq!(report.digest, DigestStatus::Verified);
-    sequential(&good.file, inspect(&good.file, 1000).0);
+    sequential(&good.file, inspect(&good.file, 1000).0, TOTAL);
     assert_eq!(good.patches, [(46, 18), (64, 18), (12, 6), (26, 16), (21, 5)]);
     for n in 1..=good.patches.len() {
         let failed = encode(&pcm, Some(n));
         assert_eq!(failed.patches, good.patches[..n]);
         let (offset, len) = good.patches[n - 1];
+        // Even a verified digest cannot stand in for a successful finish.
+        if offset == 21 {
+            assert_eq!(prefix42(&failed.file).unwrap().total(), None);
+            let leftover = checked(&failed.file, 1001, 1, TOTAL, &mut points).unwrap();
+            assert_eq!(leftover.digest, DigestStatus::Verified);
+        }
         println!("patch n={n} offset={offset} bytes={len} rejected=true poisoned=true");
     }
 }
@@ -264,28 +316,55 @@ fn playback() {
                 let mut file = signal::stream(lpc, slots, unknown);
                 let (src, table) = inspect(&file, revision);
                 assert_eq!(src.info.total(), (!unknown).then_some(TOTAL as u64));
-                let pcm = sequential(&file, src);
+                let pcm = sequential(&file, src, TOTAL);
                 let mut loaded = [Point::default(); 4];
                 let ordinary = table.map(|t| load_table(src, t, &mut loaded).unwrap());
                 assert_eq!(ordinary.map_or(0, |idx| idx.points().len()), slots);
 
                 let mut points = [Point::default(); 96];
-                let report = checked(&file, revision, &mut points).unwrap();
+                let report = checked(&file, revision, 1, TOTAL, &mut points).unwrap();
                 assert_eq!(report.digest, DigestStatus::Absent);
                 assert_eq!(report.frames, 96);
                 assert!(report.index.anchored());
                 assert_eq!(report.index.points().len(), 96);
+                let mut sparse = [Point::default(); 16];
+                let sparse = checked(&file, revision, 6, TOTAL, &mut sparse).unwrap();
+                let retained: Vec<_> = sparse.index.points().iter().map(|p| p.sample).collect();
+                assert_eq!(retained, (0..TOTAL as u64).step_by(6 * BLOCK).collect::<Vec<_>>());
                 let label = format!("lpc={lpc} slots={slots} unknown={unknown}");
                 for (strict, index) in [(false, ordinary), (true, Some(report.index))] {
-                    Playback { file: &file, pcm: &pcm, src, index, strict, label: &label }.exercise();
+                    Playback { file: &file, pcm: &pcm, src, index, strict, label: &label }.exercise(Some(report.index));
                 }
 
                 file[26..42].fill(0xa5);
-                let Err(fault) = checked(&file, revision + 1, &mut points) else {
+                let Err(fault) = checked(&file, revision + 1, 1, TOTAL, &mut points) else {
                     panic!("accepted incorrect digest");
                 };
                 assert_eq!(fault.rule, "D.Mismatch");
             }
         }
+    }
+}
+
+#[test]
+fn short_tail() {
+    let total = TOTAL - 137;
+    let original = std::array::from_fn(|c| (0..total).map(|i| signal::sample(c, i)).collect());
+    let sink = encode(&original, None);
+    let (src, table) = inspect(&sink.file, 1002);
+    assert_eq!(src.info.total(), Some(total as u64));
+    let pcm = sequential(&sink.file, src, total);
+    let mut loaded = [Point::default(); 4];
+    let ordinary = load_table(src, table.unwrap(), &mut loaded).unwrap();
+    let mut points = [Point::default(); 24];
+    let report = checked(&sink.file, 1002, 1, total, &mut points).unwrap();
+    assert_eq!(report.digest, DigestStatus::Verified);
+    for (strict, index) in [(false, ordinary), (true, report.index)] {
+        let view = Playback { file: &sink.file, pcm: &pcm, src, index: Some(index), strict, label: "short_tail=true" };
+        let mut suffix = vec![0; 8192];
+        let mut cursor = Cursor::new(src, &mut suffix).unwrap();
+        view.read(&mut cursor, "last_short", Some(total - 1), 1);
+        view.read(&mut cursor, "end", None, 0);
+        view.request(&mut cursor, "past_short", None, 1, Some(Failure::PastEnd));
     }
 }

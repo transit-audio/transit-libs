@@ -75,8 +75,14 @@ prefix. The reader requires at least one audio frame, as specified in
 
 A refused append charges inspection work and preserves the ability to
 finish earlier audio. A failed or abandoned outstanding write poisons
-the writer. Keep the file private until finish succeeds. Patching the
-table, byte bounds, digest and total is not atomic. See the
+the writer. Write to a temporary file. Rename it to the destination
+only after the finish operation returns `WriteStep::Done(summary)`
+and the sink closes successfully. Discard failed output even if it
+opens and verifies. Patching the table, byte bounds, digest and total
+is not atomic. A prefix ending on a frame boundary can be a valid
+shorter stream with unknown length. If the final total patch fails,
+the complete audio can even match the stored digest. Verification
+cannot tell whether the writer finished. See the
 [writer contract](docs/adr/0003-writer.md).
 
 ### Writer diagnostics
@@ -452,16 +458,21 @@ cargo test --locked --release -p transit-audio-file-flac --test adapter -- --noc
 ~~~
 
 Each read prints requests, bytes and work charged by the operation.
-The strict rows use a separately verified index with one point per frame.
-They exclude the cost of preparing it. A cold ordinary seek may walk
-from the origin or from a sparse table point. Reuse the cursor for
-continuations. A successful read alone cannot establish a digest match.
+Requested windows can overlap. Their sum can exceed the file size.
+An ordinary seek may walk from the origin or a sparse table point,
+or use bisection. Reuse the cursor for continuations.
 
-Separate authors constructed the signals from RFC 9639 and the adapter
-from the public API and README. Their command logs were checked for
-access outside the assigned inputs. This was procedural isolation.
-All 12 generated streams also decoded to the expected integer planes
-with the external FLAC 1.5.0 command line decoder.
+The strict rows exclude the cost of verifying the file and preparing
+one index point per frame. For this writer's completed output, reserve
+`total.div_ceil(4096)` points at stride one. For unknown totals or
+variable blocks, count frames first or handle `B.Storage` and retry
+within a memory budget. Require `DigestStatus::Verified` from verification
+if the import needs a matching audio digest. Anchored reads can succeed
+when the digest is absent.
+
+The package uses synthetic examples. It includes no example bytes from
+RFC 9639 or external conformance files. See the
+[source record](docs/adr/0001-contract.md).
 
 ### Measure the read path
 
