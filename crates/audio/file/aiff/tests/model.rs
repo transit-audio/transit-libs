@@ -66,7 +66,7 @@ fn pair(x: i32) -> [Sample; 2] {
 fn either_indication_of_audio_blocks_immediate_finish() {
     let frame = pair(123);
     for retry in [false, true] {
-        for (channels, frames, samples) in [(2, 0, &frame[..]), (2, 1, &[][..]), (1, 1, &frame[..1])] {
+        for (channels, frames, samples) in [(2, 0, &frame[..]), (2, 1, &[][..]), (1, 1, &frame[..1]), (0, 1, &frame[..1])] {
             let (mut writer, calls) = open(None);
             writer.append(2, 1, &frame, &mut [0; 6]).unwrap();
             let before = calls.get();
@@ -76,6 +76,9 @@ fn either_indication_of_audio_blocks_immediate_finish() {
                 writer.append(channels, frames, samples, &mut [0; 6])
             };
             let cause = refused.unwrap_err();
+            assert_eq!(format!("{:?}", writer.finish().unwrap_err()), format!("{cause:?}"));
+            let alias = writer.accepted() + 65_536;
+            assert!(matches!(writer.retry_append(alias, 2, 1, &frame, &mut [0; 6]), Err(Failure::Retry)));
             assert_eq!(format!("{:?}", writer.finish().unwrap_err()), format!("{cause:?}"));
             assert_eq!(writer.accepted(), 1);
             assert_eq!(calls.get(), before);
@@ -549,6 +552,7 @@ fn only_open_writers_can_hold_or_recover() {
         };
         let writes = calls.get();
         let usage = writer.usage();
+        writer.fit(1).unwrap_err();
         writer.begin().unwrap_err();
         writer.append(2, 1, &frame, &mut scratch).unwrap_err();
         writer.retry_append(1, 2, 1, &frame, &mut scratch).unwrap_err();
@@ -558,5 +562,43 @@ fn only_open_writers_can_hold_or_recover() {
         assert_eq!(writer.usage(), usage);
         assert_eq!(calls.get(), writes);
         Model { audio: vec![42], ..Model::default() }.check_file(size, writer.into_inner());
+    }
+}
+
+#[test]
+fn finish_pads_then_patches_frame_count_sound_and_form_in_order() {
+    struct Log(Vec<(u64, Vec<u8>)>);
+
+    impl Sink for Log {
+        type Failure = ();
+
+        fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<usize, ()> {
+            self.0.push((offset, bytes.to_vec()));
+            Ok(bytes.len())
+        }
+    }
+
+    for prefix in [false, true] {
+        for frames in [1u32, 2] {
+            let mut writer = Writer::new(Log(Vec::new()), Format::Aiff24, 1, NonZeroU32::new(48_000).unwrap(), SizeMode::Strict, generous());
+            writer.begin().unwrap();
+            writer.append(1, frames, &pair(5)[..frames as usize], &mut [0; 6]).unwrap();
+            if prefix {
+                writer.append(1, 1, &[], &mut []).unwrap_err();
+                writer.finish_prefix().unwrap();
+            } else {
+                writer.finish().unwrap();
+            }
+            let writes = writer.into_inner().0;
+            let payload = writes.iter().position(|(offset, _)| *offset == 54).unwrap();
+            let mut patches = Vec::new();
+            if frames == 1 {
+                patches.push((57, vec![0]));
+            }
+            patches.push((22, frames.to_be_bytes().to_vec()));
+            patches.push((42, (8 + 3 * frames).to_be_bytes().to_vec()));
+            patches.push((4, (46 + 3 * frames + frames % 2).to_be_bytes().to_vec()));
+            assert_eq!(&writes[payload + 1..], patches);
+        }
     }
 }

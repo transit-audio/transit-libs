@@ -462,7 +462,7 @@ fn retry_trace(format: Format, n: usize) {
         let cause = w.append(&all).err().unwrap();
         assert_eq!(cause.rule, "W.Fit");
         assert_eq!(w.refusal(), Some(WriteLimit::Samples));
-        for wrong in [0, 2, 4, 3 * u64::from(format.channels), u64::MAX] {
+        for wrong in [0, 2, 4, 3 * u64::from(format.channels), 3 + (1_u64 << 32), u64::MAX] {
             if wrong != 3 {
                 assert_eq!(w.retry_append(wrong, &tail).err().unwrap().rule, "W.State");
                 assert_eq!(w.samples(), 3);
@@ -480,6 +480,49 @@ fn retry_trace(format: Format, n: usize) {
         assert_eq!(report.frames, limits.samples.div_ceil(4096));
         assert_eq!(sink, encode(format, limits, &all));
     });
+}
+
+#[test]
+fn missing_planes_hold_the_accepted_frame() {
+    session(WORK, |w| {
+        let mut sink = Vec::new();
+        drive(w.open(None, &[]).unwrap(), &mut sink, Complete).unwrap();
+        drive(w.append(&[&[7], &[-7]]).unwrap(), &mut sink, Complete).unwrap();
+        let cause = w.append(&[]).err().unwrap();
+        assert_eq!(cause.rule, "W.Range");
+        assert_eq!(w.samples(), 1);
+        assert_eq!(w.finish().err().unwrap(), cause);
+        let prefix = drive(w.finish_prefix().unwrap(), &mut sink, Complete).unwrap();
+        assert_eq!(prefix.summary.samples, 1);
+        assert_eq!(sink, reference(&[7], &[-7]));
+    });
+}
+
+#[test]
+fn refusal_identifies_the_offending_plane() {
+    for channels in [2, 8] {
+        let format = Format { channels, ..STEREO };
+        for channel in 0..channels {
+            for bad in [&[0, 32768][..], &[0, -32769], &[0]] {
+                // Lengths are compared with the first plane.
+                if channel == 0 && bad.len() == 1 {
+                    continue;
+                }
+                configured(format, LIMITS, |w| {
+                    let mut sink = Vec::new();
+                    drive(w.open(None, &[]).unwrap(), &mut sink, Complete).unwrap();
+                    let mut planes = vec![&[0, 1][..]; usize::from(channels)];
+                    planes[usize::from(channel)] = bad;
+                    let cause = w.append(&planes).err().unwrap();
+                    assert_eq!((cause.rule, cause.channel), ("W.Range", Some(channel)));
+                    let retry = w.retry_append(0, &planes).err().unwrap();
+                    assert_eq!((retry.rule, retry.channel), ("W.Range", Some(channel)));
+                    assert_eq!(w.samples(), 0);
+                    assert_eq!(w.finish().err().unwrap(), cause);
+                });
+            }
+        }
+    }
 }
 
 #[test]

@@ -325,16 +325,9 @@ impl<S: Sink> Writer<S> {
         samples: &[Sample],
         scratch: &mut [u8],
     ) -> core::result::Result<(), WriteError<S::Failure>> {
-        if self.state != State::Active {
-            return Err(Error::Closed.into());
-        }
-        let admission = match (retry_frame, self.refused) {
-            (None, Some(first)) => Err(first),
-            (Some(at), held) if held.is_none() || at != self.frames => Err(Refusal::Retry),
-            _ => self.prepare(channels, frames, samples, scratch),
-        };
+        let admission = self.admit(retry_frame, channels, frames, samples, scratch);
         let (size, len) = admission.inspect_err(|&cause| {
-            if frames != 0 || !samples.is_empty() {
+            if self.state == State::Active && (frames != 0 || !samples.is_empty()) {
                 self.refused.get_or_insert(cause);
             }
         })?;
@@ -344,7 +337,22 @@ impl<S: Sink> Writer<S> {
         Ok(())
     }
 
-    fn prepare(&mut self, channels: u16, frames: u32, samples: &[Sample], scratch: &mut [u8]) -> core::result::Result<(Size, usize), Refusal> {
+    fn admit(
+        &mut self,
+        retry_frame: Option<u32>,
+        channels: u16,
+        frames: u32,
+        samples: &[Sample],
+        scratch: &mut [u8],
+    ) -> core::result::Result<(Size, usize), Refusal> {
+        if self.state != State::Active {
+            return Err(Error::Closed.into());
+        }
+        match (retry_frame, self.refused) {
+            (None, Some(first)) => return Err(first),
+            (Some(at), held) if held.is_none() || at != self.frames => return Err(Refusal::Retry),
+            _ => {}
+        }
         if channels != self.channels || frames == 0 || samples.len() as u64 != u64::from(channels) * u64::from(frames) {
             return Err(Error::Shape.into());
         }

@@ -427,15 +427,9 @@ impl<'a> Writer<'a> {
     }
 
     fn submit<'w>(&'w mut self, retry_frame: Option<u64>, planes: &'w [&'w [i32]]) -> Result<Operation<'w, 'a, ()>, Fault> {
-        self.enter(State::Ready)?;
-        let audio = !self.empty(planes);
-        let admission = match retry_frame {
-            Some(at) if self.refused.is_none() || at != self.samples || !audio => Err(fault("W.State", self.end, 0)),
-            Some(_) => self.preflight(planes),
-            None => self.check_refusal().and_then(|()| self.preflight(planes)),
-        };
+        let admission = self.admit(retry_frame, planes);
         // A returned operation can be forgotten before its first step.
-        if audio && self.refused.is_none() {
+        if self.state == State::Ready && self.refused.is_none() && !self.empty(planes) {
             let cause = admission.err().unwrap_or_else(|| fault("W.Unfinished", self.end, 0));
             self.refused = Some((cause, self.limit));
         }
@@ -445,7 +439,13 @@ impl<'a> Writer<'a> {
         }))
     }
 
-    fn preflight(&mut self, planes: &[&[i32]]) -> Result<(), Fault> {
+    fn admit(&mut self, retry_frame: Option<u64>, planes: &[&[i32]]) -> Result<(), Fault> {
+        self.enter(State::Ready)?;
+        match retry_frame {
+            Some(at) if self.refused.is_none() || at != self.samples || self.empty(planes) => return Err(fault("W.State", self.end, 0)),
+            Some(_) => {}
+            None => self.check_refusal()?,
+        }
         if planes.len() != usize::from(self.f.channels) {
             return Err(detail("W.Range", self.end, self.f.channels.into(), planes.len() as u64));
         }
