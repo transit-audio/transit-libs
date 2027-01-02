@@ -79,3 +79,21 @@ availability columns distinguish no hit from missing readings at the
 budgets and end. Both sides use exact rational comparisons. Half by 3/6/12
 and settled by 12/24 are descriptive reporting thresholds only. No adoption
 limit is implied. The label carries the 12-Clock halfway budget.
+
+## Check the public Rust consumer
+
+From the root, compare the [consumer](../../crates/midi/clock/examples/consumer.rs)
+with the replay used by the scorer. The example takes trusted test rows
+from this driver. Use the trace parser for external inputs.
+
+```sh
+cargo test --locked -p transit-midi-clock --example consumer
+cargo build --release --locked -p transit-midi-clock --example source_trace --example consumer
+python -B tools/clock-comparison/consumer.py target/release/examples/source_trace target/release/examples/consumer
+```
+
+The driver checks all 19 words, exact period choice and current support
+after each input for both profiles and stamp policies. A subscriber
+joins at the 48th delivered Clock. Explicit loss records and a poll
+are exercised separately from S1. Both paths use the same estimator.
+Agreement checks application wiring and snapshot interpretation only.

@@ -16,10 +16,25 @@ assert!(view.lost(500_000_001));
 
 The example demonstrates arithmetic. Select settings against measured arrivals and independent timing truth. See the [contract](docs/adr/0001-contract.md).
 
+Map device stamps and receipt times to one monotonic nanosecond timeline
+before comparing them. Preserve the original event time for cadence and
+the receipt time for silence. A shared unit alone does not align two
+clocks. Allocate a fresh generation for each reopen, even after a device
+returns. The source checks only against the current generation.
+
+For the optional trigger, `residual_ns` is a duration. The other three
+fields use 65,536 units per whole. For example, 16,384 means a quarter
+of the period for `fraction`, of the threshold for `growth` and of the
+shorter interval for `consistency`.
+
 Pin the same crate revision at both ends of a snapshot transfer.
 The twelve cadence words have no version tag, including when embedded
 in a source observation. Older readers can reject a new status bit
 only when that event first occurs.
+The 19 source words describe one observation. They cannot restore
+the running estimator. A late cadence subscriber can read a coherent
+copy of the 12 cadence words with `Snapshot::from_words`. Keep the
+original producer running. See the offline consumer example.
 
 For transport silence use monotonic receipt times, including on timestamp
 rollback. Supply the old timeline's final time to `reopen`. Choose
