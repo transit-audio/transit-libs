@@ -17,8 +17,13 @@ recovery state, phase pair and any quarantine. Restart the quarantine
 interval count at zero as for other breaks. Do not report loss.
 
 Consume the remembered Stop on that Start or Continue, any accepted Clock
-(including rollback), unknown loss or reopen. A known watermark increase
-after Stop also proves intervening Clock activity, including at Start or Continue.
+(including rollback), unknown loss or reopen. For each source, supply
+the cumulative Clock count on every control or on none. With a known
+Stop watermark, a later increase proves intervening Clock activity,
+including at Start or Continue. Without watermarks only delivered
+Clocks establish activity. If callers mix modes, a count supplied
+after an unmarked Stop can include earlier omissions. An increase
+over the last known count cancels the match even in that case.
 An unknown watermark alone supplies no evidence of activity. Position
 alone, polling and rejected inputs do not cancel the match. Repeated Stop
 starts a new observation span.

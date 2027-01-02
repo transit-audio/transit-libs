@@ -33,6 +33,12 @@ waits for a fresh interval before reporting tempo. During that wait,
 `source.cadence().last_admission()` still provides the historical period
 and timestamp. Clock activity while stopped or a Start without a
 matching Stop preserves the fit. Keep the same source and serial sequence.
+For each source, give a Clock watermark on every control or on none.
+An increase over a known Stop watermark proves activity during the stop.
+If Stop has no watermark, a later count can include earlier omissions
+and incorrectly preserve the fit. With no watermarks, only delivered
+Clocks show activity.
+
 After a silent pause or unknown loss, the first returning Clock still
 faces the interval floor against the previous arrival. A tied or short
 return within the 255-interval span requires 24 clean intervals.

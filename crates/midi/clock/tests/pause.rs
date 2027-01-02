@@ -298,6 +298,59 @@ fn repeated_starts_and_loss_between_controls() {
 }
 
 #[test]
+fn omissions_before_stop_only_have_a_location_with_consistent_watermarks() {
+    for resume in [Message::Start, Message::Continue] {
+        for (stop, next, preserved) in [(Some(6), Some(6), false), (None, None, false), (None, Some(6), true), (Some(6), Some(7), true)] {
+            let mut r = Replay::new(false);
+            r.send(0, Input::Control { message: Message::Start, watermark: stop.map(|_| 0) });
+            r.prime(false);
+            let before = r.source.cadence();
+            r.send(101 * MS, Input::Control { message: Message::Stop, watermark: stop });
+            r.send(400 * MS, Input::Control { message: resume, watermark: next });
+            if preserved {
+                assert_eq!(r.source.cadence(), before);
+            } else {
+                assert_eq!(r.source.cadence().points(), 0);
+                assert_eq!(r.source.cadence().last_admission(), before.last_admission());
+            }
+        }
+    }
+}
+
+#[test]
+fn rollback_while_stopped_cancels_the_silent_match() {
+    let mut r = Replay::new(true);
+    r.send(0, Input::Control { message: Message::Start, watermark: None });
+    r.prime(false);
+    r.send(61 * MS, Input::Control { message: Message::Stop, watermark: None });
+    r.serial += 1;
+    r.send(62 * MS, Input::Clock { serial: r.serial, stamp_ns: 59 * MS });
+    let before = r.source.cadence();
+    assert!(before.events().rollback);
+    assert_eq!(before.points(), 4);
+    // No control watermark can independently signal the intervening Clock.
+    r.send(63 * MS, Input::Control { message: Message::Start, watermark: None });
+    assert_eq!(r.source.cadence(), before);
+}
+
+#[test]
+fn repeated_stop_and_poll_leave_the_silent_match_armed() {
+    for repeat in [false, true] {
+        let mut r = Replay::new(false);
+        r.prime(true);
+        let before = r.source.cadence();
+        r.control(61 * MS, Message::Stop);
+        if repeat {
+            assert_eq!(r.control(62 * MS, Message::Stop), Action::AlreadyStopped);
+        }
+        assert_eq!(r.source.poll(1, 100 * MS), Ok(None));
+        assert_eq!(r.source.cadence(), before);
+        r.control(120 * MS, Message::Start);
+        assert_eq!(r.source.cadence().points(), 0);
+    }
+}
+
+#[test]
 fn controls_inside_one_interval_and_rejected_clock() {
     let mut r = Replay::new(false);
     r.prime(true);
