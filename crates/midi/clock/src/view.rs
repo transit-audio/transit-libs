@@ -16,6 +16,18 @@ pub enum PeriodChoice {
     Held { period: Period, admitted_ns: u64 },
 }
 
+/// Observations behind a current period. A full window does not prove regular timing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Support {
+    /// Intervals between retained observations.
+    pub intervals: u8,
+    /// Configured interval capacity.
+    pub window: u8,
+    /// At least one serial between retained points is absent from the fit.
+    /// This can follow a timestamp rollback even if every pulse arrived.
+    pub bridged: bool,
+}
+
 /// Diagnostics and historical admission survive a withdrawal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Snapshot {
@@ -127,8 +139,8 @@ impl Snapshot {
     pub fn window_intervals(self) -> u8 {
         self.width
     }
-    /// Intervals between retained observations. This describes the support
-    /// of a current fit only, never the history behind a held period.
+    /// Intervals between retained observations, even during withdrawal.
+    /// This does not describe the history behind a held period.
     pub fn retained_intervals(self) -> u8 {
         self.points.saturating_sub(1)
     }
@@ -155,6 +167,13 @@ impl Snapshot {
     }
     pub fn period(self, now: u64) -> Option<Period> {
         self.raw.filter(|_| self.current && !self.lost(now))
+    }
+    /// Support for [Self::period] at the same instant. Returns None before
+    /// admission, during withdrawal and on expiry, even with a full buffer.
+    pub fn current_support(self, now_ns: u64) -> Option<Support> {
+        self.period(now_ns)?;
+        let intervals = self.retained_intervals();
+        Some(Support { intervals, window: self.window_intervals(), bridged: self.serial_span() > intervals })
     }
     /// Prefer the current fit, otherwise hold the last admission if any.
     /// Use the same timestamp domain as [Self::period].

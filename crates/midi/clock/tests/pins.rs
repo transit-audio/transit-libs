@@ -1,4 +1,4 @@
-use transit_midi_clock::{Estimator, Refusal, Settings, Snapshot, Trigger};
+use transit_midi_clock::{Estimator, Refusal, Settings, Snapshot, Support, Trigger};
 
 fn start() -> Estimator {
     Estimator::new(
@@ -55,6 +55,7 @@ fn gap_rollback_and_reset() {
     c.pulse(1, 3, 60_000_000).unwrap();
     assert_eq!(c.snapshot().bpm(60_000_000), Some(125.0));
     assert_eq!(c.snapshot().serial_span(), 3);
+    assert_eq!(c.snapshot().current_support(60_000_000), Some(Support { intervals: 2, window: 12, bridged: true }));
     c.pulse(1, 259, 61_000_000).unwrap();
     assert!(c.snapshot().events().span_eviction);
     assert!(c.snapshot().events().known_gap);
@@ -188,18 +189,38 @@ fn step_or_single_outlier() {
             c.pulse(1, i as u64, ns).unwrap();
         }
         assert!(c.snapshot().pending_step());
+        let pending = c.snapshot();
+        assert_eq!(pending.retained_intervals(), 3);
+        assert_eq!((pending.words()[11] >> 5) & 31, 3);
+        assert_eq!(pending.current_support(70_000_000), None);
         assert_eq!(c.snapshot().period(70_000_000), None);
         c.pulse(1, 5, t).unwrap();
         assert_eq!(c.snapshot().events().truncated, truncated);
         assert_eq!(c.snapshot().points(), if truncated { 3 } else { 6 });
         assert_eq!(c.snapshot().window_intervals(), 12);
         assert_eq!(c.snapshot().retained_intervals(), if truncated { 2 } else { 5 });
+        assert_eq!(c.snapshot().current_support(t).unwrap().intervals, if truncated { 2 } else { 5 });
     }
+}
+
+#[test]
+fn support_measures_observations_even_when_spacing_is_irregular() {
+    let mut c = Estimator::new(1, Settings::new(12, 1_250_000, None).unwrap());
+    assert_eq!(c.snapshot().current_support(0), None);
+    for i in 0..=11 {
+        c.pulse(1, i, i * 14_000_000).unwrap();
+    }
+    let now = 11 * 14_000_000 + 101_000_000;
+    c.pulse(1, 12, now).unwrap();
+    assert_eq!(c.snapshot().current_support(now), Some(Support { intervals: 12, window: 12, bridged: false }));
+    c.unknown_loss(1).unwrap();
+    assert_eq!(c.snapshot().current_support(now), None);
 }
 
 #[test]
 fn full_window_survives_transfer_and_ages_out_a_serial_gap() {
     assert_eq!(Snapshot::default().window_intervals(), 0);
+    assert_eq!(Snapshot::default().current_support(0), None);
     for width in 2..=24 {
         let mut c = Estimator::new(1, Settings::new(width, 1_250_000, None).unwrap());
         let gap = width + 2;
@@ -214,6 +235,13 @@ fn full_window_survives_transfer_and_ages_out_a_serial_gap() {
             assert_eq!(s.retained_intervals() == s.window_intervals(), i >= width);
             let bridged = (gap..gap + width).contains(&i);
             assert_eq!(s.serial_span(), i.min(width) + u8::from(bridged));
+            let expected = (i > 0).then_some(Support { intervals: i.min(width), window: width, bridged });
+            assert_eq!(s.current_support(now), expected);
+            if i == width {
+                assert_eq!(s.current_support(now + 480_000_000), expected);
+                assert_eq!(s.current_support(now + 480_000_001), None);
+                assert_eq!(s.retained_intervals(), width);
+            }
         }
     }
 }

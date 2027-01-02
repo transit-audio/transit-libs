@@ -91,6 +91,7 @@ fn silent_return_preserves_history_expiry_and_opening() {
                 r.control(t, Message::Continue);
                 let cut = r.source.cadence();
                 assert_eq!(cut.points(), 0);
+                assert_eq!(cut.current_support(t), None);
                 assert_eq!((cut.retained_intervals(), cut.window_intervals()), (0, 12));
                 assert!(matches!(cut.period_choice(t), Some(transit_midi_clock::PeriodChoice::Held { .. })));
                 assert_eq!(cut.last_admission(), before.last_admission());
@@ -109,6 +110,7 @@ fn silent_return_preserves_history_expiry_and_opening() {
                 assert!(matches!(r.clock(t + 20 * MS), Action::Advanced { resumed: false, .. }));
                 assert_eq!(r.source.cadence().bpm(t + 20 * MS), Some(125.0));
                 let resumed = r.source.cadence();
+                assert_eq!(resumed.current_support(t + 20 * MS).unwrap().intervals, 1);
                 assert_eq!((resumed.retained_intervals(), resumed.window_intervals()), (1, 12));
             }
         }
