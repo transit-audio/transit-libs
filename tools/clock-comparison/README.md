@@ -1,0 +1,71 @@
+# MIDI Clock comparison set S1
+
+These are synthetic inputs for a paired replay. The [manifest](manifest.csv)
+pins the trace, optional truth, Gaussian seed and reporting budgets before
+comparison. SHA-256 covers literal bytes including LF. The driver also pins
+the manifest. Keep private traces, readings and reports outside the checkout.
+
+## Run from the repository root
+
+Use Python 3.10+ and append .exe to source_trace on Windows.
+
+```sh
+cargo build --locked --release -p transit-midi-clock --example source_trace
+python -B tools/clock-comparison/generate.py
+python -B tools/clock-comparison/check.py target/release/examples/source_trace
+```
+
+The generator verifies by default. Its --write mode is for reconstruction.
+The check uses the line profile's event replay as a stand-in and exercises
+the scorer, both reopening modes, budget boundaries and a digest refusal.
+It cannot establish agreement with an independent estimator.
+
+Supply one amended midi-reading 1 file per trace under READINGS, matching
+the stem and using the .readings extension. Hash the complete midi-capture
+envelope even if an adapter strips the envelope for replay. Include exactly
+one row per Clock in order, keyed by generation and serial. A truth line
+number counts physical lines from one, including both headers.
+
+For detailed JSON on individual cases use the [scorer](../../crates/midi/clock/examples/capture.py).
+
+```sh
+python -B crates/midi/clock/examples/capture.py --exe target/release/examples/source_trace --trace tools/clock-comparison/fixtures/steady-120.trace --external READINGS/steady-120.readings
+python -B crates/midi/clock/examples/capture.py --exe target/release/examples/source_trace --trace tools/clock-comparison/fixtures/step-120-144.trace --external READINGS/step-120-144.readings --truth tools/clock-comparison/fixtures/step-120-144.truth
+python -B tools/clock-comparison/compare.py --exe target/release/examples/source_trace --readings READINGS --out summary.csv
+python -B tools/clock-comparison/compare.py --exe target/release/examples/source_trace --private-traces TRACES --readings PRIVATE_READINGS --out private.csv
+```
+
+Private mode reads top-level *.trace files with alphanumeric initial
+characters and assumes no planted labels. The output must be a new file.
+Missing or malformed input aborts the set before output creation.
+
+## Inputs and interpretation
+
+The 38 traces have 768 nominal slots except the 180 BPM grid, which spans
+43 complete 18-interval cycles of 250 ms each. Each cycle has two 12 ms,
+fifteen 14 ms and one 16 ms intervals. Changes follow zero-based slot 96.
+Independent ideal times round to nearest nanosecond, ties to even. The
+Gaussian cases share the same noise sequence on both stamps, clamped
+to preserve receipt order. Millisecond truncation affects only event time.
+Silent stops omit Clocks without advancing serials. A declared omission
+advances the serial. The undeclared case leaves a long interval against
+one serial increment. Reference periods follow the reported serial distance.
+The 100 ms gap is an unlabeled disturbance. Only the 25-period dropout
+plants a stall. The signed two-second ramps report peak error and lag.
+
+Expect 160 CSV rows, one per generation and profile (line or trigger,
+event or receipt). The four availability counts partition observed Clocks.
+Strict absolute difference counts use the external period as denominator
+and only jointly current pairs. JSON columns retain first readings, recovery
+episodes including empty spans, reference scores and label results per side.
+Episode settled_ns is the median of the last available four consecutive
+periods. The episode's within_one_pct is the first hit against that median.
+
+Step columns instead count from one at the first new-tempo Clock. Half
+includes equality at the arithmetic BPM midpoint in the direction of change.
+Settled begins the final uninterrupted run within 1% of target BPM inclusive.
+Any missing reading breaks that run. An empty index means no hit. The
+availability columns distinguish no hit from missing readings at the
+budgets and end. Both sides use exact rational comparisons. Half by 3/6/12
+and settled by 12/24 are descriptive reporting thresholds only. No adoption
+limit is implied. The label carries the 12-Clock halfway budget.
