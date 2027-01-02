@@ -100,6 +100,15 @@ jobs:
       - run: cargo test --locked --release -p transit-midi-clock
       - run: cargo build --locked --release -p transit-midi-clock --example replay
       - run: python tools/verification/cadence_compare.py target/release/examples/replay
+      - run: cargo build --locked --release -p transit-midi-clock --example source_trace
+      - id: s1
+        run: python -B tools/clock-comparison/identity.py target/release/examples/source_trace
+      - if: failure() && steps.s1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: s1-${{ matrix.os }}-${{ matrix.rust }}-${{ github.run_attempt }}
+          path: target/s1-difference/
+          if-no-files-found: ignore
       - if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
         run: cargo run --locked --release -p transit-midi-clock --example cadence_cost
       - run: cargo test --locked --release -p transit-audio-delay
