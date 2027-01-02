@@ -158,6 +158,9 @@ metadata and pass any complete seek table to `verify`.
 Combine the `Span` from `Inspection::table()` and its bytes in a `Table`.
 Use a unique revision per immutable source. Changing the source invalidates
 the inspection, points, cursor and every outstanding operation.
+The reader cannot detect a reused revision number when the declared
+facts match, so a changed frame with a repaired checksum can still be
+delivered as anchored after verification.
 
 ~~~rust
 use transit_audio_file_flac::*;
@@ -246,8 +249,11 @@ Loading checks the structure even for discarded points. Verification
 checks every supplied real target. A broken table can be explicitly
 omitted on retry. A locally checked seek cannot vouch for the rest of
 the stream. A sparse table can require more
-requests than a search without a table. The reader walks the gap from
-a matched point. Classify the retained points before choosing a route.
+requests than a search without a table. After jumping to a later table
+point, the reader walks the gap. When the initial walk has already
+matched the governing point, an ordinary read can still use bounded
+search. A lone point at sample zero therefore costs no extra reads.
+Classify the retained points before choosing a route.
 An unknown tail counts as sparse. Density alone does not guarantee that
 the operation fits the budget. For example, a caller accepting local
 evidence can choose search instead of walking a large gap.

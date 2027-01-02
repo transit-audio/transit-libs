@@ -81,3 +81,18 @@ classification with the caller. A sparse table can cost more requests
 than search. Switching silently changes both cost and evidence. Test both
 numbering forms, forged points, local continuations and budget exhaustion.
 Reopen if consumers need indexed gap search or stronger source identity.
+
+## Origin gap cost correction before adoption
+
+Matching the governing point during the initial walk settles its validity.
+It does not put an ordinary read into table traversal. Disabling search
+at that point turned a single origin entry into a linear walk for every
+far seek. A reviewed workload rose from 129 to 19,294 worst-case requests.
+
+Retire the matched entry and keep the same bounded search available as
+without a table. A probe gives local evidence. Callers requiring sequential
+agreement must use the anchored entry point, which still forbids probes.
+A jump to a later table point still walks the gap. Test the ordinary
+origin case against the no-table request count and route, and retain the
+dense and sparse boundary checks. Reopen if another strategy reduces
+request cost without weakening evidence or hiding table errors.

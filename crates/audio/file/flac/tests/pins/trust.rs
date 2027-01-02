@@ -447,24 +447,6 @@ fn walk_cannot_reach_upper_sample_before_its_byte_offset() {
 }
 
 #[test]
-fn lone_origin_point_preserves_anchored_walk_across_a_large_gap() {
-    let file = data(96, true);
-    let mut slots = [Point::default()];
-    let payload = entry(0, 0, 16);
-    let loaded = load_table(file.src, table(&payload), &mut slots).unwrap();
-    let mut suffix = [0; 16];
-    let mut c = Cursor::new(file.src, &mut suffix).unwrap();
-    let mut out = [GUARD; 19];
-    let (landing, cost) = read(&file, &mut c, Some(1350), Some(loaded), &mut out, CAP).unwrap();
-    assert_eq!((landing.route, landing.evidence), (Route::Origin, Evidence::Anchored));
-    assert_eq!(cost.probes, 0);
-    assert_eq!(out, file.words[1350..1369]);
-    let (forward, cost) = strict(&file, &mut c, None, None, &mut out).unwrap();
-    assert_eq!((forward.evidence, cost.probes), (Evidence::Anchored, 0));
-    assert_eq!(out, file.words[1369..1388]);
-}
-
-#[test]
 fn table_jump_to_declared_last_block_must_reach_physical_end() {
     let mut file = data(4, true);
     file.src.info = prefix42(&info(16, 16, 1, 16, 48000, 32)).unwrap();
@@ -477,4 +459,181 @@ fn table_jump_to_declared_last_block_must_reach_physical_end() {
     let e = read(&file, &mut c, Some(17), Some(loaded), &mut out, CAP).unwrap_err();
     assert_eq!((e.rule, e.byte, e.declared), ("T.Target", 46, Some(0)));
     assert_eq!((c.position(), out), (0, [GUARD]));
+}
+
+#[test]
+fn lone_origin_uses_the_same_bounded_search_as_no_table() {
+    let file = data(96, true);
+    let mut slots = [Point::default()];
+    let payload = entry(0, 0, 16);
+    let loaded = load_table(file.src, table(&payload), &mut slots).unwrap();
+    let mut baseline = None;
+    for index in [None, Some(loaded)] {
+        let mut suffix = [0; 16];
+        let mut c = Cursor::new(file.src, &mut suffix).unwrap();
+        let mut out = [GUARD; 19];
+        let cap = Budget { requests: 32, ..CAP };
+        let (landing, cost) = read(&file, &mut c, Some(1350), index, &mut out, cap).unwrap();
+        assert_eq!((landing.route, landing.evidence), (Route::Bisection, Evidence::FrameChecked));
+        assert_eq!(out, file.words[1350..1369]);
+        assert!(cost.probes > 0);
+        let observed = (cost.requests, cost.bytes, cost.probes);
+        if let Some(expected) = baseline {
+            assert_eq!(observed, expected);
+        }
+        baseline = Some(observed);
+        let mut next = [GUARD; 2];
+        bad(strict(&file, &mut c, None, None, &mut next), "S.Unanchored");
+        assert_eq!((c.position(), next), (1369, [GUARD; 2]));
+    }
+}
+
+#[test]
+fn excessive_total_is_checked_even_without_a_digest() {
+    let mut file = data(4, true);
+    let prefix = info(16, 16, 1, 16, 48000, 70);
+    file.bytes[8..42].copy_from_slice(&prefix[8..42]);
+    file.src.info = prefix42(&file.bytes).unwrap();
+    assert!(file.src.info.digest().is_none());
+    bad(count_all(&file, CAP), "F.Total");
+    let mut mem = Memory::default();
+    let mut op = verify(file.src, None, &mut [], 1, mem.workspace(), CAP).unwrap();
+    let fault = drive!(op, file, CAP).err().unwrap();
+    assert_eq!(fault.rule, "F.Total");
+}
+
+fn dense_ambiguous(historical: bool) -> Data {
+    let mut file = ambiguous_origin(historical, 48);
+    let second = if historical { 32 } else { 48 };
+    file.table.extend(entry(48, 106, second));
+    file.table.extend(entry(48 + u64::from(second), 116 + 2 * u64::from(second), 5));
+    file.bytes[45] = 54;
+    file.bytes.splice(46..64, file.table.iter().copied());
+    file.src.audio += 36;
+    file.src.extent += 36;
+    file
+}
+
+fn read_ambiguous_point(file: &Data, index: Index<'_>, target: u64) -> Result<(), Fault> {
+    let mut suffix = [0; 64];
+    let mut cursor = Cursor::new(file.src, &mut suffix).unwrap();
+    let mut out = [GUARD; 2];
+    let mut stage = [0; 2];
+    let mut planes = [&mut out[..]];
+    let mut math = [0; 64];
+    let mut samples = [0; 64];
+    let mut pack = [0; 2];
+    let ws = wide_memory(&mut math, &mut samples, &mut pack);
+    let mut op = cursor.read(Some(target), Some(index), &mut planes, &mut stage, ws, CAP)?;
+    match drive!(op, file, CAP) {
+        Ok((landing, _)) => {
+            assert_eq!(landing.first, target);
+            assert_eq!(out, file.words[target as usize..target as usize + 2]);
+            Ok(())
+        }
+        Err(e) => {
+            assert_eq!(op.cost().frames, 1);
+            assert_eq!((cursor.position(), out), (0, [GUARD; 2]));
+            Err(e)
+        }
+    }
+}
+
+#[test]
+fn every_dense_point_agrees_with_resolved_numbering() {
+    for historical in [false, true] {
+        let file = dense_ambiguous(historical);
+        let mut slots = [Point::default(); 3];
+        let index = load_table(file.src, table(&file.table), &mut slots).unwrap();
+        assert_eq!(index.points().len(), 3);
+        for p in index.points() {
+            read_ambiguous_point(&file, index, p.sample + 1).unwrap();
+        }
+        let mut math = [0; 64];
+        let mut samples = [0; 64];
+        let mut pack = [0; 2];
+        let ws = wide_memory(&mut math, &mut samples, &mut pack);
+        let mut op = verify(file.src, Some(table(&file.table)), &mut [], 1, ws, CAP).unwrap();
+        assert_eq!(drive!(op, file, CAP).unwrap().0.frames, 3);
+        let second = if historical { 32 } else { 48 };
+        for row in [entry(47, 106, second), entry(48, 105, second)] {
+            let index = load_table(file.src, table(&row), &mut slots).unwrap();
+            let e = bad(read_ambiguous_point(&file, index, 49), "T.Target");
+            assert_eq!((e.byte, e.declared), (46, Some(0)));
+        }
+    }
+}
+
+#[test]
+fn short_table_point_must_be_final_and_reach_known_total() {
+    let file = data(4, true);
+    let unknown = data(4, false);
+    let mut slots = [Point::default(); 2];
+    let last = entry(64, 168, 5);
+    load_table(file.src, table(&last), &mut slots).unwrap();
+    let premature = entry(64, 168, 4);
+    let e = bad_table(file.src, &premature, &mut slots);
+    assert_eq!((e.rule, e.declared), ("T.Target", Some(0)));
+    let nonlast = [entry(16, 42, 5), last].concat();
+    let e = bad_table(unknown.src, &nonlast, &mut slots);
+    assert_eq!(e.rule, "T.Target");
+    let at_end = entry(64, file.src.extent - file.src.audio, 5);
+    let e = bad_table(file.src, &at_end, &mut slots);
+    assert_eq!((e.rule, e.declared), ("T.Offset", Some(0)));
+}
+
+#[test]
+fn successor_header_exhausts_bytes_with_work_available() {
+    let mut file = data(4, true);
+    file.src.limits.frame_bytes = 42;
+    let mut suffix = [0; 16];
+    let mut c = Cursor::new(file.src, &mut suffix).unwrap();
+    let mut out = [GUARD; 3];
+    let mut planes = [&mut out[..]];
+    let mut stage = [0; 3];
+    let mut mem = Memory::default();
+    let cap = Budget { bytes: 43, ..CAP };
+    let mut op = c.read(Some(0), None, &mut planes, &mut stage, mem.workspace(), cap).unwrap();
+    let Step::Read { offset, len } = op.step(REV, None).unwrap() else { panic!("missing first frame") };
+    assert_eq!((offset, len), (file.src.audio, 42));
+    let mut input = &file.bytes[offset as usize..offset as usize + len];
+    loop {
+        match op.step(REV, Some(input)) {
+            Ok(Step::Read { offset, len }) => {
+                assert_eq!((offset, len), (file.src.audio + 42, 1));
+                assert_eq!((op.cost().requests, op.cost().bytes), (2, 43));
+                input = &file.bytes[offset as usize..offset as usize + len];
+            }
+            Ok(Step::Done(_)) => panic!("missing successor proof"),
+            Err(e) => {
+                budget_fault(e, Counter::Bytes);
+                break;
+            }
+        }
+    }
+    assert_eq!((c.position(), out), (0, [GUARD; 3]));
+}
+
+#[test]
+fn strict_index_checks_precede_requests_and_point_to_byte_zero() {
+    let file = data(4, true);
+    let mut slots = [Point::default(); 5];
+    let mut mem = Memory::default();
+    let mut prep = verify(file.src, None, &mut slots, 1, mem.workspace(), CAP).unwrap();
+    let index = drive!(prep, file, CAP).unwrap().0.index;
+    let src = Source { revision: REV + 1, ..file.src };
+    let mut suffix = [0; 16];
+    let mut cursor = Cursor::new(src, &mut suffix).unwrap();
+    for (hint, rule) in [(None, "S.Unanchored"), (Some(index), "S.Changed")] {
+        let mut out = [GUARD; 3];
+        let mut planes = [&mut out[..]];
+        let mut stage = [0; 3];
+        let mut work = Memory::default();
+        let e = match cursor.read_anchored(Some(19), hint, &mut planes, &mut stage, work.workspace(), CAP) {
+            Err(e) => e,
+            Ok(mut op) => op.step(src.revision, None).err().unwrap(),
+        };
+        assert_eq!((e.rule, e.byte), (rule, 0));
+        assert_eq!((cursor.position(), out), (0, [GUARD; 3]));
+    }
 }

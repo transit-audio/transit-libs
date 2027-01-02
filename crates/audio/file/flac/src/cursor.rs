@@ -376,8 +376,6 @@ impl Delivery<'_, '_, '_> {
                     // Retire it even if numbering still needs another frame.
                     // Keep routing pending until the strategy is known.
                     self.index = None;
-                    // Walk the gap from this boundary without losing evidence.
-                    self.no_probes = true;
                 } else if t.sample < d.samples || t.offset < d.offset {
                     return Err(index::table_error(index.table_base, "T.Target", (n - 1) * index.stride as usize));
                 }
