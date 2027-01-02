@@ -116,6 +116,61 @@ source. A successful seek discards the partial frame.
 
 ## Check frame access and measure refills
 
+This loop reads from a stable byte slice using an inspected layout. Supply
+whole frames of destination space. `produced` counts frames **for this call**.
+An interleaved stereo frame takes two sample slots. `Signed` holds a
+right-justified code. Divide by 2 raised to (precision − 1) for unit scale.
+Float variants hold IEEE bits. Use `from_bits` without integer scaling.
+
+~~~rust
+use transit_audio_file_aiff::{Layout, Limits, Padding, Reader, Sample};
+
+fn excerpt(file: &[u8], layout: &Layout, limits: Limits, first: u32,
+           out: &mut [Sample]) -> Result<(), &'static str> {
+    let channels = usize::from(layout.channels);
+    if channels == 0 || !out.len().is_multiple_of(channels) {
+        return Err("need whole frames");
+    }
+    let mut scratch = vec![0; layout.stride as usize];
+    let mut reader = Reader::new(layout, Padding::Reject, limits, &mut scratch)
+        .map_err(|_| "open")?;
+    reader.seek(first).map_err(|_| "seek")?;
+    let mut written = 0;
+    while written < out.len() {
+        let need = reader.progress().need.ok_or("past end")?;
+        let at = usize::try_from(need.offset).map_err(|_| "offset")?;
+        let tail = file.get(at..).ok_or("short file")?;
+        let block = &tail[..tail.len().min(4096)];
+        let p = reader.read(need.offset, block, block.len() == tail.len(),
+                            &mut out[written..]).map_err(|_| "read")?;
+        if p.consumed == 0 && p.produced == 0 { return Err("no progress"); }
+        written += p.produced * channels;
+    }
+    Ok(())
+}
+~~~
+
+Only set EOF at the physical end. Truncation can leave a valid prefix
+in the destination and advance the reader. For temporary starvation wait
+for more input at the requested offset. Never spin on an empty window.
+For atomic delivery the adapter must stage the output and use a temporary
+reader. Check the revision accompanying **each** block. On change discard
+the reader and layout, then inspect the replacement.
+
+Keep the source revision with the layout. The reader cannot tell if the
+file changed. For an all-or-nothing editor fetch, stage the requested
+bytes and check the revision and length before seeking. A short window
+is valid incremental input and can advance the reader.
+
+The [editor tests](tests/editor.rs) compare seeks with sequential decoding.
+For each complete window tested, one read costs one request and one work
+unit plus the bytes inspected. A seek costs one more work unit. Its travel
+counts separately as skipped bytes. Seeking past the end costs one work
+unit and leaves the frame position unchanged.
+
+Run the separate 8-bit sweep over all channel counts with
+`cargo test --release -p transit-audio-file-aiff --test editor -- --ignored`.
+
 The [playback example](examples/playback.rs) checks exact sample words and
 positions before timing reads from memory. Run in release mode. The final
 argument sets the number of timed passes per case.

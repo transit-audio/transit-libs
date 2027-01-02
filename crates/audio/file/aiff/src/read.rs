@@ -26,7 +26,10 @@ pub struct Location {
 /// Exact progress, including any bytes retained for an unfinished frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
+    /// Input bytes consumed by this call, including partial frames.
     pub consumed: usize,
+    /// Complete interleaved frames delivered by this call. Multiply by
+    /// the channel count to advance a destination indexed in samples.
     pub produced: usize,
     pub next_frame: u32,
     pub need: Option<Need>,
@@ -245,7 +248,8 @@ impl<'a> Reader<'a> {
     }
 
     /// Destination must hold a positive whole number of frames, measured in
-    /// samples. Feed the requested range. EOF refers to the end of this window.
+    /// samples. Set `eof` only when this window ends at physical EOF.
+    /// Truncation can be reported after delivering complete frames.
     /// A full destination leaves remaining input unconsumed.
     pub fn read(&mut self, offset: u64, bytes: &[u8], eof: bool, out: &mut [Sample]) -> core::result::Result<Progress, ReadError> {
         self.decode::<false>(offset, bytes, eof, out, &mut [])
