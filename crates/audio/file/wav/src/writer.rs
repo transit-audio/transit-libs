@@ -538,3 +538,13 @@ impl<S: Sink> Writer<S> {
         Ok(size)
     }
 }
+
+// Exercise the actual close path without encoding up to 16 GiB per fault.
+// Only the virtual committed offset changes. The test measures cost deltas.
+#[cfg(test)]
+fn prime<S: Sink>(writer: &mut Writer<S>, frames: u64) {
+    writer.frames = frames;
+}
+
+#[cfg(test)]
+mod finish;

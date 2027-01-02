@@ -32,6 +32,10 @@ mod inspect;
 mod model;
 pub mod writer;
 
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod guide {}
+
 pub use access::*;
 pub use budget::*;
 pub use inspect::*;
