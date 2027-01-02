@@ -122,6 +122,13 @@ impl Snapshot {
     pub fn points(self) -> u8 {
         self.points
     }
+    /// Configured interval capacity (2 through 24), or zero for an
+    /// unconfigured default snapshot.
+    pub fn window_intervals(self) -> u8 {
+        self.width
+    }
+    /// Intervals between retained observations. This describes the support
+    /// of a current fit only, never the history behind a held period.
     pub fn retained_intervals(self) -> u8 {
         self.points.saturating_sub(1)
     }

@@ -84,6 +84,12 @@ Query the cadence snapshot in the Clock timestamp domain. `Held` retains
 the historical admission time. It does not renew the fit or establish
 phase. Before admission the caller supplies any provisional value.
 
+For a `Current` period, the window is full when `retained_intervals()`
+equals `window_intervals()` on the same snapshot. A larger `serial_span()`
+than the retained count means the observations bridge skipped serials.
+Neither count proves clean timing or reveals an unusually long spacing
+between consecutive serials. A held period has no saved support count.
+
 ~~~rust
 use transit_midi_clock::{Estimator, PeriodChoice, Settings};
 let mut clock = Estimator::new(7, Settings::new(4, 1_250_000, None).unwrap());
@@ -93,6 +99,9 @@ clock.pulse(7, 2, 20_000_000).unwrap();
 let view = clock.snapshot();
 let period = view.period(20_000_000).unwrap();
 assert_eq!(view.period_choice(500_000_000), Some(PeriodChoice::Current(period)));
+assert_eq!(view.retained_intervals(), 1);
+assert_eq!(view.window_intervals(), 4);
+assert!(view.retained_intervals() < view.window_intervals());
 assert_eq!(view.period_choice(500_000_001),
            Some(PeriodChoice::Held { period, admitted_ns: 20_000_000 }));
 ~~~

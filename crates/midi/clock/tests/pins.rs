@@ -192,5 +192,28 @@ fn step_or_single_outlier() {
         c.pulse(1, 5, t).unwrap();
         assert_eq!(c.snapshot().events().truncated, truncated);
         assert_eq!(c.snapshot().points(), if truncated { 3 } else { 6 });
+        assert_eq!(c.snapshot().window_intervals(), 12);
+        assert_eq!(c.snapshot().retained_intervals(), if truncated { 2 } else { 5 });
+    }
+}
+
+#[test]
+fn full_window_survives_transfer_and_ages_out_a_serial_gap() {
+    assert_eq!(Snapshot::default().window_intervals(), 0);
+    for width in 2..=24 {
+        let mut c = Estimator::new(1, Settings::new(width, 1_250_000, None).unwrap());
+        let gap = width + 2;
+        for i in 0..=gap + width {
+            let serial = u64::from(i) + u64::from(i >= gap);
+            let now = serial * 20_000_000;
+            c.pulse(1, serial, now).unwrap();
+            let s = Snapshot::from_words(c.snapshot().words()).unwrap();
+            assert_eq!(s.window_intervals(), width);
+            assert_eq!(s.retained_intervals(), i.min(width));
+            assert_eq!(s.period(now).is_some(), i > 0);
+            assert_eq!(s.retained_intervals() == s.window_intervals(), i >= width);
+            let bridged = (gap..gap + width).contains(&i);
+            assert_eq!(s.serial_span(), i.min(width) + u8::from(bridged));
+        }
     }
 }
