@@ -94,10 +94,15 @@ No externally referenced accuracy is reported on unreferenced rows.
 
 Add `--external readings.txt` to the trace command. Supply one record
 per Clock, in trace order, including unavailable observations. The first
-line and two example rows follow.
+line and two example rows follow. Replace HEX in both side files with
+the 64 lowercase hexadecimal digits of SHA-256 over the exact input trace
+bytes, including any final newline. Generate it with the readings.
+The report records all input digests. This detects accidental mismatches
+between takes. It cannot detect an estimator writing shifted values
+under correct keys or an incorrectly assigned digest.
 
 ~~~text
-midi-reading 1
+midi-reading 1 HEX
 7 1 - -
 7 2 62500000/3 0
 ~~~
@@ -130,8 +135,9 @@ phase estimate. A missing stall flag remains unknown.
 An episode starts at generation open, each transport, loss or cut, and
 each inferred gap on either stamp. The gap Clock belongs to the new
 episode. Number Clocks from one. For each estimator report first reading
-and first reading within 1% of its own ending period, the median of the
-last four periods if all four final Clocks have readings. This is a
+and first reading within 1% of its own settled period. Scan backward
+for the last four consecutive Clocks with available periods and use
+their median. Skip incomplete trailing runs. This is a
 retrospective proxy. A crossing can precede stable tracking. Empty or
 insufficient episodes retain nulls.
 
@@ -150,31 +156,39 @@ per-row reference uncertainty before interpreting a difference.
 
 Optionally add `--truth labels.txt` with `--external` for known events.
 Reference instants alone cannot identify the cause of a gap or change.
-The sparse file starts with `midi-truth 1`. Each following row begins
+The sparse file starts with `midi-truth 1 HEX`. Each following row begins
 with the physical one-based trace line number of the first affected
 Clock, counting all headers. Lines must increase strictly. Each label
 ends before the next label, a transport, loss, cut or epoch end.
 
 | Remaining fields | Meaning |
 | --- | --- |
-| `step OLD NEW` | Distinct positive u64 tempos in micro-BPM |
-| `stall` | First Clock revealing a real stall |
+| `step OLD NEW DEADLINE` | Distinct positive u64 tempos in micro-BPM |
+| `stall DEADLINE` | First Clock revealing a real stall |
 | `ramp SLOPE` | Signed micro-BPM per second, positive u64 magnitude, minus only for falling |
 | `end` | Stop the previous label before this Clock |
 
-A step crosses halfway at the first current tempo reaching or passing
-the midpoint in the change direction (c). The deadline is the external
-crossing plus two Clocks for exactly 1%, one for at least 5% including
-doubling (d). Other sizes have no deadline. Past that deadline count
-both exact old tempo readings (a2) and all readings on the old side of
-halfway. Count returns even after a timely crossing. These observations
-cannot establish why a value was reported. A labeled stall allows one
-extra Clock after the first known outside detection (d). An unobserved
-baseline, missing label or insufficient observation horizon cannot
-establish a missed deadline.
+DEADLINE is a positive u64 Clock index within the labeled span, starting
+at one. Supply it independently of both columns. For the admission study
+use the frozen control crossing plus two Clocks at exactly 1%, one for
+steps of at least 5% including doubling, or the control stall detection
+plus one. Record the control and any alternative budget with the fixture.
+
+Each side crosses halfway at the first current tempo reaching or passing
+the midpoint in the change direction (c). For both the whole step and
+the part strictly after the deadline, report available readings alongside
+exact old tempo readings (a2) and all readings on the old side of halfway.
+This includes returns after a timely crossing. Missing a deadline and
+reporting a stale value are different observations. Stalls use the first
+positive flag (d). An unknown flag before that hit makes the first index
+uncertain. A hit by the deadline still establishes timely detection.
+An incomplete horizon without a hit or missing stall evidence through
+the deadline leaves lateness unknown.
 
 For ramps (e), report maximum absolute relative tempo error in ppm and
 maximum absolute tempo error divided by the absolute slope in ms, plus
-library minus external for each peak. Each estimator contributes its
-own available reference pairs. Inspect counts before comparing peaks.
+library minus external for each peak. Differences use only reference
+intervals with both readings (`paired`). The `own` figures include
+all eligible intervals for each side separately. No common readings
+means null differences.
 No ramp threshold or overall adoption decision is implicit.

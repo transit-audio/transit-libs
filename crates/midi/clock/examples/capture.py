@@ -1,5 +1,6 @@
 """Score a private MIDI Clock capture offline. See docs/capture.md."""
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -323,8 +324,13 @@ def score(data,exe,external=None,truth=None):
     check(truth is None or external is not None,1,"truth requires external readings")
     if external is not None:
         keys=((g.encode(),r.fields[4].encode()) for g,a,b in ranges for r in items[a:b] if r.kind=="clock")
-        readings=paired.readings(external,keys)
-        marks=paired.labels(truth,{r.line for r in items if r.kind=="clock"}) if truth is not None else {}
+        digest=hashlib.sha256(data).hexdigest()
+        meta["sha256"]={"trace":digest,"external":hashlib.sha256(external).hexdigest()}
+        readings=paired.readings(external,keys,digest)
+        marks={}
+        if truth is not None:
+            meta["sha256"]["truth"]=hashlib.sha256(truth).hexdigest()
+            marks=paired.labels(truth,{r.line for r in items if r.kind=="clock"},digest)
         outside=[]
         for section,(_,a,b) in zip(result,ranges):
             # Exhaustion must report a missing external row, even at the last Clock.
