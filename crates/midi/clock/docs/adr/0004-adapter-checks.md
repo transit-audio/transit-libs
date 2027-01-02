@@ -64,13 +64,18 @@ or verify that your profile gives the same reference behavior.
   disturbing state. Report actual generation IDs at open and submission.
   Reopen at the old timeline's latest receipt or poll instant. Start fresh
   at zero and discard previously queued input. A collision indexes the
-  earlier open from zero.
+  earlier open from zero. Reset watermark form at reopen, then apply
+  the same mixed-input policy to the new generation.
 - Subtract one second from known device stamps. Reject unrelated origins.
   Inject residual leads after the final causal guard. Submit unqueued
   Clocks immediately. Report submissions only for accepted calls.
 - Submit untimed pulse loss with the preceding producer receipt, including
   controls but excluding polls and discovery. Report the argument rather
   than the effective instant returned by the source.
+  Before the first input, anchor at the start of this generation.
+  That instant is zero in the catalog and the reopen instant on a
+  continuous timeline. Translate actual time arguments and results
+  from any offset timeline back to the catalog's receipt domain.
 - Drain the entire queue before polling. Query at the explicit drain
   instant in the receipt domain. Serial and last Clock receipt start at
   zero. Leading Clocks advance both even when timing is rejected. Refused
