@@ -15,6 +15,7 @@ the actual files used. The driver cannot infer how an executable was built.
 ```sh
 cargo build --locked --release -p transit-midi-clock --example source_trace
 python -B tools/clock-comparison/generate.py
+python -B tools/clock-comparison/identity.py target/release/examples/source_trace
 python -B tools/clock-comparison/check.py target/release/examples/source_trace
 ```
 
@@ -99,3 +100,23 @@ that subscriber read this observation. Separate controls exercise explicit
 loss records, a poll and omitted Clocks before transport watermarks.
 Both paths use the same estimator.
 Agreement checks application wiring and snapshot interpretation only.
+
+## Native and scorer identity
+
+The [identity gate](identity.py) checks the 38 public inputs in ASCII
+trace filename order. Each [row](identity.csv) pins the stem and two
+SHA-256 digests from the Windows x64 release replay at `816bf2c3`
+(Rust 1.99.1, Python 3.12). The first covers validation followed by the
+four native replies in scorer order. Each stream uses LF and an eight-byte
+big-endian byte length prefix. The second covers the complete library-only
+`capture.score` report as default ASCII JSON in insertion order plus LF.
+Each aggregate hashes the concatenated raw digest bytes for its column.
+External readings and machine-specific run metadata are outside this gate.
+
+Native DSP runs the same pins on every scheduled host and compiler.
+Estimator periods use integer arithmetic. Display BPM constructs binary64
+bits directly. The Python report also includes floating conversions and
+square roots. Check both layers even when all integer replies agree.
+On a digest mismatch, compare the first case in `target/s1-difference`
+against a replay of the pinned revision. Stop on any difference. Never
+relax the comparison or regenerate pins for an individual platform.
