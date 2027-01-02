@@ -52,3 +52,40 @@ establish hardware calibration, the accuracy of the recording shim,
 global uniqueness, race freedom, unseen input loss, thread ownership or
 real-time suitability. Check allocation, locking and execution bounds in
 the actual application separately.
+
+## Recording conventions
+
+Even a shim without a source can pass by inventing answers. Review the
+wiring independently. The example's four generations and two queue slots
+cover this catalog only. Reset between traces. Use the suggested settings
+or verify that your profile gives the same reference behavior.
+
+- Open requests a logical token. Refuse reuse and competing owners without
+  disturbing state. Report actual generation IDs at open and submission.
+  Reopen at the old timeline's latest receipt or poll instant. Start fresh
+  at zero and discard previously queued input. A collision indexes the
+  earlier open from zero.
+- Subtract one second from known device stamps. Reject unrelated origins.
+  Inject residual leads after the final causal guard. Submit unqueued
+  Clocks immediately. Report submissions only for accepted calls.
+- Submit untimed pulse loss with the preceding producer receipt, including
+  controls but excluding polls and discovery. Report the argument rather
+  than the effective instant returned by the source.
+- Drain the entire queue before polling. Query at the explicit drain
+  instant in the receipt domain. Serial and last Clock receipt start at
+  zero. Leading Clocks advance both even when timing is rejected. Refused
+  arrivals advance neither. Suspended counts are not counting. Accumulate
+  stalls returned by arrivals and polls, and newly rejected timing even
+  across later clean Clocks. Reset these edges on drain or reopen.
+- Inject controls after capture of any exact producer count. Missing
+  means unavailable even if your normal producer always supplies a count.
+  Never substitute the last serial. Report one policy across traces.
+- Return no observation for a missing field. A short incomplete prefix
+  can hide a longer violation. Fix and repeat.
+
+The kit cannot establish uniqueness beyond these opens, calibration for
+other offsets, drift or delays, arbitrary lead sizes, queue depths,
+queued controls, exact queued arguments beyond their effects, all loss
+kinds or anchors, or unseen drops. It cannot see control messages, times
+and ordinals or individual Clock serial arguments inside the submission.
+The application's final silence decision stays outside the transcript.
