@@ -548,3 +548,5 @@ fn prime<S: Sink>(writer: &mut Writer<S>, frames: u64) {
 
 #[cfg(test)]
 mod finish;
+
+pub mod recovery;

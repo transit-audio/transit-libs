@@ -4,7 +4,8 @@
 loading the recording. Select complete encoded frames by their original
 frame positions. The library uses caller storage, safe Rust and no
 dependencies. The plain writer exports RIFF/WAVE and RF64 to a
-caller-owned sink. There is no crash recovery or automatic installation.
+caller-owned sink. For process-failure recovery, use the separate
+`writer::recovery::Recording` constructor. Installation stays with the caller.
 A clean inspection establishes structural
 eligibility for reading. It cannot establish that a recording finished.
 
@@ -213,3 +214,36 @@ renaming. Never publish a salvaged prefix as the complete export.
 
 See the [writer decision](../../../../docs/adr/0035-wave-output.md)
 and [qualification evidence](docs/output.md).
+
+## Record with process-failure recovery
+
+Use this mode for a new, unknown-length recording on qualified storage.
+The application must exclusively own the files. Preserve the binding,
+original zero-frame header, its independently verified SHA-256 and the
+creation record separately from the audio and two progress slots. The
+[runnable memory example](tests/recovery.rs) uses synthetic evidence.
+
+~~~sh
+cargo test -p transit-audio-file-wav --test recovery example_record_acknowledge_and_reconstruct
+~~~
+
+Choose a maximum append in frames. Keep the pending block unchanged until
+its delivery is acknowledged. After each nonempty successful append,
+deliver the new cumulative frame count and call `acknowledge` with that
+count. A refused block follows the plain writer's explicit retry rules.
+After a transfer error stop immediately. Even a failed marker write can
+have committed the entire block. Replaying it could duplicate audio.
+
+If the application fails while the system keeps running and completed
+writes remain visible, recovery includes every acknowledged frame. A
+single pending block is included only if published. After power loss or
+a system crash there is no such guarantee. Without continuity evidence
+the reconstructed audio is unverified. Preserve both originals and the
+unproved suffix for explicit salvage. Never install that result automatically.
+
+Run `recover` on stable originals with a separate destination. Check
+`certified`, the acknowledgment and pending evidence, and `exposure`.
+A verified copy can still be missing an unpublished append. Explicitly
+confirm installation and retirement before cleanup. See the
+[adapter requirements](../../../../docs/adr/0036-wave-binding.md) and
+[costs and qualification](docs/recovery.md).

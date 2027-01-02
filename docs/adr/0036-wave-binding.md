@@ -1,6 +1,7 @@
 # 0036 · WAVE process-failure recovery records
 
-Accepted contract for the second cut. Implementation pending.
+Accepted contract for the second cut. See the
+[qualification record](../../crates/audio/file/wav/docs/recovery.md).
 [0035](0035-wave-output.md) defines the plain writer, header profiles,
 transfer rules and whole-submission commitment. This decision completes
 its recovery protocol. A patched length alone cannot distinguish

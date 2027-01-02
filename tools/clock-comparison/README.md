@@ -117,7 +117,12 @@ cover all 160 rows, including the 52 with truth files. Each row identifies
 the case, epoch and profile and hashes the default ASCII JSON encoding of
 the ordered CSV field names and literal values. Exclude only the two
 revision labels and the executable and driver hashes. This checks scoring
-against fixed inputs. It cannot qualify an external adapter or its readings.
+against fixed inputs. The external columns are self-comparisons because
+the library generated the identity readings. Only library results against
+independent truth or reference periods provide accuracy evidence. The
+controls perturb the library halfway crossing, post-deadline availability
+count and steady-tempo error count separately. No external adapter is
+qualified here.
 
 Native DSP runs the same pins on every scheduled host and compiler.
 Full qualification and main pushes with code changes run all eight jobs.

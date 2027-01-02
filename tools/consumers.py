@@ -150,6 +150,7 @@ def verify(tmp):
                 shutil.copy(dest / "tests/editor.rs", tests)
             if name == "transit-audio-file-wav":
                 shutil.copy(dest / "tests/output.rs", tests)
+                shutil.copy(dest / "tests/recovery.rs", tests)
                 shutil.copy(dest / "tests/limits.rs", tests)
             if name == "transit-audio-pcm":
                 shutil.copy(dest / "tests/decode.rs", tests)
