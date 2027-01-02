@@ -134,6 +134,9 @@ def shipping_features(*features):
             if line.startswith(PUBLISH + " v")]
     require(rows, "missing snapshot package")
     require(all("test-hooks" not in row for row in rows), "test-hooks in shipping graph")
+    for line in tree.splitlines():
+        if line.startswith(CLOCK + " v"):
+            require("test-support" not in line.rsplit("|", 1)[1].split(","), "test-support in shipping graph")
 
 
 def workspace():
@@ -168,7 +171,8 @@ def workspace():
         require(Path(p["manifest_path"]) == (directory / "Cargo.toml").resolve(), name)
         require(p["edition"] == "2024" and p["rust_version"] == "1.90"
                 and p["version"] == "0.1.0" and p["license"] == "MIT OR Apache-2.0"
-                and p["features"] == ({"arc": [], "test-hooks": []} if name == PUBLISH else {}), name)
+                and p["features"] == {PUBLISH: {"arc": [], "test-hooks": []},
+                                      CLOCK: {"test-support": []}}.get(name, {}), name)
         require(not (directory / "build.rs").exists() and all(
             t["kind"][0] in ("lib", "test", "bench", "example") for t in p["targets"]), name)
         edges(p)
@@ -264,6 +268,13 @@ def reject_hooks(*args):
 
 
 def negative_cases():
+    try:
+        shipping_features("--features", CLOCK + "/test-support")
+    except ValueError as error:
+        if str(error) != "test-support in shipping graph":
+            raise
+    else:
+        raise ValueError("accepted test-support in shipping graph")
     reject_hooks("--features", PUBLISH + "/arc," + PUBLISH + "/test-hooks")
     # Exercise feature forwarding through a real consumer dependency.
     with tempfile.TemporaryDirectory() as temp:

@@ -162,3 +162,14 @@ Use the [versioned text format](docs/trace.md) to record ordered receipts,
 pulse stamps, controls, losses and polls. The offline example prints the
 facts and snapshot after each input. See the [measurements](docs/characterization.md)
 for timestamp batching, tempo changes, omitted Clocks and silence.
+
+## Check an adapter
+
+Run `cargo run -p transit-midi-clock --features test-support --example adapter`.
+The [example](examples/adapter.rs) records arguments at the source boundary
+and exercises both watermark policies. Implement `checks::Adapter` around
+the same calls your consumer makes. Run `checks::check(&mut adapter)` and
+require `report.passed()`. Inspect `report.result(rule)` for a failing trace.
+Return `None` for unavailable observations. Keep the feature on a dev
+dependency and verify the ordinary build separately. See the
+[scope and limits](docs/adr/0004-adapter-checks.md).
