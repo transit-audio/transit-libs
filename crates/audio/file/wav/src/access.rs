@@ -180,6 +180,7 @@ pub struct Delivery<'s, 'w> {
     pub staged: &'s [u8],
     pub direct: &'w [u8],
     pub consumed: u64,
+    /// Complete frames delivered by this call across both spans.
     pub delivered: u64,
     pub next: Position,
     pub state: DeliveryState,

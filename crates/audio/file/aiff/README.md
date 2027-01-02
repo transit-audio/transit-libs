@@ -82,7 +82,7 @@ It sets its own limits, including eight channels and a 1 GiB extent.
 Inspection alone cannot certify sample contents. A successful finish
 does not guarantee durable storage. Keep file I/O off the audio callback.
 
-Size the caller-owned destination for `frames Ã— channels` samples using
+Size the caller-owned destination for `frames × channels` samples using
 checked arithmetic. On Windows x64 with Rust 1.99.1 each `Sample` occupies
 16 bytes, so 1,024 stereo frames need 32 KiB plus one encoded frame of
 scratch space. Use `size_of::<Sample>()` for the target. Even if a read
@@ -101,10 +101,29 @@ source. A successful seek discards the partial frame.
 
 ## Check frame access and measure refills
 
-This loop reads from a stable byte slice using an inspected layout. Supply
+First inspect the immutable input. Each feed handles one field group or
+skip. Follow the requested offsets until the validated layout is ready.
+
+~~~rust
+use transit_audio_file_aiff::{Inspector, Layout, Limits, Revision, SizeMode, Window};
+
+fn inspect(revision: Revision, file: &[u8], limits: Limits) -> Option<Layout> {
+    let len = u64::try_from(file.len()).ok()?;
+    let mut scan = Inspector::new(revision, SizeMode::Strict, limits, Some(len), None);
+    while let Some(need) = scan.need() {
+        let tail = file.get(usize::try_from(need.offset).ok()?..)?;
+        let bytes = &tail[..tail.len().min(4096)];
+        let window = Window { revision, at: need.offset, bytes };
+        scan.feed(window, bytes.len() == tail.len()).ok()?;
+    }
+    scan.layout().cloned()
+}
+~~~
+
+The read loop uses that layout and the same stable byte slice. Supply
 whole frames of destination space. `produced_frames` counts frames **for this call**.
 An interleaved stereo frame takes two sample slots. `Signed` holds a
-right-justified code. Divide by 2 raised to (precision âˆ’ 1) for unit scale.
+right-justified code. Divide by 2 raised to (precision − 1) for unit scale.
 Float variants hold IEEE bits. Use `from_bits` without integer scaling.
 
 ~~~rust
