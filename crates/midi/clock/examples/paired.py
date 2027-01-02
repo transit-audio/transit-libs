@@ -244,6 +244,8 @@ def label_scores(ranges, rates, stalls, truth):
         scores.append(row)
         if kind == "step":
             old, new, deadline = args
+            if deadline > b-a:
+                raise ValueError(f"trace line {line}: step deadline exceeds labeled span")
             row.update(double=new == 2*old, deadline=deadline)
             for name, seq in rates.items():
                 row[name] = step_score(seq[a:b], old, new, deadline)
@@ -276,6 +278,10 @@ def reference_scores(seq,ext,truth):
                                 and (not q or 100*abs(t-q)<=5*q))
     grades["old_no_worse"] = (grades["library"]["over_one"] <= grades["external"]["over_one"]
                               and grades["new_severe"] == 0)
+    missing = [name for name in rates if not grades[name]["current"]]
+    if missing:
+        grades["old_no_worse"] = None
+        grades["ungraded_reason"] = "no eligible readings for " + ", ".join(missing)
     return grades
 
 
@@ -465,6 +471,7 @@ def self_test(score, exe):
                          dict(library=[at(80),at(99),None],external=[None,at(100),at(70)]),{},[at(100)]*3)
     assert ramp["own"]["library"]["peak_ppm"] == 200000
     assert ramp["own"]["external"]["peak_ppm"] == 300000
+    assert ramp["own"]["external"]["eligible"] == 3 and ramp["own"]["external"]["n"] == 2
     assert ramp["paired"]["library"]["n"] == 1
     assert ramp["paired"]["external"]["eligible"] == 1
     assert (ramp["added_peak_ppm"],ramp["added_lag_ms"]) == (10000,500)
@@ -493,3 +500,46 @@ def self_test(score, exe):
         assert "line too long" in str(error)
     else:
         raise AssertionError("long truth row accepted")
+
+    for absent in ("library", "external"):
+        readings_by_side = dict(library=[old], external=[old])
+        readings_by_side[absent] = [None]
+        grades = reference_scores(readings_by_side["library"], readings_by_side["external"], [old])
+        assert grades["old_no_worse"] is None and absent in grades["ungraded_reason"]
+        assert grades[absent]["availability"] == 0
+    assert step_score([None],100000000,99000000,1)["availability"] == 0
+    assert step_score([old,old],100000000,99000000,2)["late"] is True
+    both_late = dict(library=[old,old,new,new],external=[old,old,old,new])
+    late, = label_scores([(0,4,1,("step",100000000,99000000,2))],both_late,{},[])
+    assert late["library"]["late"] is True and late["external"]["late"] is True
+    try:
+        score(jump,exe,ideal,header(jump,"truth")+b"19 step 125000000 250000000 25")
+    except ValueError as error:
+        assert "step deadline exceeds" in str(error)
+    else:
+        raise AssertionError("step deadline beyond span accepted")
+    assert stall_score([False,False,None],2)["late"] is True
+    stalled, = label_scores([(0,3,1,("stall",3))],{},flags,[])
+    assert stalled["deadline"] == 3 and stalled["external"]["late"] is False
+    assert recovery(list(map(F,[1,2,3,4,5])))["settled_ns"] == 3.5
+
+    original_truth = truth+b"5 stall 2\n7 ramp -1000000\n"
+    assert result["metadata"]["sha256"]["truth"] == sha256(original_truth).hexdigest()
+    raw = digest.encode()
+    for altered in [raw.upper(),raw+b"0",raw[:-1]+(b"0" if raw[-1:] != b"0" else b"1")]:
+        for side in ("external","truth"):
+            try:
+                if side == "external":
+                    list(readings(header(trace).replace(raw,altered),[],digest))
+                else:
+                    labels(truth.replace(raw,altered),set(),digest)
+            except ValueError as error:
+                assert f"{side} line 1" in str(error)
+            else:
+                raise AssertionError("noncanonical trace digest accepted")
+    try:
+        score(trace.replace(b"\n",b"\r\n"),exe,ext)
+    except ValueError as error:
+        assert "external line 1" in str(error)
+    else:
+        raise AssertionError("trace bytes normalized before hashing")

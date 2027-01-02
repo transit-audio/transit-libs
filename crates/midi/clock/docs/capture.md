@@ -150,7 +150,9 @@ readings outside 1% and 5% (a1, a3). The denominator includes only
 eligible reference intervals, with the conditional shares restricted to
 current readings. No current readings means no conditional verdict.
 The older unconditional comparison also checks for newly severe errors
-on matched Clocks. Tempo error uses reference period divided by measured
+on matched Clocks. If either side has no eligible readings, `old_no_worse`
+is null and `ungraded_reason` names the side or sides without readings.
+Tempo error uses reference period divided by measured
 period minus one. These comparisons use central instants. Inspect the
 per-row reference uncertainty before interpreting a difference.
 
@@ -169,7 +171,8 @@ ends before the next label, a transport, loss, cut or epoch end.
 | `end` | Stop the previous label before this Clock |
 
 DEADLINE is a positive u64 Clock index within the labeled span, starting
-at one. Supply it independently of both columns. For the admission study
+at one. A step deadline beyond the labeled span invalidates the input.
+Supply it independently of both columns. For the admission study
 use the frozen control crossing plus two Clocks at exactly 1%, one for
 steps of at least 5% including doubling, or the control stall detection
 plus one. Record the control and any alternative budget with the fixture.
