@@ -103,6 +103,21 @@ The initial header describes zero frames. Finish may change it to
 RF64 without moving audio. Enforce the reported final byte length.
 An incomplete declared export can accept more frames.
 
+Set `frames` for the whole export and `block_frames` for the largest
+submission. Calculate in widened integers. Budget `extent` for the header
+(at most 116 bytes), interleaved payload and possible odd-byte pad.
+Budget `samples` for frames times channels plus any samples examined on
+rejected attempts. Reserve one request for the header, one per nonempty
+payload transfer and up to five for finishing. In `bytes` count the
+header and payload, possible pad and all patch transfers even when
+they overwrite existing bytes. Allow 12 patch bytes plus 36 for RF64
+and four for float. Set `work` to the sum of samples, requests and
+bytes. Leave room to finish the current prefix as well as the next.
+
+In the example the 80-byte header and eight payload bytes occupy 88
+bytes. The two patches add 12 charged bytes. Four samples, four requests
+and 100 transferred bytes cost 108 work units.
+
 While the writer is open, every refused call carrying audio holds
 the first error, whether submitted by `append` or `retry_append`.
 Empty calls never create or clear a hold. Only a successful nonempty
