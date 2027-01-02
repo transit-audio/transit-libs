@@ -4,6 +4,9 @@ Accepted. Two independent modules of transit-midi-clock. No new dependency.
 [0027](0027-clock-cadence.md) alone estimates time. Counting a received
 pulse does not require a usable timestamp or a fitted rate.
 
+The [causal timing amendment](../../crates/midi/clock/docs/adr/0003-causal.md)
+excludes a stamp later than its own receipt from cadence and phase.
+
 ## Wire boundary
 
 Decode one complete MIDI 1 message. F8 Clock, FA Start, FB Continue and

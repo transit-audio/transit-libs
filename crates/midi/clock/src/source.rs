@@ -100,6 +100,8 @@ pub struct Change {
 
 /// One generation of numbered Clock receipts. Ordinals and serials are
 /// different domains. Serial one is the first Clock before any omissions.
+/// Issue never-reused generations from one owner. Check queued input and
+/// transferred snapshots against the live generation before use.
 pub struct Source {
     clock: Estimator,
     ordinal: Option<u64>,
@@ -299,8 +301,18 @@ impl Source {
                 };
                 self.watermark = serial;
                 // The checks above cover the estimator's entire refusal domain.
-                self.clock.pulse(generation, serial, stamp_ns).map_err(|_| Reject::SerialOrder)?;
-                self.paired = !self.cadence().events().rollback;
+                self.clock.data.future = stamp_ns > now;
+                if self.clock.data.future {
+                    // Consume the count without moving the timing watermark.
+                    self.clock.data.serial = Some(serial);
+                    self.clock.data.events = crate::Events { known_gap: old != 0 && gap != 0, ..crate::Events::default() };
+                    self.clock.recover();
+                    self.clock.sync();
+                    self.paired = false;
+                } else {
+                    self.clock.pulse(generation, serial, stamp_ns).map_err(|_| Reject::SerialOrder)?;
+                    self.paired = !self.cadence().events().rollback;
+                }
                 self.clock_receipt = Some(now);
                 self.consumed = false;
                 action

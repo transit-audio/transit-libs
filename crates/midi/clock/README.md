@@ -22,6 +22,14 @@ the receipt time for silence. A shared unit alone does not align two
 clocks. Allocate a fresh generation for each reopen, even after a device
 returns. The source checks only against the current generation.
 
+After each accepted Clock, check `source.cadence().future_stamp()`.
+A stamp later than its receipt still advances the count but clears
+phase and current tempo. Count the diagnostic once per Clock. The
+previous period can remain held. Two fresh admissible Clocks are
+required to fit again. A query earlier than the last accepted stamp
+returns no period, even held. Check the second field of `age(now)` to
+distinguish an early query. See [causal timing](docs/adr/0003-causal.md).
+
 For the optional trigger, `residual_ns` is a duration. The other three
 fields use 65,536 units per whole. For example, 16,384 means a quarter
 of the period for `fraction`, of the threshold for `growth` and of the

@@ -31,11 +31,13 @@ fn admission_and_exact_deadline() {
     let v = c.snapshot();
     assert_eq!(v.age(0), Some((0, true)));
     assert_eq!(v.bpm(t + 500_000_000), Some(125.0));
-    assert_eq!(v.advance(t, 1, 20_000_000_000), Some(((1u128 << 70) + 12) / 25));
+    assert_eq!(v.advance(t, 1, 20_000_000_000), None);
+    let t_query = t + 20_000_000;
+    assert_eq!(v.advance(t_query, 1, 20_000_000_000), Some(((1u128 << 70) + 12) / 25));
     assert!(v.lost(t + 500_000_001));
-    assert_eq!(v.advance(t, 2, 1), None);
-    assert_eq!(v.advance(t, 0, 1), None);
-    assert_eq!(v.advance(t, 1, (1 << 40) + 1), None);
+    assert_eq!(v.advance(t_query, 2, 1), None);
+    assert_eq!(v.advance(t_query, 0, 1), None);
+    assert_eq!(v.advance(t_query, 1, (1 << 40) + 1), None);
     assert_eq!(Snapshot::from_words(v.words()), Some(v));
     for (i, x) in [(11, u64::MAX), (5, 0), (8, 0), (7, u64::MAX), (6, 0)] {
         let mut bad = v.words();

@@ -3,6 +3,9 @@
 Status: Accepted for implementation. No production
 window or admission tuning selected.
 
+The [causal timing amendment](../../crates/midi/clock/docs/adr/0003-causal.md)
+reserves status bit 49 and changes early period queries.
+
 ## Amendment · Silent stopped intervals
 
 For the ordered [message source](0029-clock-messages.md), remember a
@@ -272,8 +275,9 @@ accepted serial or break. Return refusals to the writer separately.
 Do not reconstruct missed edges from snapshots. Empty, primed, warming and full are derived from these fields.
 
 Expiry is pure on a snapshot and supplied host instant. Before any
-arrival return no origin. For earlier queries return live with zero
-age and a before-arrival flag unless loss is latched. Otherwise age is the unsigned difference.
+arrival return no origin. Earlier queries give zero age and a
+before-arrival flag. Suppress current and held readings in that case.
+Otherwise age is the unsigned difference.
 Use last admitted p/q, even historical. Only a generation with no prior
 admission uses 500,000,000/1. Raw timeout iff age × q > 24p. Indicate loss on timeout or latched
 silence. First expired

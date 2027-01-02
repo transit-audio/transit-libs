@@ -1,5 +1,7 @@
 # 0002 · Untimed loss and period selection
 
+[0003](0003-causal.md) narrows period selection for early queries.
+
 The producer can report a missing message at an ordered cut after a
 consumer poll. Giving it the next receipt can invent a stall. Backdating
 it past an emitted stall would contradict delivered facts. This amends

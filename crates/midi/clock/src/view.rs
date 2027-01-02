@@ -41,6 +41,7 @@ pub struct Snapshot {
     pub(super) points: u8,
     pub(super) span: u8,
     pub(super) current: bool,
+    pub(super) future: bool,
     pub(super) events: Events,
     pub(super) latched: bool,
     pub(super) recovering: bool,
@@ -64,6 +65,7 @@ impl Snapshot {
             raw: flag(2).then(|| period(3)),
             admission: flag(3).then(|| (period(6), w[9])),
             current: flag(4),
+            future: flag(26),
             latched: flag(10),
             recovering: flag(11),
             armed: flag(13),
@@ -92,7 +94,8 @@ impl Snapshot {
             || v.retained_intervals() > v.span
             || v.clean >= 24
             || (!v.quarantined && v.clean != 0)
-            || v.serial.is_some() != v.arrival.is_some()
+            || v.serial.is_some() != (v.arrival.is_some() || v.future)
+            || (v.future && (!v.recovering || v.points != 0 || v.raw.is_some() || v.armed || v.serial == Some(0)))
             || (v.points > 0 && v.arrival.is_none())
             || v.admission.is_some_and(|(p, t)| !admitted(p) || Some(t) > v.arrival)
             || v.raw.is_some_and(|p| p.q == 0 || p.q >= 1 << 26 || p.p >= 1 << 82)
@@ -115,6 +118,11 @@ impl Snapshot {
     }
     pub fn last_arrival(self) -> Option<u64> {
         self.arrival
+    }
+    /// The latest source Clock was counted but its stamp exceeded its receipt.
+    /// Sample once per accepted Clock. Controls do not clear this flag.
+    pub fn future_stamp(self) -> bool {
+        self.future
     }
     pub fn serial(self) -> Option<u64> {
         self.serial
@@ -166,7 +174,7 @@ impl Snapshot {
         self.latched || self.timeout(now)
     }
     pub fn period(self, now: u64) -> Option<Period> {
-        self.raw.filter(|_| self.current && !self.lost(now))
+        self.raw.filter(|_| self.current && !self.age(now).is_some_and(|(_, early)| early) && !self.lost(now))
     }
     /// Support for [Self::period] at the same instant. Returns None before
     /// admission, during withdrawal and on expiry, even with a full buffer.
@@ -178,6 +186,9 @@ impl Snapshot {
     /// Prefer the current fit, otherwise hold the last admission if any.
     /// Use the same timestamp domain as [Self::period].
     pub fn period_choice(self, now_ns: u64) -> Option<PeriodChoice> {
+        if self.age(now_ns)?.1 {
+            return None;
+        }
         if let Some(period) = self.period(now_ns) {
             return Some(PeriodChoice::Current(period));
         }
@@ -255,7 +266,8 @@ impl Snapshot {
             | (u64::from(self.span) << 10)
             | (u64::from(self.points) << 18)
             | (u64::from(self.clean) << 43)
-            | (u64::from(f.span_cancelled) << 48);
+            | (u64::from(f.span_cancelled) << 48)
+            | (u64::from(self.future) << 49);
         for (i, b) in flags.into_iter().enumerate() {
             out[11] |= u64::from(b) << (23 + i)
         }

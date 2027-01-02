@@ -415,7 +415,8 @@ fn period_choice_distinguishes_diagnostics_loss_and_recovery() {
     s.ingest(1, 3, t, clock(2, t)).unwrap();
     let period = s.cadence().period(t).unwrap();
     let held = Some(Held { period, admitted_ns: t });
-    assert_eq!(s.cadence().period_choice(0), Some(Current(period)));
+    assert_eq!(s.cadence().period_choice(0), None);
+    assert_eq!(s.cadence().period_choice(t), Some(Current(period)));
 
     // The 1.5 ms interval passes the delivery floor, but the fit is out of range.
     s.ingest(1, 4, 4_000_000, clock(3, 4_000_000)).unwrap();
@@ -423,6 +424,7 @@ fn period_choice_distinguishes_diagnostics_loss_and_recovery() {
     assert!(v.events().out_of_range);
     assert_ne!(v.diagnostic_fit().unwrap(), period);
     assert_eq!(v.period_choice(4_000_000), held);
+    assert_eq!(v.period_choice(3_999_999), None);
 
     let late = 4_000_000 + 24 * t + 1;
     s.ingest(1, 5, late, clock(4, late)).unwrap();
@@ -436,4 +438,92 @@ fn period_choice_distinguishes_diagnostics_loss_and_recovery() {
     let v = s.cadence();
     assert!(!v.lost(t) && v.recovering());
     assert_eq!(v.period_choice(t), held);
+}
+
+#[test]
+fn rejected_timing_preserves_gap_and_floor_across_transfers() {
+    use transit_midi_clock::Snapshot;
+    let mut s = source();
+    s.ingest(1, 1, 10, clock(1, 10)).unwrap();
+    let gap = s.ingest(1, 2, 15, clock(3, u64::MAX)).unwrap();
+    assert_eq!(gap.gap, 1);
+    let v = s.cadence();
+    assert!(v.future_stamp() && v.events().known_gap);
+    assert_eq!(v.last_arrival(), Some(10));
+    assert_eq!(s.ingest(1, 3, 16, clock(3, 16)), Err(Reject::SerialOrder));
+    assert_eq!(s.cadence(), v);
+    s.ingest(1, 3, 17, clock(4, 9)).unwrap();
+    assert!(s.cadence().events().rollback);
+    assert!(!s.cadence().future_stamp());
+    assert_eq!(s.phase_point(), None);
+    s.ingest(1, 4, 18, clock(5, 18)).unwrap();
+    assert!(s.cadence().events().short);
+
+    let mut fresh = source();
+    fresh.ingest(1, 1, 0, clock(1, 1)).unwrap();
+    let mut invalid = fresh.cadence().words();
+    invalid[11] &= !(1 << 49);
+    assert_eq!(Snapshot::from_words(invalid), None);
+    fresh.ingest_untimed_loss(1, 2, 0, Loss::PulsesOnly).unwrap();
+    assert_eq!(Snapshot::from_words(fresh.cadence().words()), Some(fresh.cadence()));
+}
+
+#[test]
+fn future_clock_counts_without_admitting_timing() {
+    use transit_midi_clock::{PeriodChoice, Snapshot};
+    const P: u64 = 20_000_000;
+    for lead in [1, 1_000_000, 100_000_000, 3_600_000_000_000] {
+        for bad in [1, 8] {
+            for silence in [false, true] {
+                let mut s = source();
+                s.ingest(1, 1, 0, ctrl(Message::Start, 0)).unwrap();
+                for i in 1..bad {
+                    s.ingest(1, i + 1, i * P, clock(i, i * P)).unwrap();
+                }
+                let prior = s.cadence().last_admission();
+                let at = bad * P;
+                let change = s.ingest(1, bad + 1, at, clock(bad, at + lead)).unwrap();
+                assert_eq!(change.gap, 0);
+                assert_eq!(s.active().unwrap().last, bad);
+                assert_eq!(s.phase_point(), None);
+                let v = s.cadence();
+                assert!(v.future_stamp() && !v.events().unknown_loss && v.recovering());
+                assert_eq!(v.serial(), Some(bad));
+                assert_eq!(v.last_arrival(), (bad > 1).then_some(at - P));
+                assert_eq!(v.last_admission(), prior);
+                assert_eq!(v.diagnostic_fit(), None);
+                assert_eq!(v.points(), 0);
+                assert_eq!(v.words()[11] >> 49, 1);
+                assert_eq!(Snapshot::from_words(v.words()), Some(v));
+                let held = prior.map(|(period, admitted_ns)| PeriodChoice::Held { period, admitted_ns });
+                for now in [at, at + lead, u64::MAX] {
+                    assert_eq!(v.period_choice(now), held);
+                    assert_eq!(v.current_support(now), None);
+                }
+                if silence {
+                    let edge = at + if bad == 1 { 12_000_000_000 } else { 24 * P };
+                    assert_eq!(s.poll(1, edge).unwrap(), None);
+                    assert_eq!(s.poll(1, edge + 1).unwrap().unwrap().instant_ns, edge + 1);
+                    assert!(s.cadence().future_stamp());
+                    s.reopen(2, edge + 1).unwrap();
+                    assert!(!s.cadence().future_stamp());
+                    continue;
+                }
+                for i in [bad + 1, bad + 2] {
+                    let t = i * P;
+                    assert_eq!(s.ingest(1, i + 1, t, clock(i, t)).unwrap().gap, 0);
+                    let v = s.cadence();
+                    assert!(!v.future_stamp());
+                    assert_eq!(s.phase_point(), Some((i, t)));
+                    assert_eq!(v.bpm(t), (i == bad + 2).then_some(125.0));
+                    assert_eq!(v.age(t - 1), Some((0, true)));
+                    assert_eq!(v.period_choice(t - 1), None);
+                    assert_eq!(v.current_support(t - 1), None);
+                    assert_eq!(v.period(t - 1), None);
+                    assert_eq!(v.bpm(t - 1), None);
+                    assert_eq!(v.advance(t - 1, 1, 20_000_000_000), None);
+                }
+            }
+        }
+    }
 }

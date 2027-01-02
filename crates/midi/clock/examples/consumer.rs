@@ -104,6 +104,12 @@ fn replay(input: impl BufRead, mut output: impl Write) -> io::Result<()> {
         };
         let words = source.words();
         let live = source.cadence();
+        if row[2] == "clock" && live.future_stamp() {
+            // One diagnostic per accepted Clock. Controls can retain the flag.
+            eprintln!("source {generation} rejected timing at ordinal {}", row[3]);
+            assert_eq!(source.phase_point(), None);
+            assert_eq!(live.current_support(now), None);
+        }
         let first = reading(live, now);
         let subscribed = if clocks >= 48 {
             assert_eq!(subscriber(live.words(), now), first);
@@ -134,6 +140,18 @@ mod tests {
         let mut output = Vec::new();
         replay(trace.as_bytes(), &mut output).unwrap();
         String::from_utf8(output).unwrap()
+    }
+
+    #[test]
+    fn consumer_checks_for_unusable_timing() {
+        let output = run("1 0\n0 0 clock 1 1\n20000000 20000000 clock 2 2\n40000000 40000001 clock 3 3\n");
+        let last = output.lines().last().unwrap();
+        let packet: Vec<u64> = last.split_whitespace().skip(1).take(12).map(number).collect();
+        let view = Snapshot::from_words(packet.try_into().unwrap()).unwrap();
+        assert!(view.future_stamp());
+        assert_eq!(view.age(19_999_999), Some((0, true)));
+        assert_eq!(subscriber(view.words(), 19_999_999), ("-".into(), "-".into()));
+        assert_eq!(subscriber(view.words(), 40_000_000), ("20000000/1@20000000".into(), "-".into()));
     }
 
     #[test]
