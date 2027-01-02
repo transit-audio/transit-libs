@@ -377,6 +377,14 @@ impl<'a> Tags<'a> {
         self.lookup("WAVEFORMATEXTENSIBLE_CHANNEL_MASK")
     }
 }
+impl Tags<'_> {
+    /// Return a copy positioned just after the field count.
+    pub(crate) fn rewound(mut self) -> Self {
+        self.cursor.pos = 8 + self.vendor().len();
+        self
+    }
+}
+
 impl<'a> Iterator for Tags<'a> {
     type Item = (&'a str, &'a str);
     fn next(&mut self) -> Option<Self::Item> {

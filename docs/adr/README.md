@@ -37,3 +37,4 @@ are tracked separately in the [import checklist](../math-import.md).
 - [0032 · FLAC access and verification](0032-flac-verification.md)
 
 See also [MIDI](../../crates/midi/docs/adr/README.md), [time](../../crates/time/docs/adr/README.md), [math](../../crates/math/docs/adr/README.md) and [audio](../../crates/audio/docs/adr/README.md).
+- [0033 · Native FLAC output](0033-flac-output.md)

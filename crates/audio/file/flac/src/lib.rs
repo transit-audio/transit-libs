@@ -1,4 +1,4 @@
-//! Bounded native FLAC inspection and sequential integer decoding.
+//! Bounded native FLAC inspection and exact integer decoding and encoding.
 //!
 //! Inspect metadata headers with [Inspection], validate payloads separately
 //! with [validate_metadata], then supply one or more frames at a time to
@@ -14,9 +14,11 @@ mod audio_digest;
 mod frame;
 mod metadata;
 mod subframe;
+mod writer;
 pub use frame::{Blocking, Decoder, Frame};
 pub use metadata::{Inspect, Inspection, Span, StreamInfo, Tags, prefix42, validate_metadata};
 pub use subframe::{Kind, Subframe};
+pub use writer::*;
 
 /// Explicit limits for one metadata region and each individual frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

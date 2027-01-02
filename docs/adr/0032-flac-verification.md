@@ -18,3 +18,5 @@ Existing frame callers need no changes. Require independent checks of
 sample positions, packed bytes, complete-stream results and failed
 read atomicity. See the [package decision](../../crates/audio/file/flac/docs/adr/0002-access.md).
 Reopen for a writer, new integrity policy or different allocation model.
+
+[0033](0033-flac-output.md) extends the package to native output.

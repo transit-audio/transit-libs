@@ -96,3 +96,5 @@ A jump to a later table point still walks the gap. Test the ordinary
 origin case against the no-table request count and route, and retain the
 dense and sparse boundary checks. Reopen if another strategy reduces
 request cost without weakening evidence or hiding table errors.
+
+[Native output](0003-writer.md) reuses this checksum and packing contract.

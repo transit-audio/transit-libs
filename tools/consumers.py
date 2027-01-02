@@ -129,6 +129,7 @@ def verify(tmp):
             if name in (AIFF, "transit-midi-file", "transit-audio-file-wav", "transit-audio-delay"):
                 shutil.copytree(dest / "tests/oracle", tests / "oracle")
             if name == FLAC:
+                shutil.copy(dest / "tests/writer.rs", tests)
                 shutil.copytree(dest / "tests/pins", tests / "pins")
             if name == AIFF:
                 shutil.copy(dest / "tests/report.rs", tests)

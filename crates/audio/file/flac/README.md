@@ -6,6 +6,69 @@ stream using caller-owned buffers and I/O. The reader uses the PCM
 package for exact sample packing. See the [reader contract](docs/adr/0001-contract.md)
 and [access guarantees](docs/adr/0002-access.md).
 
+## Write a seekable stream
+
+Use signed, right-justified integer planes in file order. Choose 16, 20,
+24 or 32 bits. This example uses an empty memory sink and a small seek
+table for one short recording. For a file, perform each positional write
+in full before replying. Reply with `Some(false)` on failure and discard
+the incomplete output.
+
+~~~rust
+use transit_audio_file_flac::{Effort, Format, Operation, Point, Writer,
+    WriteLimits, WriteSpace, WriteStep, prefix42, requirements};
+
+fn drive<T>(mut op: Operation<'_, '_, T>, sink: &mut Vec<u8>) -> T {
+    let mut reply = None;
+    loop {
+        match op.step(reply).unwrap() {
+            WriteStep::Write { offset, bytes } => {
+                let start = usize::try_from(offset).unwrap();
+                let end = start + bytes.len();
+                assert!(start <= sink.len());
+                if end > sink.len() { sink.resize(end, 0); }
+                sink[start..end].copy_from_slice(bytes);
+                reply = Some(true);
+            }
+            WriteStep::Done(result) => return result,
+        }
+    }
+}
+
+let format = Format { rate: 48_000, channels: 1, bits: 24,
+    effort: Effort::Balanced, mask: None };
+let limits = WriteLimits { samples: 4096, extent: 65_536, requests: 128,
+    bytes: 131_072, work: 100_000_000, metadata: 4096 };
+let need = requirements(format).unwrap();
+let mut pending = vec![0; need.pending];
+let mut encoded = vec![0; need.encoded];
+let mut scratch = vec![0; need.scratch];
+let mut points = [Point::default(); 8];
+let mut writer = Writer::new(format, limits, WriteSpace {
+    pending: &mut pending, encoded: &mut encoded,
+    scratch: &mut scratch, points: &mut points,
+}).unwrap();
+let mut file = Vec::new();
+drive(writer.open(None, &[("TITLE", "Example")]).unwrap(), &mut file);
+drive(writer.append(&[&[0, -1, 8_388_607]]).unwrap(), &mut file);
+let result = drive(writer.finish().unwrap(), &mut file);
+assert_eq!(result.end, file.len() as u64);
+assert_eq!(prefix42(&file).unwrap().total(), Some(3));
+~~~
+
+The writer buffers up to 4,096 sample frames. Fast searches independent
+channels. Balanced also considers higher fixed predictors, partitions and
+stereo decorrelation. Both preserve the same samples. Use `DEFAULT_POINTS`
+for a 4,096-slot table. When full, the retained grid becomes coarser.
+An explicit channel mask describes the supplied order and never rearranges
+samples.
+
+A refused append charges inspection work and preserves the ability to
+finish earlier audio. A failed or abandoned outstanding write poisons
+the writer. Keep the file private until finish succeeds. Patching the
+table, byte bounds, digest and total is not atomic. See the
+[writer contract](docs/adr/0003-writer.md).
+
 ## Read the first 42 bytes
 
 The following synthetic header describes 48 kHz stereo. Zero in the
