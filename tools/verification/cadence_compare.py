@@ -46,7 +46,11 @@ def check(driver):
             else:
                 model.advance(i, t)
             deadline = min(MAX, t+int(model.basis*24))
-            for cmd, now in [(op,t), (3,deadline), (3,min(MAX, deadline+1))]:
+            queries = [(op,t), (3,deadline), (3,min(MAX, deadline+1))]
+            if model.last and t < model.last[1]:
+                arrival = model.last[1]
+                queries.extend([(3, arrival-1), (3, arrival), (3, min(MAX, arrival+1))])
+            for cmd, now in queries:
                 duration = [20_833_333_333, 1 << 40, 1][i%3]
                 messages.append((cmd,i,t,now,duration))
                 expected.append((start,len(messages)-1,(int(model.span_cancelled), *model.result(now,duration))))

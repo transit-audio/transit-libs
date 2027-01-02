@@ -110,7 +110,9 @@ class Model:
         self.guard = 0
 
     def result(self, now, duration):
-        usable = self.current and not self.lost(now)
+        # A rollback leaves the fit intact, but a query before its latest
+        # accepted arrival cannot use it, even for a single nanosecond.
+        usable = self.current and now >= self.last[1] and not self.lost(now)
         code = bpm = 0
         if usable:
             step = Q(40*duration, 10**6)/self.basis
