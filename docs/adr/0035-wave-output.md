@@ -112,10 +112,9 @@ file does not prove completion.
 
 ## Second cut · recovery after an application failure
 
-Continue the 28 December consolidated recovery proposal, revision 2.
-Add PCM32, omit private chunks and periodic header refreshes, and
-remove finite-only admission and readback. Require a separate accepted
-record for binding, wire layout and selectors before recovery code.
+See [0036](0036-wave-binding.md) for the binding, wire layout, selection
+and installation rules. Include PCM32 and all float words. Omit private
+chunks and periodic header refreshes.
 
 Use a separate binding for one take, fresh generation, exact zero-frame
 template and its digest, source and record identities, slot placement,
@@ -147,8 +146,9 @@ damaged.
 
 The caller supplies system continuity through installation. With all
 other checks passing, established continuity permits certification.
-If not established, return a reconstructed prefix with certification
-false, flag the unverified tail and keep the originals. Contradicted
+A known system restart alone leaves continuity unestablished. Without
+established continuity return the reconstructed prefix with certification
+false, flag all audio as unverified and keep the originals. Contradicted
 continuity requires refusal and retention. Never infer continuity from
 the file itself.
 
