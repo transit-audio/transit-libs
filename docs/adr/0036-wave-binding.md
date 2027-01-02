@@ -237,6 +237,11 @@ protocol are unchanged.
    count and missing frames including a partial final frame. Preserve
    the remaining bytes, including fragments, in the original.
 
+If an otherwise possible pending append starts beyond the supporting
+record, report the excess in frames and return the same unverified
+prefix even after rollback or with unknown or stale lower-bound receipts,
+without inferring additional acknowledged loss from the pending log.
+
 Combine these facts when applicable. Keep the original strict issue,
 the supporting slot, the reconstructed count, continuity and each
 discrepancy separate. No normal pending-loss bound applies to this
