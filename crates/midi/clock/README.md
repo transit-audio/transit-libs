@@ -71,7 +71,9 @@ waits for a fresh interval before reporting tempo. During that wait,
 `source.cadence().last_admission()` still provides the historical period
 and timestamp. Clock activity while stopped or a Start without a
 matching Stop preserves the fit. Keep the same source and serial sequence.
-For each source, give a Clock watermark on every control or on none.
+For each source generation, give a Clock watermark on every control or
+on none. Reopen clears the previous form. Choose again at the first
+control of the new generation.
 An increase over a known Stop watermark proves activity during the stop.
 If Stop has no watermark, a later count can include earlier omissions
 and incorrectly preserve the fit. With no watermarks, only delivered
@@ -101,7 +103,11 @@ loss known only by order, pass the preceding producer receipt to
 `ingest_untimed_loss`. Passing the next message's stamp can silently
 create a stall that depends on batching. On a new zero-based timeline
 use zero before the first input. After reopening on a continuous timeline
-use the reopen instant for the first anchor.
+use the reopen instant for the first anchor. These denote the same
+boundary in different coordinates. The test catalog starts each new
+generation at zero. If the adapter uses a different origin, translate
+actual time arguments and results back into the catalog's receipt
+domain before reporting them. Preserve delays and residual leads.
 
 Every accepted input sets the floor for the next loss. A poll advances
 that floor only when it emits a stall, at the stall instant. The method
@@ -164,6 +170,11 @@ facts and snapshot after each input. See the [measurements](docs/characterizatio
 for timestamp batching, tempo changes, omitted Clocks and silence.
 
 ## Check an adapter
+
+**An adapter with no clock source at all can pass by calculating the answers.**
+Route the actual calls through one reviewed recording boundary. Record
+both arguments and results, including refusals. Never substitute a model
+of what the adapter should have submitted.
 
 Run `cargo run -p transit-midi-clock --features test-support --example adapter`.
 The [example](examples/adapter.rs) records arguments at the source boundary
