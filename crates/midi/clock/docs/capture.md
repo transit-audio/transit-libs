@@ -89,3 +89,92 @@ within each such pair. A varying tempo makes this a comparison with
 the preceding interval average. The conservative uncertainty is the
 sum of the two declared uncertainties divided by the serial distance.
 No externally referenced accuracy is reported on unreferenced rows.
+
+## Compare another estimator
+
+Add `--external readings.txt` to the trace command. Supply one record
+per Clock, in trace order, including unavailable observations. The first
+line and two example rows follow.
+
+~~~text
+midi-reading 1
+7 1 - -
+7 2 62500000/3 0
+~~~
+
+Each row contains generation, serial, current period in ns and stall
+flag. The keys must match the trace exactly. A period is a positive u128
+or a positive u128 numerator and positive u64 denominator separated by
+`/`. Use `-` when no current reading exists, including a historical hold.
+Stall 1 means the estimator reported a stall after the previous Clock
+through this Clock, starting at generation open for the first row.
+Use 0 for none and `-` for unknown. Both side files use the
+[v1 lexical rules](trace.md) and 256-byte line limit. The scorer rejects
+the entire comparison on a malformed file or misaligned key.
+
+Each epoch gains an `external` series and a `paired` table per profile
+and stamp policy. Columns are named in the output. A row includes the
+serial, availability class, signed period difference in ppm relative to
+the external period (library minus external), and both stall and
+withdrawal observations. The four availability counts cover every Clock.
+Percentiles use nearest ranks among paired readings. Strict magnitude
+counts over 1,000, 10,000 and 50,000 ppm use exact ratios.
+
+Library events map to the first Clock at or after the event in producer
+order. Events after the last Clock remain in the original series.
+Outside withdrawals are observed changes from available to unavailable
+at Clocks only. The file cannot reveal an intervening withdrawal and
+recovery, the exact stall instant, the cause of withdrawal or an outside
+phase estimate. A missing stall flag remains unknown.
+
+An episode starts at generation open, each transport, loss or cut, and
+each inferred gap on either stamp. The gap Clock belongs to the new
+episode. Number Clocks from one. For each estimator report first reading
+and first reading within 1% of its own ending period, the median of the
+last four periods if all four final Clocks have readings. This is a
+retrospective proxy. A crossing can precede stable tracking. Empty or
+insufficient episodes retain nulls.
+
+### Reference and labeled events
+
+Per epoch, each profile compares against the same external baseline.
+Report first admission and equality (b). When adjacent reference pairs
+exist, report availability, raw counts and the shares of current tempo
+readings outside 1% and 5% (a1, a3). The denominator includes only
+eligible reference intervals, with the conditional shares restricted to
+current readings. No current readings means no conditional verdict.
+The older unconditional comparison also checks for newly severe errors
+on matched Clocks. Tempo error uses reference period divided by measured
+period minus one. These comparisons use central instants. Inspect the
+per-row reference uncertainty before interpreting a difference.
+
+Optionally add `--truth labels.txt` with `--external` for known events.
+Reference instants alone cannot identify the cause of a gap or change.
+The sparse file starts with `midi-truth 1`. Each following row begins
+with the physical one-based trace line number of the first affected
+Clock, counting all headers. Lines must increase strictly. Each label
+ends before the next label, a transport, loss, cut or epoch end.
+
+| Remaining fields | Meaning |
+| --- | --- |
+| `step OLD NEW` | Distinct positive u64 tempos in micro-BPM |
+| `stall` | First Clock revealing a real stall |
+| `ramp SLOPE` | Signed micro-BPM per second, positive u64 magnitude, minus only for falling |
+| `end` | Stop the previous label before this Clock |
+
+A step crosses halfway at the first current tempo reaching or passing
+the midpoint in the change direction (c). The deadline is the external
+crossing plus two Clocks for exactly 1%, one for at least 5% including
+doubling (d). Other sizes have no deadline. Past that deadline count
+both exact old tempo readings (a2) and all readings on the old side of
+halfway. Count returns even after a timely crossing. These observations
+cannot establish why a value was reported. A labeled stall allows one
+extra Clock after the first known outside detection (d). An unobserved
+baseline, missing label or insufficient observation horizon cannot
+establish a missed deadline.
+
+For ramps (e), report maximum absolute relative tempo error in ppm and
+maximum absolute tempo error divided by the absolute slope in ms, plus
+library minus external for each peak. Each estimator contributes its
+own available reference pairs. Inspect counts before comparing peaks.
+No ramp threshold or overall adoption decision is implicit.

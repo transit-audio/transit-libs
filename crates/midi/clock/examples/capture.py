@@ -4,6 +4,7 @@ import json
 import math
 import re
 import subprocess
+import sys
 from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from pathlib import Path
 from statistics import median
 
 from characterize import PROFILES
+import paired
 
 WIRE = {"clock", "start", "stop", "continue", "position"}
 UNIT = 2_500_000_000
@@ -235,7 +237,7 @@ def reference(r,prev,rate,phase):
     return out
 
 
-def series(rows,reports):
+def series(rows,reports,exact=None):
     table=[]
     withdrawals=[]
     stalls=[]
@@ -260,6 +262,8 @@ def series(rows,reports):
             if first is None:
                 first=dict(line=r.line,clock=len(table)+1,receipt_ns=r.receipt)
         period=F(int(choice[1]),int(choice[2])) if available else None
+        if exact is not None:
+            exact.append(period)
         table.append(dict(line=r.line,serial=int(r.fields[4]),receipt_ns=r.receipt,event_ns=r.event,
                           status=choice[0],period_ns=float(period) if available else None,
                           bpm=float(UNIT/period) if available else None,
@@ -270,7 +274,41 @@ def series(rows,reports):
                 withdrawals=withdrawals,stalls=stalls,periods=table)
 
 
-def score(data,exe):
+def external_series(rows, readings):
+    periods=[]
+    flags=[]
+    table=[]
+    withdrawals=[]
+    stalls=[]
+    previous=first=None
+    valid=0
+    for r in rows:
+        if r.kind in ("start","stop","continue","cut","loss"):
+            previous=None
+        if r.kind!="clock":
+            continue
+        period,flag=next(readings)
+        if periods and periods[-1] and not period:
+            withdrawals.append((r.line,"unavailable"))
+        if flag:
+            stalls.append((r.line,None,None))
+        periods.append(period)
+        flags.append(flag)
+        if period:
+            valid+=1
+            if first is None:
+                first=dict(line=r.line,clock=len(periods),receipt_ns=r.receipt)
+        table.append(dict(line=r.line,serial=int(r.fields[4]),receipt_ns=r.receipt,event_ns=r.event,
+                          status="current" if period else "unavailable",stalled=flag,
+                          period_ns=float(period) if period else None,bpm=float(UNIT/period) if period else None,
+                          reference=reference(r,previous,period,"-")))
+        previous=r
+    return (periods,flags),dict(first=first,current=valid,total=len(table),
+                available_pct=100*valid/len(table) if table else None,
+                withdrawals=withdrawals,stalls=stalls,periods=table)
+
+
+def score(data,exe,external=None,truth=None):
     meta,generation,items,shift=parse(data,exe)
     ranges=[]
     start=0
@@ -282,12 +320,28 @@ def score(data,exe):
     ranges.append((generation,start,len(items)))
     result=[dict(generation=int(g),observed=describe(items[a:b]),replay={}) for g,a,b in ranges]
     initial=ranges[0][0]
+    check(truth is None or external is not None,1,"truth requires external readings")
+    if external is not None:
+        keys=((g.encode(),r.fields[4].encode()) for g,a,b in ranges for r in items[a:b] if r.kind=="clock")
+        readings=paired.readings(external,keys)
+        marks=paired.labels(truth,{r.line for r in items if r.kind=="clock"}) if truth is not None else {}
+        outside=[]
+        for section,(_,a,b) in zip(result,ranges):
+            # Exhaustion must report a missing external row, even at the last Clock.
+            observed,section["external"]=external_series(items[a:b],readings)
+            outside.append(observed)
+            section["paired"]={}
+        next(readings,None)
     for name,options in PROFILES.items():
         for use_receipt in (False,True):
             reports=replay(exe,f"midi-clock 1 {initial} 12 1250000"+options,items,shift,use_receipt)
             key=name+("_receipt" if use_receipt else "_event")
-            for section,(_,a,b) in zip(result,ranges):
-                section["replay"][key]=series(items[a:b],(next(reports) for _ in range(b-a)))
+            for j,(section,(_,a,b)) in enumerate(zip(result,ranges)):
+                exact=[] if external is not None else None
+                view=series(items[a:b],(next(reports) for _ in range(b-a)),exact)
+                section["replay"][key]=view
+                if external is not None:
+                    section["paired"][key]=paired.compare(section,items[a:b],outside[j],exact,view,marks)
             assert next(reports,None) is None
     return dict(metadata=meta,epochs=result)
 
@@ -340,6 +394,7 @@ def self_test(exe):
             assert "line " in str(e)
         else:
             raise AssertionError("malformed capture accepted")
+    paired.self_test(score,exe)
     print("capture tests passed")
 
 
@@ -349,11 +404,19 @@ if __name__=="__main__":
     arg=parser.add_mutually_exclusive_group(required=True)
     arg.add_argument("--trace",type=Path)
     arg.add_argument("--self-test",action="store_true")
+    parser.add_argument("--external",type=Path)
+    parser.add_argument("--truth",type=Path)
     args=parser.parse_args()
     try:
         if args.self_test:
+            if args.external or args.truth:
+                parser.error("external comparisons require --trace")
             self_test(args.exe.resolve())
         else:
-            print(json.dumps(score(args.trace.read_bytes(),args.exe.resolve()),allow_nan=False))
+            result=score(args.trace.read_bytes(),args.exe.resolve(),
+                         args.external.read_bytes() if args.external else None,
+                         args.truth.read_bytes() if args.truth else None)
+            json.dump(result,sys.stdout,allow_nan=False)
+            print()
     except (OSError,ValueError) as error:
         parser.error(str(error))
